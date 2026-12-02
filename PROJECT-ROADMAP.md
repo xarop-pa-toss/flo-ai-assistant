@@ -12,7 +12,9 @@ Operator selection: primary intent is **both** the household assistant AND the D
 - Frontend (`src/App.tsx`): six-frame stop-motion Flo avatar, mic button, text drawer, live transcript, 16 kHz mic streaming and 24 kHz playback. This stays; no frontend rewrite.
 - Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
 - Design & deployment baseline committed in `4b108b6`: `docs/design/requirements.md` (R-01…R-25, D-001…D-029), `docs/design/architecture.md`, `docs/design/DESIGN.md` (canonical §5 contracts), draft `go.mod`, and baseline Docker/CI/deploy files (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`). Further Docker/CI/deploy edits still require operator review before commit.
-- No Go application source or tests exist yet (`cmd/flo/` and `internal/` not created yet). `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
+- Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
+- Now: Phase 3 — Chat parity (Go POST /api/chat + frontend API/drawer split).
+- Next: Phase 4 — Live WS parity + auth handshake (delete server.ts after parity).
 
 ## 3. Planned phases
 
@@ -22,10 +24,10 @@ Goal: AGENTS.md, PROJECT-ROADMAP.md, README.md, OpenWiki index exist. Success: a
 ### Phase 1 — Design baseline (DONE)
 Goal: requirements workpaper + `docs/design/DESIGN.md` + aligned contract-first Go architecture. Success: R-01…R-25 and D-001…D-029 recorded; `DESIGN.md` §5 canonical contracts synced; monolith approved; split trigger is telemetry evidence.
 
-### Phase 2 — Go scaffold & toolchain
+### Phase 2 — Go scaffold & toolchain (DONE)
 Goal: implement Go scaffold (`cmd/flo/main.go`, `internal/config`, `internal/httpapi/{routes,static}.go` with `dist/` SPA fallback), add contract tests for WS auth handshake, `AuthSession`, `RecognitionResult`, `ToolResult`, and 15-day retention (`internal/testutil/`), configure Vite HMR proxy for `/api` and `/live` to Go `:3000` (D-029), and start frontend extraction (`src/audio/pcm.ts`, `src/components/AvatarStage.tsx`) without visual change. Keep `go.mod` at `go 1.24.0`. Success: `go test ./...` / `go build ./cmd/flo` (with CGO/gcc) and frontend lint/build pass (using `npm` without committing `package-lock.json` when `bun` is absent locally; `bun` and `docker build` verified in CI / server host); contract seams have named tests.
 
-### Phase 3 — Chat endpoint parity in Go
+### Phase 3 — Chat endpoint parity in Go (NEXT)
 Goal: implement `cmd/flo`, Gin engine, `internal/httpapi/chat.go`, `internal/gemini/client.go`; move `POST /api/chat` from Express to Go with identical request/response shape including `audioWavBase64`. Success: `src/App.tsx` typed fallback works unchanged against Go.
 
 ### Phase 4 — Live WebSocket parity + auth handshake
