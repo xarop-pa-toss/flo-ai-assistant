@@ -6,64 +6,8 @@ import {
   LiveConnectionStatus,
   Message,
 } from "./types";
-
-const AVATAR_FRAMES: Record<AvatarFrameKey, { src: string; label: string }> = {
-  base: {
-    src: "/assets/aistudio/FLO_body_2a25ba3d.png",
-    label: "Idle / Smile",
-  },
-  talk_mid: {
-    src: "/assets/aistudio/flo_talk_mid.png",
-    label: "Speak (Mid)",
-  },
-  talk_open: {
-    src: "/assets/aistudio/flo_talk_open.png",
-    label: "Speak (Wide)",
-  },
-  talk_o: {
-    src: "/assets/aistudio/flo_talk_o.png",
-    label: "Speak (O)",
-  },
-  listening: {
-    src: "/assets/aistudio/flo_listening.png",
-    label: "Listening / Blink",
-  },
-  thinking: {
-    src: "/assets/aistudio/flo_thinking.png",
-    label: "Thinking",
-  },
-};
-
-// Convert Float32 [-1..1] audio samples to base64 16-bit little-endian PCM
-function float32ToBase64Pcm16(float32Array: Float32Array): string {
-  const int16Array = new Int16Array(float32Array.length);
-  for (let i = 0; i < float32Array.length; i++) {
-    const s = Math.max(-1, Math.min(1, float32Array[i]));
-    int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-  }
-  const bytes = new Uint8Array(int16Array.buffer);
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
-// Convert base64 16-bit little-endian PCM to Float32Array for 24kHz playback
-function base64Pcm16ToFloat32(base64: string): Float32Array {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const int16 = new Int16Array(bytes.buffer);
-  const float32 = new Float32Array(int16.length);
-  for (let i = 0; i < int16.length; i++) {
-    float32[i] = int16[i] / 32768.0;
-  }
-  return float32;
-}
+import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
+import { AVATAR_FRAMES, AvatarStage } from "./components/AvatarStage";
 
 export default function App() {
   const [connectionStatus, setConnectionStatus] =
@@ -89,31 +33,12 @@ export default function App() {
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
-  const avatarModeRef = useRef<AvatarMode>("idle");
-  const manualOverrideRef = useRef<AvatarFrameKey | null>(null);
   const micRmsRef = useRef<number>(0);
-  const tickCountRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Accumulators for live streaming voice transcripts
   const liveUserTranscriptRef = useRef<string>("");
   const liveModelTranscriptRef = useRef<string>("");
-
-  useEffect(() => {
-    avatarModeRef.current = avatarMode;
-  }, [avatarMode]);
-
-  useEffect(() => {
-    manualOverrideRef.current = manualFrameOverride;
-  }, [manualFrameOverride]);
-
-  // Preload all expression frames so choppy swaps have zero flicker
-  useEffect(() => {
-    Object.values(AVATAR_FRAMES).forEach((frame) => {
-      const img = new Image();
-      img.src = frame.src;
-    });
-  }, []);
 
   useEffect(() => {
     if (chatOpen) {
@@ -231,66 +156,6 @@ export default function App() {
     },
     [getOutputAudioSystem, stopOutputPlayback]
   );
-
-  // CHOPPY STOP-MOTION ANIMATION SEQUENCER (~7 FPS / 145ms per discrete frame step)
-  useEffect(() => {
-    const timeDomainBuf = new Uint8Array(256);
-
-    const interval = window.setInterval(() => {
-      tickCountRef.current += 1;
-      const tick = tickCountRef.current;
-
-      if (manualOverrideRef.current) {
-        setCurrentFrame(manualOverrideRef.current);
-        return;
-      }
-
-      const mode = avatarModeRef.current;
-
-      if (mode === "speaking" && outputAnalyserRef.current) {
-        outputAnalyserRef.current.getByteTimeDomainData(timeDomainBuf);
-        let sumSq = 0;
-        for (let i = 0; i < timeDomainBuf.length; i++) {
-          const norm = (timeDomainBuf[i] - 128) / 128;
-          sumSq += norm * norm;
-        }
-        const rms = Math.sqrt(sumSq / timeDomainBuf.length);
-
-        // Intentionally choppy, flipbook-style viseme stepping
-        if (rms < 0.018) {
-          setCurrentFrame("base");
-        } else if (rms < 0.055) {
-          setCurrentFrame(tick % 3 === 0 ? "talk_o" : "talk_mid");
-        } else if (rms < 0.11) {
-          setCurrentFrame(tick % 2 === 0 ? "talk_mid" : "talk_open");
-        } else {
-          setCurrentFrame(tick % 4 === 0 ? "talk_o" : "talk_open");
-        }
-        return;
-      }
-
-      if (mode === "thinking") {
-        // Alternate slightly between thinking and an attentive blink every ~1.2s
-        setCurrentFrame(tick % 9 === 0 ? "listening" : "thinking");
-        return;
-      }
-
-      if (mode === "listening") {
-        // React when user's voice hits the microphone or blink warmly every few beats
-        if (micRmsRef.current > 0.035) {
-          setCurrentFrame(tick % 3 === 0 ? "listening" : "base");
-        } else {
-          setCurrentFrame(tick % 12 === 0 || tick % 12 === 1 ? "listening" : "base");
-        }
-        return;
-      }
-
-      // Idle mode: mostly base smile with an occasional crisp stop-motion blink
-      setCurrentFrame(tick % 26 === 0 ? "listening" : "base");
-    }, 145);
-
-    return () => window.clearInterval(interval);
-  }, []);
 
   // Cleanly tear down microphone capture and WebSocket connection
   const stopLiveSession = useCallback(() => {
@@ -571,29 +436,6 @@ export default function App() {
   const isMicActive =
     connectionStatus === "connected" || connectionStatus === "connecting";
 
-  const statusText =
-    manualFrameOverride !== null
-      ? `Previewing: ${AVATAR_FRAMES[manualFrameOverride].label}`
-      : connectionStatus === "connecting"
-      ? "Connecting..."
-      : avatarMode === "speaking"
-      ? "Speaking"
-      : avatarMode === "thinking"
-      ? "Thinking..."
-      : avatarMode === "listening"
-      ? "Listening"
-      : "Tap microphone to talk";
-
-  // Subtle discrete step offset for authentic choppy stop-motion character movement
-  const frameStepOffset =
-    currentFrame === "talk_open"
-      ? "translate-y-[-2px]"
-      : currentFrame === "thinking"
-      ? "translate-y-[-1px] rotate-[-0.5deg]"
-      : currentFrame === "listening"
-      ? "rotate-[0.5deg]"
-      : "translate-y-0";
-
   return (
     <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col justify-between items-center select-none relative overflow-hidden">
       {/* Minimal Top Spacing / Subtle Error Notice if any */}
@@ -613,37 +455,16 @@ export default function App() {
       </div>
 
       {/* CENTRAL AVATAR STAGE — Pure white seamless canvas */}
-      <main className="flex-1 flex flex-col items-center justify-center px-6 w-full max-w-2xl">
-        <div
-          onClick={handleToggleMic}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleToggleMic();
-            }
-          }}
-          aria-label={isMicActive ? "Stop listening" : "Start listening"}
-          className="group relative cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 rounded-2xl p-2"
-        >
-          <div
-            className={`w-64 sm:w-72 md:w-80 aspect-[654/942] bg-white flex items-center justify-center ${frameStepOffset}`}
-          >
-            <img
-              src={AVATAR_FRAMES[currentFrame].src}
-              alt={`Flo (${AVATAR_FRAMES[currentFrame].label})`}
-              className="w-full h-full object-contain pointer-events-none"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        </div>
-
-        {/* Quiet Minimalist State Caption */}
-        <p className="mt-4 font-mono text-xs tracking-wide text-neutral-500 h-5">
-          {statusText}
-        </p>
-      </main>
+      <AvatarStage
+        avatarMode={avatarMode}
+        connectionStatus={connectionStatus}
+        manualFrameOverride={manualFrameOverride}
+        outputAnalyserRef={outputAnalyserRef}
+        micRmsRef={micRmsRef}
+        isMicActive={isMicActive}
+        onToggleMic={handleToggleMic}
+        onFrameChange={setCurrentFrame}
+      />
 
       {/* BOTTOM MINIMAL CONTROLS — Just Mic & Chat Toggle */}
       <footer className="w-full max-w-md px-6 pb-8 pt-2 flex items-center justify-center gap-4 z-20">

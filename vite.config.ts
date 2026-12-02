@@ -4,6 +4,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const backendTarget = process.env.FLO_BACKEND_URL || 'http://127.0.0.1:3000';
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
@@ -17,6 +18,17 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      proxy: {
+        '/api': {
+          target: backendTarget,
+          changeOrigin: true,
+        },
+        '/live': {
+          target: backendTarget,
+          ws: true,
+          changeOrigin: true,
+        },
+      },
     },
   };
 });

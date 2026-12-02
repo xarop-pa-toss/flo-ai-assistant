@@ -1,0 +1,229 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  AvatarFrameKey,
+  AvatarMode,
+  LiveConnectionStatus,
+} from "../types";
+
+export const AVATAR_FRAMES: Record<
+  AvatarFrameKey,
+  { src: string; label: string }
+> = {
+  base: {
+    src: "/assets/aistudio/FLO_body_2a25ba3d.png",
+    label: "Idle / Smile",
+  },
+  talk_mid: {
+    src: "/assets/aistudio/flo_talk_mid.png",
+    label: "Speak (Mid)",
+  },
+  talk_open: {
+    src: "/assets/aistudio/flo_talk_open.png",
+    label: "Speak (Wide)",
+  },
+  talk_o: {
+    src: "/assets/aistudio/flo_talk_o.png",
+    label: "Speak (O)",
+  },
+  listening: {
+    src: "/assets/aistudio/flo_listening.png",
+    label: "Listening / Blink",
+  },
+  thinking: {
+    src: "/assets/aistudio/flo_thinking.png",
+    label: "Thinking",
+  },
+};
+
+export interface SelectAvatarFrameInput {
+  mode: AvatarMode;
+  tick: number;
+  outputRms?: number | null;
+  micRms?: number;
+}
+
+export function selectAvatarFrame({
+  mode,
+  tick,
+  outputRms,
+  micRms = 0,
+}: SelectAvatarFrameInput): AvatarFrameKey {
+  if (mode === "speaking" && outputRms != null) {
+    // Intentionally choppy, flipbook-style viseme stepping
+    if (outputRms < 0.018) {
+      return "base";
+    }
+    if (outputRms < 0.055) {
+      return tick % 3 === 0 ? "talk_o" : "talk_mid";
+    }
+    if (outputRms < 0.11) {
+      return tick % 2 === 0 ? "talk_mid" : "talk_open";
+    }
+    return tick % 4 === 0 ? "talk_o" : "talk_open";
+  }
+
+  if (mode === "thinking") {
+    // Alternate slightly between thinking and an attentive blink every ~1.2s
+    return tick % 9 === 0 ? "listening" : "thinking";
+  }
+
+  if (mode === "listening") {
+    // React when user's voice hits the microphone or blink warmly every few beats
+    if (micRms > 0.035) {
+      return tick % 3 === 0 ? "listening" : "base";
+    }
+    return tick % 12 === 0 || tick % 12 === 1 ? "listening" : "base";
+  }
+
+  // Idle mode: mostly base smile with an occasional crisp stop-motion blink
+  return tick % 26 === 0 ? "listening" : "base";
+}
+
+export interface AvatarStageProps {
+  avatarMode: AvatarMode;
+  connectionStatus: LiveConnectionStatus;
+  manualFrameOverride: AvatarFrameKey | null;
+  outputAnalyserRef: React.RefObject<AnalyserNode | null>;
+  micRmsRef: React.RefObject<number>;
+  isMicActive: boolean;
+  onToggleMic: () => void;
+  onFrameChange?: (frame: AvatarFrameKey) => void;
+}
+
+export function AvatarStage({
+  avatarMode,
+  connectionStatus,
+  manualFrameOverride,
+  outputAnalyserRef,
+  micRmsRef,
+  isMicActive,
+  onToggleMic,
+  onFrameChange,
+}: AvatarStageProps) {
+  const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
+
+  const avatarModeRef = useRef<AvatarMode>(avatarMode);
+  const manualOverrideRef = useRef<AvatarFrameKey | null>(manualFrameOverride);
+  const onFrameChangeRef = useRef(onFrameChange);
+  const tickCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    avatarModeRef.current = avatarMode;
+  }, [avatarMode]);
+
+  useEffect(() => {
+    manualOverrideRef.current = manualFrameOverride;
+  }, [manualFrameOverride]);
+
+  useEffect(() => {
+    onFrameChangeRef.current = onFrameChange;
+  }, [onFrameChange]);
+
+  useEffect(() => {
+    onFrameChangeRef.current?.(currentFrame);
+  }, [currentFrame]);
+
+  // Preload all expression frames so choppy swaps have zero flicker
+  useEffect(() => {
+    Object.values(AVATAR_FRAMES).forEach((frame) => {
+      const img = new Image();
+      img.src = frame.src;
+    });
+  }, []);
+
+  // CHOPPY STOP-MOTION ANIMATION SEQUENCER (~7 FPS / 145ms per discrete frame step)
+  useEffect(() => {
+    const timeDomainBuf = new Uint8Array(256);
+
+    const interval = window.setInterval(() => {
+      tickCountRef.current += 1;
+      const tick = tickCountRef.current;
+
+      if (manualOverrideRef.current) {
+        setCurrentFrame(manualOverrideRef.current);
+        return;
+      }
+
+      const mode = avatarModeRef.current;
+      let outputRms: number | null = null;
+
+      if (mode === "speaking" && outputAnalyserRef.current) {
+        outputAnalyserRef.current.getByteTimeDomainData(timeDomainBuf);
+        let sumSq = 0;
+        for (let i = 0; i < timeDomainBuf.length; i++) {
+          const norm = (timeDomainBuf[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        outputRms = Math.sqrt(sumSq / timeDomainBuf.length);
+      }
+
+      setCurrentFrame(
+        selectAvatarFrame({
+          mode,
+          tick,
+          outputRms,
+          micRms: micRmsRef.current,
+        })
+      );
+    }, 145);
+
+    return () => window.clearInterval(interval);
+  }, [outputAnalyserRef, micRmsRef]);
+
+  const statusText =
+    manualFrameOverride !== null
+      ? `Previewing: ${AVATAR_FRAMES[manualFrameOverride].label}`
+      : connectionStatus === "connecting"
+      ? "Connecting..."
+      : avatarMode === "speaking"
+      ? "Speaking"
+      : avatarMode === "thinking"
+      ? "Thinking..."
+      : avatarMode === "listening"
+      ? "Listening"
+      : "Tap microphone to talk";
+
+  // Subtle discrete step offset for authentic choppy stop-motion character movement
+  const frameStepOffset =
+    currentFrame === "talk_open"
+      ? "translate-y-[-2px]"
+      : currentFrame === "thinking"
+      ? "translate-y-[-1px] rotate-[-0.5deg]"
+      : currentFrame === "listening"
+      ? "rotate-[0.5deg]"
+      : "translate-y-0";
+
+  return (
+    <main className="flex-1 flex flex-col items-center justify-center px-6 w-full max-w-2xl">
+      <div
+        onClick={onToggleMic}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onToggleMic();
+          }
+        }}
+        aria-label={isMicActive ? "Stop listening" : "Start listening"}
+        className="group relative cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 rounded-2xl p-2"
+      >
+        <div
+          className={`w-64 sm:w-72 md:w-80 aspect-[654/942] bg-white flex items-center justify-center ${frameStepOffset}`}
+        >
+          <img
+            src={AVATAR_FRAMES[currentFrame].src}
+            alt={`Flo (${AVATAR_FRAMES[currentFrame].label})`}
+            className="w-full h-full object-contain pointer-events-none"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+      </div>
+
+      {/* Quiet Minimalist State Caption */}
+      <p className="mt-4 font-mono text-xs tracking-wide text-neutral-500 h-5">
+        {statusText}
+      </p>
+    </main>
+  );
+}
