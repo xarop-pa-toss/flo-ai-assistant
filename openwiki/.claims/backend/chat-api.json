@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:bb4787239bd03912b613f07bc8c1f99d894b6fb12fd930a288a6bd87fa7101fb",
+  "claims": [
+    {
+      "id": "claim_814472d1c2464ca58c62363173dd00d3",
+      "statement": "POST /api/chat requires a messages array, defaults withAudio to true, and maps assistant roles to Gemini model roles while all other roles become user contents.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L42-L54",
+          "version": "repo-lines-v1:sha256:51b6fa59bbaa8567b696ede8083f49e6f79638a792f87921c3500d0253bad992:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlNDE4YTEyYjk0MTZiNWVlZmIyZjc5ZjZmYWI4ZWU1N2JiODk1ZjljNDFiOWZiNDk5ZGUwMTY4NWMxM2NkYTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmZTM0NTA0MTgyODMxNTE1ZmQ0OTdkNTQxZTEzY2I0MGJmNTE2YzU4MzRlMjI5NjdkZTQ2YTBkM2QxMWQ4MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzZmZGM1M2MwZmExZGIyMTU4MjJlNDVmZWE1OGYwZTVmN2YzM2RjNTdhNDgzNjQ3N2VmMWJhNzg1OWIyYjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExMDVmNjA0MjI3ZjhhODQ3OTY5NjY1YzViMjg3MDIwZDI4NDIzZDZiMTA0ZmU1NmU2YzU0Njk3ODI2MGJiNjYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cd67227ccb4743c3afe5648cf8b9cbd8",
+      "statement": "Text replies are generated with model gemini-3.8-flash at temperature 0.7 using FLO_SYSTEM_INSTRUCTION, with a fixed fallback reply when response.text is empty.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L11-L19",
+          "version": "repo-lines-v1:sha256:29c3eb2afaa33aff31db6cab3272c2c3032825166731aa3f52dc049f1d66fad3:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYzNmMzI2N2ExODIzOGQ1NjNlMDEyNWMwZjU1ZWY2MDFmOTRjY2Y2YzI2NWRjMWY5NTM2MjI1YTFjNDE2OTc5OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTA0NWNhOGQ3NTAwNzFlZjRlZmRmODdiZWY1OGMwMjk5NDg0YzM0N2VhZTY2ZTU3ZTZlNWM1NmNhOGI3MmI3ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTZlYmFmYzMxYTdhMjFiNmIxZmNjYWQxYzVlZWMxNDUwOWM0NGYxZGJkNTgyMDYwNzlmMzJkMjkxZmIwNzQ1NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjgxMDExYWM5NzIxYWRkODIwYmVmZDJhZGI5MjZkNDBjMWJjNjgxNTg5OTQ2Yzc5ZjM0NjYyYjc2MThhMjc4ZiJ9"
+        },
+        {
+          "resource": "repo://server.ts#L56-L68",
+          "version": "repo-lines-v1:sha256:a13309700a35e418166e5646d678872b99be599c16384fb958e1cfa30ae9739c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZDA1YzA4NzU5Mzg3ZTc5NDhjYWExZTk0ZTI0NDRiOTNiNDgzMmU1NjMwODljMzQ5ZGZlZjU0MjEzNjVmNWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiODVhNWY5ZGExOTZkZDZhM2FmNmNhZjBiYzc4YjhiODBmZjJkODhlNzc2YmZiNzc1YWYzY2Y3MGY1M2VhODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNGE1OGZmNjBhZWJiMDcwYTM0M2JkZGFhOWQ2OWVkMzVmMjc4NWNhZjMxMWVkODA4NTljZWMxYWY0OTM1NGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_15ddcdf1f15a477a8dd40759afa24c21",
+      "statement": "Optional TTS calls gemini-3.8-flash-lite-tts with Kore/en-US speech, strips markdown characters from the text, and returns audioWavBase64 in {reply, audioWavBase64}; TTS failure is logged and leaves audio null without failing the text reply.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L69-L104",
+          "version": "repo-lines-v1:sha256:dbce005dcd4548517a715dc2df82a8c6f4065b0e2ba1874bb05d08d054177633:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhlN2VhMmE4MjQ4ODhiZjgwZDk1ZTZjZWQzZTBhM2U5OWFlNmMwNmY2ZWZjNzI5YmNlMzczOWY0MTYzMjc0NDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwOGE3YWQxNTQ2NGU0NmNkZWNkOTUxM2YzMDI5YmQ5MThhNDdkYWM4ZmE4ZDFiODg1NmM0OWI1NDk1YjBjYzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkODcyZTJlY2Y5YmRlN2RhZmMwMmYzYTZjZDVjZmIzMTRkN2M0N2MyNzM1MTJhOTA0MjA2ZTlmOGViOWUxZjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiNjgyNjViMjJiNTk1YzU1M2MyYWNjYmVkODQ2ZjUyYjg1OThhN2JmNTM4OWEzMjE5MWEwMWMxOGJhN2FiOGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_482f5bc41923437ba483be2455ecf487",
+      "statement": "The endpoint returns HTTP 400 for a missing messages array and HTTP 500 with a server error message for other handler failures; the client shows that message and returns the avatar to idle.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L105-L109",
+          "version": "repo-lines-v1:sha256:73cdb25973894f08c58290d523631768b984a9661c8ae10703edc60bfb2b796d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA1YWM2OTU4OTlhODNkMmUwNWIyNzUxMjZlYWM0NmExNDQwMjJmMzE0YjNlOTVjMWJlZWFiNjQ5NzQ3OWFjYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzE3YWYxMTAxYzk3YjdjMmY1MjU0MDc4MmU2MzRjYzQ0NDBmMGU5NzAzNDFlNTJmOTc1MjMxMWQ3OGI3ZDdkMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODY5NjM2MDYzNGMxMGIwMmQzYzM3ZDE1MDkxYTQzYjlhY2Q2OTk5YjY4NDIwMzRmMmMwYmJiOGM1OTE5NTlhYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzIwZmM5ZTY3ZGIwN2VkMjM5YmIzYWQyMzEyZWFhYjlhNzBlMWY2ZmJhMDEyODhiMGJhNmU2MWQ3ZjhlZTc4OCJ9"
+        },
+        {
+          "resource": "repo://server.ts#L45-L49",
+          "version": "repo-lines-v1:sha256:69a7f3b742adfec9b9cd9935025458dfde58f16d5fa3319ef9f5cd8ffaa4d892:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDViZWJmODZjMzM0YTRiM2Q5OGU5ZWExNmMzOTc0NjNlM2MxYjIwMWQxNzFmMjQyMzNkMTNjOTEwMTc4NWQ4YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTNkMDc3ZWE2ODI0ZWY2MzY1NjYwOGRkZDJlMmE3MGMyNjAwOTRkYzIyZTBiZmNkMTVmOGYzYWYxYWEwM2Y5NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDE2OGUyYzc4NGM4M2UzMTg2MGZhNDI5YTMxYjRhYmRlZWQ2ZWM4NWI4MjNlZDQ3ZDg2N2ViODIwN2Q5MDg2ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGVmNTczYzI3NWI5ZGY3N2VlMWVlM2U5NGU0N2E5YjQ2MjNkOGZlZTA3ZTc0Mjk2MDUxNmVkZjM0ZDA2MmFjZCJ9"
+        },
+        {
+          "resource": "repo://src/App.tsx#L538-L559",
+          "version": "repo-lines-v1:sha256:54481c654f980d1cd2e12abf60864536cca94012c85008eb5b86963464cb2e6a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmNWEyNjAyYzdiOGYzMDZjNTYwZDUyMTY0MjI5NzgxZTczODFkMWFmZDM0NjRkMDMzNWYwZGMwMGRkYWE5YzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3Nzg5N2RhNjJlNDcxNzg5NWI4YTVhZDBkNDQ1NWI3MjA2NTg2NmVhMGMwOTQ0OTAyNThiY2Y2NDBiNTBhMmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlYWUzMmI0NWM0NWQ5ODg0NWU1OGE3ZDc4M2UzMGU1MDA2MGY3NmQ0ZjBiNWM1ODE0MGE2M2ZiNTI4YzE4M2YifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-02T12:57:24.062Z"
+  }
+}

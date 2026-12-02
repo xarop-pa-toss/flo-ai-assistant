@@ -1,0 +1,103 @@
+# Flo AI Assistant
+
+A minimalist personal AI assistant built around the illustrated avatar Flo. Tap the microphone for a real-time Gemini Live voice conversation, or open the text drawer to type a note and hear Flo reply with speech.
+
+Flo is becoming a private, multi-user household appliance: recognition suggests who is speaking, but PIN/presence authorizes private tools and history. It also serves as a small, operable reference app for containerization / CI-CD learning. The frontend is TypeScript/React/Vite; the backend is Go; Docker/CI/deploy artifacts are drafted here for review before commit.
+
+## Features
+
+- **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation.
+- **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV.
+- **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
+- **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.
+- **Server-side secrets:** Gemini API key never enters the browser bundle.
+- **Planned:** per-user accounts, guest mode, 1h configurable authorization, local SQLite telemetry, 15-day resumable history, and REST tool adapters.
+
+## Requirements
+
+- Bun (frontend package manager / scripts)
+- Go 1.24+ with a C toolchain (for CGO-backed `mattn/go-sqlite3`)
+- Docker + Docker Compose (for the containerized deployment)
+- A Gemini API key with access to the configured Live and text/TTS models
+
+## Setup
+
+Frontend:
+
+```sh
+bun install
+cp .env.example .env          # set GEMINI_API_KEY for local use
+bun run build                # Vite bundle -> dist/
+bun run lint                 # tsc --noEmit
+```
+
+Backend:
+
+```sh
+go run ./cmd/flo             # http://localhost:3000
+go test ./...
+```
+
+During the migration the Express prototype (`server.ts`) still exists. `bun run dev` starts that prototype with Vite middleware until Go parity is complete.
+
+Open http://localhost:3000. Click the avatar or the **Listen** button to start voice mode; use the chat button for typed messages and expression-frame preview.
+
+In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Secrets/runtime; the local `.env` is only for development.
+
+## Scripts
+
+| Command | What it does |
+|---------|--------------|
+| `bun run lint` | `tsc --noEmit` (TypeScript check only; no ESLint/Prettier) |
+| `bun run build` | Build Vite static assets into `dist/` |
+| `bun run dev` | Legacy Express + Vite dev middleware (pre-Go migration) |
+| `go run ./cmd/flo` | Run the Go backend |
+| `go test ./...` | Run Go tests |
+| `go build ./cmd/flo` | Build the Go binary |
+| `docker compose up --build -d` | Build/start the containerized app (draft) |
+
+## Configuration
+
+| Variable | Required | Purpose |
+|----------|----------|---------|
+| `GEMINI_API_KEY` | Yes | Server-side Gemini API key (text, TTS, Live) |
+| `APP_URL` | In AI Studio | Public URL for self-referential links / callbacks |
+| `FLO_DATA_KEY` | Yes | 32-byte base64 AES-GCM key for encrypted SQLite blobs; generate with `openssl rand -base64 32` and back it up with `/data` |
+| `FLO_ADDR` | No | Listen address, default `:3000` |
+| `FLO_DB_PATH` | No | SQLite file path, default `./data/flo.sqlite` |
+| `FLO_WEB_DIR` | No | Built frontend directory, default `./dist` |
+| `FLO_AUTH_TTL` | No | PIN/phone authorization window, default `1h` |
+| `FLO_GUEST_MODEL` | No | Lower-cost model id for guests |
+| `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality |
+| `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
+| `DISABLE_HMR` | No | Legacy dev flag for the Express/Vite prototype |
+
+Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
+
+## Architecture
+
+```
+Browser (src/App.tsx, TypeScript)
+   ├─ getUserMedia → PCM16/base64 → WebSocket /live ─┐
+   ├─ /api/chat (typed text + WAV TTS fallback)      ├─→ Go (Gin + gorilla/websocket)
+   └─ six-frame avatar + analyser loop               │      ├─ Gemini SDK + raw REST/WS gaps
+                                                     │      └─ SQLite (identity, history, telemetry)
+                                                     └─→ Gemini Live API
+```
+
+- Vite builds `dist/`; the Go binary serves it with SPA fallback in production.
+- One container, one SQLite volume, one Go process. No Node runtime in the final image.
+- Existing Caddy on another LXC owns `*.home` TLS/ingress and proxies `flo.home` to the Flo LXC IP.
+
+## Deployment
+
+Draft artifacts (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`) are being prepared for operator review before commit. They build the frontend with Bun, build the Go binary with CGO, and run a slim image with a persistent `/data` volume. Do not commit or push them until the operator has seen them.
+
+## Documentation
+
+- `AGENTS.md` — entry gate: intent, stack, conventions, hard rules.
+- `PROJECT-ROADMAP.md` — living plan and scope-creep defense.
+- `docs/design/requirements.md` — requirements and recorded decisions.
+- `docs/design/architecture.md` — Go modular-monolith architecture proposal.
+- `docs/design/DESIGN.md` — full design document: diagrams, user stories, code placement, phases.
+- `openwiki/quickstart.md` — generated evidence index (optional just-in-time context; currently describes the pre-Go scope).

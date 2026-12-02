@@ -1,0 +1,31 @@
+# DRAFT — show to operator before commit.
+# The existing Caddy on another LXC owns *.home ingress:
+#   reverse_proxy flo.home -> ${FLO_BIND_IP}:3000
+# No Caddy service is defined here.
+
+services:
+  flo:
+    build: .
+    image: flo-ai-assistant:local
+    container_name: flo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      FLO_ADDR: :3000
+      FLO_DB_PATH: /data/flo.sqlite
+      FLO_WEB_DIR: /app/dist
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY in .env}
+    ports:
+      # Bind to the LXC IP so the separate Caddy LXC can reach it.
+      - "${FLO_BIND_IP:-0.0.0.0}:3000:3000"
+    volumes:
+      - flo-data:/data
+    healthcheck:
+      test: ["CMD", "/app/flo", "-healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  flo-data:

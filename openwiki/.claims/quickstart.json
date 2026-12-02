@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:6efe7d4b2c9e97e7108d001d3c2768b6bc40b5f81dd6ebfa02636e7eb41de066",
+  "claims": [
+    {
+      "id": "claim_deb1652c328740f283634ea52187540d",
+      "statement": "Flo AI Assistant is a single-process React/Express/Gemini voice-and-chat app that doubles as an operator-owned DevOps learning reference, and agents must keep Gemini credentials server-side while leaving deployment artifacts to the operator.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L24-L31",
+          "version": "repo-lines-v1:sha256:2aa97ec38f402d7a4e437e374d1e56699070b0e8466c8ad66cab5006fa188eb0:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIyOGUxMzFkYWRhMjJjNzMyYTAwZDNlMzg5MTJkZDg0OGUwYzM2OWI2ZmM4NzEzM2ZlM2ZmMmExNmI4ZmQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmRkNzI4NWNhODJmZGUyMGYzODAwMmZhYjVhYjU1NWZhY2Q1ZjllN2MyMjhkODdmNjJiNzE0NzU2YWRjYTg1MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjY1MmIxZTgxMDg1MDJmNTAyYzA3NmNkZDNkNTlmOTQ5YThlNzJiYzM0YTBkNjM0NTQxN2MwNThjODM0MzZmYSJ9"
+        },
+        {
+          "resource": "repo://AGENTS.md#L5-L13",
+          "version": "repo-lines-v1:sha256:2505942a127d661ed081866f4f725da222a76c6317db59d047dcaceea7954d9c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTY0NTUyZjFiNTdjYjI2Y2Q1M2U5Zjk1YzE0YWY0ZDUzZGQxODcyY2Q4N2RkN2I5ZTkwNjc4MDczNmExNjRiNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTYzYzlhYTA0M2JiNDMyYmI1NTI0Zjk2OTJjNDYwZjdlM2FjNjA1MDhjMDFmNDJhMGY2YzEwZGQ2MGQwM2NlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWVlOGYzNmRlZTU2YmYxYzg0ZjE3MjU3N2ZhZDQ3MzFlN2UyMTBlMTM4NDg3MWM4Y2I1ZDFmZWQ5YjM1ODJmZSJ9"
+        },
+        {
+          "resource": "repo://PROJECT-ROADMAP.md#L50-L54",
+          "version": "repo-lines-v1:sha256:092ac6d7fdf3291887f3ca4a5e55474ddc8933a590d3af2bcfe99430691bc65c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI3M2JjMjdkZDAwNzA0NGYyM2ZlM2MwYWQ1YjUyZDdjYjJjYzViZmQzNGFmYTQzZTE0MjgxOGQ0YThhYjM3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjg2NTQ0NmYwYWI0ZjM3MzcxNzEyMGM3ODAwY2ZjZTI2MzU5YzNlNzQxMTEyYmM4ZWIzZDNjNTVlZDdmMjBiNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjhhODhmMjNlMDdlODhjNGEyMGU2ZmMxZDgxYjMxZjA1OGQwODEwNGQzYjdmZDBiNjFmOTE1OWRkMzYzYzI2NyJ9"
+        },
+        {
+          "resource": "repo://README.md#L1-L5",
+          "version": "repo-lines-v1:sha256:3283e4ead33dbd8b0972edc8dff4ade69747974326f624764fb39df2db8edcd1:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzEwZmRmNDExY2RmOWQ0YjFjYTliZGY2ZjgyOGE1NjU2ZGIwODQxYmY1YTkzYWY1ZWVmMzJhNGRiZGNiYjdkOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzU5MDBhMTYwMTQ1ZDE2NTVmYjBlZWE4NTg0NDkwYjJjMjdlNmYzMmVkMTVjYTM3MzlkZDY3YTQ2NWU0MzhkMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2Y1NGJmOGE4Y2UyMWVjNGRhMGE5MjUxMTJlODNmN2FkYTcwNzlhMzc4OTMyMTczYjU5ZjdhOWZlNDA1ZWJkZSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-02T12:57:24.062Z"
+  }
+}

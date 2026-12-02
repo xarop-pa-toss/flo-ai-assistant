@@ -1,0 +1,103 @@
+# PROJECT-ROADMAP — Flo AI Assistant
+
+## 1. Intent statement (verbatim)
+
+Build a private, self-hosted, multi-user voice/chat home appliance where the monochrome illustrated Flo avatar in a TypeScript PWA listens, speaks, and safely acts on each household member's own tools through a Go backend, deployed as a small Docker/CI teaching example behind the home's existing Caddy.
+
+Operator selection: primary intent is **both** the household assistant AND the DevOps/deployment training reference. Harness artifacts: AGENTS.md, PROJECT-ROADMAP.md, OpenWiki index (`openwiki/`), README.md, plus `docs/design/` workpapers. Original hard rules were monochrome UI, single-server architecture, and operator-owned deployment. **Superseded by explicit operator grant**: agent may draft Docker/CI/deploy artifacts, but must show them before any commit or push. Confirmed topology reuses the existing Caddy; no second Caddy in the Flo LXC initially. Backend language is Go; frontend stays TypeScript/React/Vite.
+
+## 2. Current state
+
+- Prototype: Express + Node (`server.ts`) with `/api/chat`, `/live` WebSocket proxy to Gemini Live, Vite dev middleware or static production serving. `/live` still has no auth handshake.
+- Frontend (`src/App.tsx`): six-frame stop-motion Flo avatar, mic button, text drawer, live transcript, 16 kHz mic streaming and 24 kHz playback. This stays; no frontend rewrite.
+- Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
+- Design baseline approved: `docs/design/requirements.md` (R-01…R-25, D-001…D-027), `docs/design/architecture.md` (Go modular monolith, Gin + gorilla/websocket + mattn/go-sqlite3 + official Gemini SDK with raw gaps, existing Caddy, full consent UI).
+- No application source changes from the design session. No Go module yet; no tests yet. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
+- Draft Docker/CI/deploy artifacts are prepared for review and are uncommitted.
+
+## 3. Planned phases
+
+### Phase 0 — Harness baseline (DONE)
+Goal: AGENTS.md, PROJECT-ROADMAP.md, README.md, OpenWiki index exist. Success: all present.
+
+### Phase 1 — Design baseline (DONE)
+Goal: requirements workpaper + approved contract-first Go architecture. Success: R-01…R-25 and D-001…D-027 recorded; monolith approved; split trigger is telemetry evidence.
+
+### Phase 2 — Go module + verification seams
+Goal: initialize `go.mod` (module `github.com/xarop-pa-toss/flo-ai-assistant`), prove `go test ./...` / `go build ./cmd/flo` and `bun run lint` / `bun run build` in this environment, add contract tests for WS auth handshake, `AuthSession`, `ToolResult`, and 15-day retention. Success: commands pass or failures documented exactly; contract seams have named tests. CGO toolchain available for `mattn/go-sqlite3`.
+
+### Phase 3 — Chat endpoint parity in Go
+Goal: implement `cmd/flo`, Gin engine, `internal/httpapi/chat.go`, `internal/gemini/client.go`; move `POST /api/chat` from Express to Go with identical request/response shape including `audioWavBase64`. Success: `src/App.tsx` typed fallback works unchanged against Go.
+
+### Phase 4 — Live WebSocket parity + auth handshake
+Goal: implement `/live` with `gorilla/websocket`, first-message auth handshake, Gemini Live bridge, input/output transcription, audio/text frames, and error/closed events. Success: existing mic UI works unchanged; missing/invalid auth closes the socket; delete `server.ts` after parity.
+
+### Phase 5 — Identity and session slice
+Goal: SQLite users, hashed PINs, phone-bound vs tablet sessions, 1h configurable TTL, same-person resume, different-person invalidation, guest role. Success: wrong-person access fails; guest cannot read private history or use private tools.
+
+### Phase 6 — Recognition spike and consent UI
+Goal: prove local browser wake word on Android Chrome and Surface Edge; push-to-talk fallback where it fails; explicit enroll, visible capture indicator, per-person template delete. Success: spike result recorded; recognition returns hints only and never grants authorization.
+
+### Phase 7 — Tool runtime and adapters
+Goal: typed Go `Tool[In,Out]`, per-user credential resolver, confirmation gate, spoken+readable results; REST adapters for web search, images, music gain, maps, todo/calendar CRUD. Success: errors and confirmations are visible and audible; no cross-account credential leakage; guest lower-cost model honored.
+
+### Phase 8 — Telemetry and retention
+Goal: local SQLite events and in-app cost/latency view; daily 15-day deletion sweep; decide recognition extraction from evidence. Success: a week of local data exists; no off-box metrics; extraction decision recorded, not guessed.
+
+### Phase 9 — Deployment learning material
+Goal: reviewed Dockerfile, `.dockerignore`, `compose.yaml`, and GitHub Actions workflow using existing Caddy ingress. Success: operator reviews artifacts before commit; CI checks frontend, Go backend, and image build; `flo.home` resolves through the existing Caddy; WireGuard remains the only remote path.
+
+## 4. Scope-creep defenses
+
+### In scope
+- Minimalist monochrome UI and six-frame flipbook avatar; TypeScript frontend stays.
+- Go backend in one container / one SQLite volume; modular boundaries in Go packages.
+- Multi-user accounts, PIN/phone-bound authorization, guest role, 1h configurable TTL.
+- Recognition on wake/address only with full consent UI; server-side models with encrypted templates.
+- Voice-first with typed fallback, push-to-talk fallback, local telemetry, 15-day resumable history.
+- REST tool adapters with typed results, per-user credentials, and destructive confirmation.
+- Docker/CI/deploy drafts shown before commit; existing Caddy owns ingress.
+
+### Out of scope — do NOT build without new operator decision
+- Second Caddy inside the Flo LXC, app-owned TLS, or changing the home's `*.home` routing.
+- MCP server processes, generic plugin buses, or speculative tool adapters without a concrete API.
+- Cloud wake-word service or continuous ambient recognition without consent.
+- OS/Bluetooth system volume control; PWA can only set its own playback gain.
+- Off-box telemetry, colorful UI/theme systems, client-side Gemini keys, or new frontend frameworks.
+- Returning the backend to Node/Express after Go parity, or running Node as a production sidecar.
+- Service split (recognition/tool/telemetry containers) before telemetry evidence.
+
+### Adding scope
+A new phase or feature is added only if the operator explicitly requests it or a discovered requirement blocks a Phase success criterion. "While I'm here" ideas go into Note for later.
+
+### Note for later (deferred ideas)
+- MCP adapter behind the existing Go `Tool` contract if a vendor server becomes worth running.
+- Separate recognition container if telemetry shows CPU/latency/availability impact.
+- Face recognition models after the browser wake-word spike and consent UI exist.
+- Additional languages/voices while preserving the warm, concise persona.
+
+## 5. Controlled-evolution path
+
+- Trigger new phase: previous phase success criteria met + operator confirms.
+- Trigger re-orientation: drift signal or operator says "that's not what I wanted"; stop and re-read intent.
+- Phase transition = scope unchanged; re-orientation = scope changed, so update design docs first.
+- Note-for-later reactivation: operator explicitly asks or it blocks a Phase success criterion.
+
+## 6. Drift-check checkpoints
+
+- Before starting each phase: re-read intent + this roadmap + `docs/design/architecture.md`.
+- Every ~10 tool actions: run the drift signals (can I state intent? am I realizing intent? would operator recognize this? asked operator recently? optimizing outside gap? output growing while intent stalls?).
+- After each phase: verify success criteria and update Current state.
+- If a subagent's output doesn't match intent: reject and re-dispatch with clearer instructions.
+
+## 7. Failure modes to watch
+
+- Don't turn the monochrome avatar into a dashboard or add theme systems.
+- Don't add a second Caddy or move TLS into Node; existing Caddy owns ingress.
+- Don't keep Express/Node in production after Go parity; the target is one Go binary plus `web/`.
+- Don't claim PIN/presence authorizes private data; it does not.
+- Don't let a guest or another account reach private history, credentials, or tool scopes.
+- Don't create MCP server processes or invent Google/TickTick/Infomaniak endpoints.
+- Don't add a client-side API key or config UI; secrets stay server-side/encrypted.
+- Don't hand-edit generated OpenWiki pages; regenerate via the documented process.
+- Don't commit or push Docker/CI/deploy artifacts before the operator has seen them.

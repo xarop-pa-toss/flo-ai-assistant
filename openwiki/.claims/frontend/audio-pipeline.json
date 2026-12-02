@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:39e42377f2a8b1ca68d51139c4e2040766bcc009240a0cfb9bf6a847f93041ee",
+  "claims": [
+    {
+      "id": "claim_246dbb3d59104be0b7842e542678cbc1",
+      "statement": "float32ToBase64Pcm16 clamps samples to [-1,1], scales negatives by 0x8000 and positives by 0x7fff, chunks binary with 0x8000-sized String.fromCharCode batches and btoa; base64Pcm16ToFloat32 reverses it through atob, Int16Array, and division by 32768.0.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L38-L67",
+          "version": "repo-lines-v1:sha256:0be17905d346ca5d138cdb0a1f6ec3cba6d35d9d86ad398299bcac05ef7579e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyZGVhNDhiMGY5ZDIxYTc1N2EyZGQ0NDAyNjM5NzZiNTE1MDg2ODg3NGMzYzMzMzBmMjgyOTllY2MxYjFiMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1Y2RjMGVlZTA1MDIxMTBjZjNlZGExMDkyNDhlYTcxNjFkNzZjOTVlMDFjNmY2OTEwZDA0MThlOTBkZGI3Y2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3YWQ1Mzk5N2U0Yzc1OThjYmE4ZDQ0NmFkOTg2MjgxNGFjMTQ3MDQ1YzY1YzI1Nzg0OWRlNGNmYzc5YmRlZTYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2b9d48d11e9e432bb7f5e24133ce2a7d",
+      "statement": "Microphone capture uses echo cancellation, noise suppression, auto gain, one channel, and 16000 Hz; a 4096-frame ScriptProcessorNode measures mic RMS and sends base64 PCM16 audio to /live.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L336-L379",
+          "version": "repo-lines-v1:sha256:1cfee64f276fdeecbc96799a3c8e027ba3f6f3a051f1064f5b17fd81647496b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2ZGQ5M2NlNjU2NDZhNGM2NGE0N2VjNWZhZDUyMTQyYjU3NjhkN2NiYjYxZTMwNmQ2ZGJjZWE5N2UwZGFjNmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE1MDQ5MzEyNDMxODJmNzFmZjA0ZWY3ZjFjZDY1YTQxOWE3ZmIyZjQ3M2E1ZjE1Mjg0NDc1YTY5YzhmNWY3MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3M2IwMjA2YWViNDAxMmVmNGViZTYwMDFmZmUyNTBiZTNhYThjMzE0ODRiNzVmZTQwZDQ4NjViNzRlMDI4N2MifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6b161702eea54ceaac9a67369bd5832b",
+      "statement": "Output playback uses a 24000 Hz AudioContext with an AnalyserNode (fftSize 256, smoothingTimeConstant 0.2); schedulePcm24kChunk starts each source at max(now+0.01, nextStartTimeRef.current), advances by buffer duration for gapless playback, and returns speaking mode to listening or idle when the last source ends.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L125-L194",
+          "version": "repo-lines-v1:sha256:b3ba6c3cac91c355fe788628102280eadfca11cbe97d337973dd2a9beffcaf4f:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlYWZmY2YwZGE3MDMyNDU5MGNkNmJhMmNiNjZmMmExNTc0OGFlZGY4YWYyOTJhNzRkOWMxMWQzNzE1NzAyM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0YzMxMmQ0OTNiOWU3YzQ0NTNmZjJiMWZiZjk0M2M2MjkzNjFhMjdiOGEwZDE1Mjk2YzZiNWNiYjA3Njk0NDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZDQ3MDVkZTM2ODljODVlODY0NDU1NDA0OTZlYzA5MzI0YTMzNDY3OTI2YjIxMjM0OTczYzllOTJjNWFiZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ODUxMzkwNWU2ODBiZjBlMWIwM2VkMTgyYzAwNDkzNDEzNzAxOWNlODAxYjI4ZDBmMThjMTc0MjAwZTNlYTYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_465b83ab5c0b460eb2d708cf64ee612a",
+      "statement": "A 145 ms analyser-RMS loop drives choppy viseme frames with thresholds 0.018, 0.055, and 0.11, while mic RMS above 0.035 drives listening animation.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L246-L290",
+          "version": "repo-lines-v1:sha256:2ddc0f957371ec169d9a3e05a599a8b54106e8dc19a0c93cb9bde4f4f81cfb81:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3NGFjZWMzNzIxZTRlZDE4ZTg2ZTgwYWFmN2I2YWYxNDVjMzBiOGY3NDgwYmI4ZDM0OGEyMjZjYTFjNDU0MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NGU3Yjg4Y2IwNDc0NzUwZGU1NWExZGU0YTJkYmUyOWYyMDE0Y2E5ODEyZGYzNWNiMzIxMzM2OTA0MWEyZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzYzllM2JkZDMyZjc0MTQyNzA5MjllNzU4Nzc5YjI4YTQ2MDk4YTU3ODdhYWQyZWE2NDNmYjVjMTJhOTEzZDcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_210e5f1e1dc748678b509c02aa470747",
+      "statement": "stopOutputPlayback stops and disconnects every tracked source, clears the set, and resets nextStartTimeRef to the current audio time or 0; it runs on interruption, before WAV playback, and during stopLiveSession teardown.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L147-L161",
+          "version": "repo-lines-v1:sha256:4387b29d5cae157932983ba749b5a6a395f2543c921f8fc57f7da89909b48bb6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkODlhNjc3MzYxZTQ0YzczMTQ4ZDM4YzYzMGIxYTc5MWE5Nzk5NmM5MDYxODAyYmNiYzZiNDJlZmRiMzI4OTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMyMTFkNjc2MTQ3M2RlYjFhNzI5N2Y4OWEwMGI0Yjc2OTljNDgzZTI2MGI4ZWI5YmJlYjA2MjBjMTM1ZjMzZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4ZjJiYjY2YTJiMzA2MGExY2M1ZGVhMjI4YTJmMGMyODgzNDFhNjAzZTU4MTRjNDc0YjA3Y2U2OWRkNWRmZWYifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L202-L203",
+          "version": "repo-lines-v1:sha256:05174b4d584a1813e95e7a49b8f36fd3f2872a32fe9a9700174242965e606206:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGU1MDU2YTc1ZjZlN2JmZjEyYjRkYzMxNGQ2YTQxODkwNTI4NDdiNThlNDFlNjQzZWI1MzQ4YWM3YmVmNmE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQyZTEwZDg4YjZkYTAzMTQzOTNlOTU2Zjc1ODQ4MmZmMzUzY2UxM2U2NGM1ZTM1YzFhNjdiNWNiNGQ4MzE2NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjgyZTk4NTcxOTU2ZWI5YzcwZTU1MjhhMzhjZjIxYTc1OWM2MGVhNWJmYTExMDQ3ZWIxNWYwOGUzMmU2M2QyZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmQ5YWE2ZDBjMmYwZWZlMjNiOGNjYWYxMWEwMDk4N2YyMzMzMGFhM2JkY2E2N2U2NGEwYzNiZDdmMzJiYzRhNiJ9"
+        },
+        {
+          "resource": "repo://src/App.tsx#L296-L323",
+          "version": "repo-lines-v1:sha256:c52eff76357b19e5ffb38a05625a62048617379b576e74bdbb131558fa29513b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYzIxNWQ0NjQ0NzY4NTU4ODI0NzRmYzg2ZTA2ZTNhMTZkYTE0ODJkMzBiZmNmZjA3MWI5NTk0OGM5YzkyNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4NzEzZWMwZGI5M2U1YjYxZDEyY2RjYjQ2Y2QwODAyOGZlYTkyMGQ2ZWJhNDFlZmNlZTY2YjM1MTBiZDI3OWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjYWJkMGYyNzg5Njg5OTA0YzllZjhlYmFjMDc3MzY3OWNjMDliZWFjYTAzZGFlMDIyZjVmODJkY2M1YjkwOWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2NzJmYTMzODdjNDAxNGJjZjIwYjgyMGVmNzVlYzA4NzdlYjE0MTg5ZjZiMmUxNTYwZmZlMWNmZWYxMGYyMzEifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L391-L393",
+          "version": "repo-lines-v1:sha256:7c37fea3c8910c7471d0fbdf70aabbca1c648fd43d2c887cd0fdc3fe752d3006:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQxYjFiMjg5YzQxZWI3ZmU3YzkzNGVlYWJhMmIwZjM2MzRlOTYzN2QzMmQxYzJmMmM5N2M0ZWVjMTU5MjgwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQzOTY1NjgxNzZkZGI5NjJlNGI2MzEyZjU4NTQ2ZjZlODNiMjIxY2ZmZjY0ZTBjZTVmYmQ4MjdiZjlhMGIyOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjcxY2FlMzU3ZGY4NWQxYWI4ZmM2NzQ0Njc1YzRjOGRlM2UzYmE5YjYzOGFiZmJlNmJjNzJlNjQxNDU0NzNmNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzI1NTgwNmQ3YjdjOTMyY2U1NDg0ZmFlZGU0NmY1NWNhNDQwOWJhZDk3ZjI5OTNiNWMyYjZiODNkMGNiOGM1ZSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-02T12:57:24.062Z"
+  }
+}

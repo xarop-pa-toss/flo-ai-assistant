@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0d22f85f1e64170cb5d86509ca535d0b9e7c4e8396986bb2c17b61c9f4d4d224",
+  "claims": [
+    {
+      "id": "claim_3b52c07bc92046589971a476762ab482",
+      "statement": "The /live endpoint attaches a noServer WebSocketServer to the existing HTTP server and upgrades only the /live pathname; each browser connection gets its own Gemini Live session promise.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L114-L138",
+          "version": "repo-lines-v1:sha256:0a8e75efa33f137e9c34445dd1f1636553e34307f01acb23efb62a3826cecd2c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MTRmZjJkZDc5ZTc2YmE0NzMyYmMyZWU3ZDIxNjYwYTc0NjhmZjMzNTE5OWNmM2UwNTViMjgwNDZlYjA5ZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyNzQ3Y2MxNTc3MDJjM2QwMTYyYjM5Y2M2MmY4ZGQxMTg3MDhkZDg2Y2M4MDZmNzZlZDQwYWQzOGM0NTFmODgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjMjRiYTNlZWM3ZWRiOWEyMDQ1NTk5NDIyYTg3NGNjN2VjYjg0N2Y1ZWU2YTYwMjA5YjUyMGRjOWE5ODhiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhZTRiYTFjNTJiYzc4Y2U3ODNjMDg2OGU2MjRkYmI5ZTgzYWNmMzRiZmQ5NWI4ZDJjZjZjYThmYWVkNmIwZTIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ce960496f7eb4986a16583b33e2c46ff",
+      "statement": "Gemini Live is configured with gemini-3.8-live, AUDIO response modality, Kore voice, input and output transcription enabled, and FLO_SYSTEM_INSTRUCTION.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L139-L153",
+          "version": "repo-lines-v1:sha256:91441c85685e1e2f2b8cc7c3349c1bf8f8d144ad42d0a8983ac86f8af0c8cc65:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZTdiMzc4Y2NkZTlkMDk4NGIyNzk3NjBlYjc4YTllMzI5Y2VjYTg5ZDEzYzg4NTg3ODczOWQ5MjRhNTg3YzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczNDc5NmIwYTRhOGQ3OGIzY2U2YmE4OTFmM2FkMWI0YTRhNWYzNGNjODRhZGI4M2U3NjUyMWVlZGNjMzdjMDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkNmI5MmM2MTY2MjY0YmJhMzg2OTc1MGY2MTQ5ZGQ2YTUyMjhjOTQyMjRhM2JkNTRiNjU1OGJhYWJlODliNzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3ZTRmYjA3MWJjNjk2MGY2ODhmOGNhZjY1YjlkOWY5OGFlMTE4MzJjY2E4ZTgwOThlNWVkNDQ0Y2Q3MjMyMzUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_9066fbc050274b00b60c223393bc813b",
+      "statement": "The relay emits exactly eight event types to the browser — connected, audio, input_transcript, output_transcript, interrupted, turn_complete, error, and closed — all guarded by isClosed and WebSocket.OPEN.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L127-L133",
+          "version": "repo-lines-v1:sha256:c47ea1e9fd2306ca8786d67cfb3fe887118c2e377545db5a44fdafdce8f47481:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGM5NzQyZjJmMGVkZTE3MzQ3ZjAwM2RhNjUxNWYzNmVmNmFiZTM0MmIwYWRkMWJmM2VmYzIxNzYzNzU2YzJlNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5ZTEyNTQ2NDI1NTc2ZDNkZWFlOGM5YjlkYmYxMjhkNWQ2ZGRhZjVkN2ZlODU3OTM0OTI3ZGVmZmEzYjlkZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTJjOWZhNWUzNjE4NDEyNGJmZDgzZDI0YWQyZjcyMmRjZGUzOGM5ZDFmZTUyYjMyZWRmZjRiODllZDRjMjBmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTVjNmZhYjcxNzYzNGE0NjkyZmI3ZmQ2NzM3ZjY1MTIxZDUzMWQ4YmM1YTgzZTZhZDBmZDBmN2VkOTBmZTc2NiJ9"
+        },
+        {
+          "resource": "repo://server.ts#L154-L222",
+          "version": "repo-lines-v1:sha256:1944101aed59ec4b690048a24a98603b2db17f1d603b1b89dc3fd934647ff89b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkOWQxNmNhZGM5ZmNhMjIwNjM5NTkxOTEyYWQ3MjM0OTNlMTFjM2RlM2JjZTU5ZjIzY2Q1M2RkYjczYTViOGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiYzA3NDYyMjNiNDE5NTVmMDI3ODYyYTFmMjgwNmUzNzljZWRjMWRkNDg4OGYzZDczMTdmNjIyOWU5YTlmNjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3ZjE5YzY2N2ZjZTRjM2Y1ZDlmYTUyMzY2NmY3M2M5N2JiZDliOTNjNDg4YTI5Y2U5NjdiNTJjMjdhZDk1NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwNjNiZjJlNzlmMDBjMDliZmUwNGExMzVkZmRjNmY4NTk1ZjUyODU2MmIzMWFlNDIzY2ZkN2MxNGI2MDlhNWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_528a0f82d2b341ceb44c9dceef989b19",
+      "statement": "Client frames are JSON-parsed; audio is forwarded as audio/pcm;rate=16000 realtime input and text is forwarded as realtime text input, while malformed payloads are logged and ignored.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L225-L258",
+          "version": "repo-lines-v1:sha256:c73fa785bad36e667c41606e99ec3c3addf390fddcf8d204daba25a468e2e107:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3NDQzOGQxNjcxZTU2MGFjN2RmMzdhYWM2NjllYjRlMDkwYTU2OThmZmRmNGFkYTJiN2QxNjZlNTExNDNhZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjOTFkYmFlNTJmOTlkNWFmMGM4Y2U5MGYxYjRlYzBlZTUzNmU1Yjc2YTc0MTBkYWFiYmFjMWRiMjkzYWVlNWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b145f3e5320844c4a7b905fffffefaca",
+      "statement": "Closing the browser WebSocket calls session.close() on the Gemini session, and error, closed, onerror, and onclose browser paths all converge on stopLiveSession.",
+      "evidence": [
+        {
+          "resource": "repo://server.ts#L259-L269",
+          "version": "repo-lines-v1:sha256:b7ab0ea7e601d5b95ff17d03736f5e47e31b138f1e49a591ee35b67449e0a2aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzM2FiZmEzOWNkZjBkMDU3ZWZkMGVkMjIwYmZiNzcxMjFmYzU3N2RmMTI2Njg5OGRiNWNkOWIwOWRmNTFkODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhZjAwNzYzYmU5ZmYwN2U3YzFjNTdkYTNmMTg0ZThjZmIzYTNjMjBkY2JhZmM5YTI3Mjc1NWIxZGM2YWU5NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxNjQ4YmMyYWEyODlkNmM2YzcwZmQ2ZjIxMmY1OGQwMDU5YmYzMjUzMWU0YTQ1M2RlNzc2NjMyOTZmZDE1MzAifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L453-L471",
+          "version": "repo-lines-v1:sha256:ef7bc163c600950b3d4a0f422d4da428015ef87085051755e7e0dfe09fd2466a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5Y2ZiOTk1MjBkN2IzYTUyZmIyMjU2OGY1Yzg3Yzc5NDk2YzIwZTJiMmNlMGU1YjNhYmY5ZWRiNzdlYTZkOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZGNkMDQ0NWQ0M2Q0OWMzOTc5OTY3ZDBmNzFhZjk2ZTY5OTVkYTk0NGIwYWYxYzUxMTdjZjYxN2I0YmMxMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1YmZlOTkwMjc5MDYzZDM3NjM5YzI1ZDQ4MmVmMDUwYTBlOGU5MTNkZGNiZjhkMzMwMDYwNzYyYjBjZWNhMmEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-02T12:57:24.062Z"
+  }
+}

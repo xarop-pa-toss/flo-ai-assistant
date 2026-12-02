@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:21f801efdc375b7623540c6d5679e021149443a0224b672c9cf60304d19b4219",
+  "claims": [
+    {
+      "id": "claim_60d610d7eabe4e798353a22dd47117ba",
+      "statement": "Bun scripts are dev=tsx server.ts, build=vite build plus esbuild bundle to dist/server.cjs, start=node dist/server.cjs, clean=rm -rf dist server.js, and lint=tsc --noEmit.",
+      "evidence": [
+        {
+          "resource": "repo://package.json#L6-L12",
+          "version": "repo-lines-v1:sha256:62a2563656983cc8dd0f2ac516924cf16f7e5a6c5f85354304a2876ee62b7901:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E2M2JmMDk0ZjUzYTg5MTIzMjc5MjRlMjllMTE5MzIzYjJjOTU5YWNjMDEzMmZhZmEyNzE1MmI1YmQ5Zjg2NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2UyNzVkNTlkMzNlZGU1ODNmZDYwZmZlMTFjYmNkYmQ2YzY4MjI4YWE1MzY0NTcxZjFhMTE1NjViMjcxZTBhNyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_12a2a63c9692489ebbcbd6d729d9705a",
+      "statement": "bun run lint is type-checking only; there is no ESLint or Prettier configuration and agents must not claim style linting.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L27-L33",
+          "version": "repo-lines-v1:sha256:1c581c4f9c382730a560d7b757a25c1c953e3de5eb7c16fdade848b9f9acfc45:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQwY2JiNmU1MGRmYWU1MjY5MDQzYTI5Njg2ZjAwN2E0MTU3MzJiNGNlMGNkNTRhZGZiODJjY2RjMThkODUwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2QxOGVlMmFkNDM2NTA4ZmIwZDZiMWNkNzY1NjUyNjZkYmIwMDE1MDgzNDEyOWM4NGYzMDBlZTIxZGI5Yjg0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTdmYzQ1Mjg3ZjcwYmI1NWNkNTA0ZjUxYWE1ODIxOGVhNTBjNzkwZGU4NmFjNGEzZmE3MDlhN2QzODg3YmZmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTVjMDllOTY1MjdjZTdkMDI5ZWNjZmIyMGMyNWM3OWYxMDUwNmU0YjY4YWI5NzkyMDIxNWMzMDI5YzI2NTNjNCJ9"
+        },
+        {
+          "resource": "repo://PROJECT-ROADMAP.md#L86-L86",
+          "version": "repo-lines-v1:sha256:0184cc5e2736133e78ad7afba3fea138e5efb94a2afc9d7ee2a160245575af39:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDE4NGNjNWUyNzM2MTMzZTc4YWQ3YWZiYTNmZWExMzhlNWVmYjk0YTJhZmM5ZDdlZTJhMTYwMjQ1NTc1YWYzOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDE4NGNjNWUyNzM2MTMzZTc4YWQ3YWZiYTNmZWExMzhlNWVmYjk0YTJhZmM5ZDdlZTJhMTYwMjQ1NTc1YWYzOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjY1MjJhNDgxMjg3ODM1MzI5YWZkNDEyNTU5YWU3MTlmNmI1ODk2MTVlN2E3NGQ1ZWQ5MDE2ZTk5NzBkNjBiNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzM5NmM3NmMwYjhmZmZiMjM1OWE3NWFiZmU3NWJmZjM0NTVhMTM0ZWRkYjMwZjA5OTM2NjU4YWU4MTRhZDBkOCJ9"
+        },
+        {
+          "resource": "repo://README.md#L41-L42",
+          "version": "repo-lines-v1:sha256:0751088b8e0168995736b266a4e0c7af9aa1b6782cb48dead1c4c45593cce28b:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdlMDBkY2NjYzhjM2QzZmNhY2Y3ODVmNDI2ZWYyMmIzMjFjOTFlOTU2ZDg0NTViMmFlMmQzNDJkMmQxMTRlYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWJlZTY5YWUwOTFhNGM0MzczNWIwZTk1MzZiYWRmZmIwYTQ1MmJmMDI3MmRmZTY2MTRjZjlmOTNiYzk3OGJhYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWMzMTY2NGNmM2NjZmUzZTc2OGMxYWU0ODMxMDk0N2QzMTljOWQxYjk3OGY2MTA1YjU5ZTRkOTNiODY4NDU5NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTdkN2FmMzgwYzBkNmU2OGI3ZjRhOWFlYzVjMzA5M2QzMTc5YWQ2M2RkZDNiZDJiYTE1M2JlNmEwMTBlNjI2MyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_9a55078178c74edab5be162a78b9c35a",
+      "statement": "Development uses Vite middleware on port 3000 with HMR/file watching controlled by DISABLE_HMR, while production serves dist/ statically with an SPA fallback after the build.",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L37-L40",
+          "version": "repo-lines-v1:sha256:772868ed8f70d24174578d50006f8f4ccab41ace64a46b3a97b7ae6b625dd249:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VlODE3MmQyZjFkZmNjMTdiNDBjZjhmMjE2Y2M1NWY0NmVmZDAyMzAyNGNmYTM2ZGI4NWI4NWI1MGI2YzQzMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGU5NjIyMmY5ZmU4NTczYWM1MjYwMmM1MDNmNjYyMGUyNmM1MzQ1YjEzYjIzYmJmYTY5Y2QyMGI1ZWE3ZDY2YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzhlMGI0YTBiZWJiMGE0MzBmYzRiM2FkZWYzNGI2MGI2YTlmOGQ3ZGFjMDg2YmJlODFjMGUzZjlhNDk5YjFkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjg2YTQ1MzhlNDA4YTc5NGFhMGIxYTdmOWEwNjhhNDliYTdjNGIxNjM4YmMyNmQwNjQzOGU0Y2JjOTQ3NTIzNyJ9"
+        },
+        {
+          "resource": "repo://server.ts#L273-L285",
+          "version": "repo-lines-v1:sha256:dd008d01b72ca8de6ee69eaa0141b0ce4bce4f4fc41e1b9cbcf93ab3d8a7e829:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1MDllMGUzNzEwMTIzNmYxYjU5ODJjZDI4OTg5MDcwNjM2MjM3MTRlYjgzYzQzYzgyYTNhOWRjOGFkNjJmMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNjQ4YmMyYWEyODlkNmM2YzcwZmQ2ZjIxMmY1OGQwMDU5YmYzMjUzMWU0YTQ1M2RlNzc2NjMyOTZmZDE1MzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1OGNjMmQzZmY4ZTM2M2NjMjFmNmIxZGViM2U4YTAzMWYxY2IxZmE4OTEwNTVkYmFiZjYyMTc0OGE0MTEyMTAifQ"
+        },
+        {
+          "resource": "repo://vite.config.ts#L13-L21",
+          "version": "repo-lines-v1:sha256:1c4e1b8ddbcf2072121616e8399bef63560f8bffcae55618ab54bec9ed1c3def:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYwY2RiOTcyYTdiZmI3ZWQyNDZmOWZmNjcyMzg1ZTU1ZjQ5NjhmYzExMDQzZGM1YjY4NGQ1MWRmYTMxZGJjYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDJhMmNiMjVhMTIyYjQ0MjIxYTYyMzRlYzY2MGE3YjVmYjdmOWJkZTdiM2I5ZTJiM2M1NTlhMGQ5NmZhYzczOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWNhZDkwM2UxY2I3Y2NlNGY2ZTliNDU0NWFmNjg2ZjhjZWE1MjgxMWJkYjJkNzljNTFkNmI2YTQ4ZTc3ZDI3OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_8e58cc721b7d4697a86f13055136d3e7",
+      "statement": "Dockerfiles, compose files, CI workflows, Helm/Kubernetes manifests, and cloud deploy configs are deliberately absent and operator-owned; agents must stop and ask before adding them.",
+      "evidence": [
+        {
+          "resource": "repo://PROJECT-ROADMAP.md#L17-L17",
+          "version": "repo-lines-v1:sha256:4b0ef094b0535b8f90514db1ded946acfc4f9508a4fd08ac442a95b63744315f:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGIwZWYwOTRiMDUzNWI4ZjkwNTE0ZGIxZGVkOTQ2YWNmYzRmOTUwOGE0ZmQwOGFjNDQyYTk1YjYzNzQ0MzE1ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGIwZWYwOTRiMDUzNWI4ZjkwNTE0ZGIxZGVkOTQ2YWNmYzRmOTUwOGE0ZmQwOGFjNDQyYTk1YjYzNzQ0MzE1ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGRiNTA4MGVmMDVhZjgyMzZiMDE5YzgzMjY0Yjk3Mzk4OThlYWFmMmE3OGM1NzA0MGIyNWJmN2Y0MjQ1ZjdlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWQzMWMzN2IyOTgzYzNkNjc4NWNhN2FiYTg3YjA3N2YzMjQzMDE2YzVhMjhjYWU0NmQ4OGVlYjhjYjc1OWM1YiJ9"
+        },
+        {
+          "resource": "repo://PROJECT-ROADMAP.md#L50-L54",
+          "version": "repo-lines-v1:sha256:092ac6d7fdf3291887f3ca4a5e55474ddc8933a590d3af2bcfe99430691bc65c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI3M2JjMjdkZDAwNzA0NGYyM2ZlM2MwYWQ1YjUyZDdjYjJjYzViZmQzNGFmYTQzZTE0MjgxOGQ0YThhYjM3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjg2NTQ0NmYwYWI0ZjM3MzcxNzEyMGM3ODAwY2ZjZTI2MzU5YzNlNzQxMTEyYmM4ZWIzZDNjNTVlZDdmMjBiNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjhhODhmMjNlMDdlODhjNGEyMGU2ZmMxZDgxYjMxZjA1OGQwODEwNGQzYjdmZDBiNjFmOTE1OWRkMzYzYzI2NyJ9"
+        },
+        {
+          "resource": "repo://README.md#L66-L68",
+          "version": "repo-lines-v1:sha256:d583a46db0e0f5002a12a033d680684e4cd3b3d5864fc11b51ab47ee813e1d1b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDAyZTJiMzIyZGYxOTNjMTM3ZmU1MGVkNDQ2ZWM3NDZkZWFjZjU4OGM5N2IzNzQwMmRhYTM2MmE4YjNiOWVkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE3Mzk0MjJjZGJjYjcwYzZiMDVkMDViMWIxYTU5NzBkYzU0ZmNiNTMzNWJmYzIxMjZiMGI1NzRhNTU1MWUxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjQwODkzYTY0ZjRiZjYxMjljOWU1MWE4NDMwMDY1MWMwNTRlOWJjNDFhMGQ5YWMyZDE2ZjEzZmFkNmJkMDg0YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk0NmI1MWI4NmE3ZTg4ZDA2ZDlkY2YwODA4OWFjYjZhYTg0NDYwNTA4ZTI4ODliMzU3YmYwNDY1ODdiMTFjMiJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-02T12:57:24.062Z"
+  }
+}

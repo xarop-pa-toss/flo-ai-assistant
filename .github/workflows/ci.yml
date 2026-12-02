@@ -1,0 +1,60 @@
+# DRAFT — operator approved push on 2026-12-02.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: frontend-dist
+          path: dist/
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.24"
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc libc6-dev
+      - run: go mod download
+      - name: Note deferred Go source
+        if: hashFiles('cmd/flo/main.go') == ''
+        run: echo "cmd/flo/main.go does not exist yet; Go checks start in Phase 2."
+      - run: go test ./...
+        if: hashFiles('cmd/flo/main.go') != ''
+      - run: CGO_ENABLED=1 go build ./cmd/flo
+        if: hashFiles('cmd/flo/main.go') != ''
+
+  image:
+    needs: [frontend, backend]
+    if: hashFiles('cmd/flo/main.go') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: false
+          tags: flo-ai-assistant:ci
