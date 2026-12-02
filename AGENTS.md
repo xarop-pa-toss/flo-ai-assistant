@@ -40,7 +40,7 @@ Build a private, self-hosted, multi-user voice/chat home appliance where the mon
 - `bun install`, `bun run lint` (tsc --noEmit), `bun run build`, `go test ./...`, and `go build ./cmd/flo` must succeed.
 - Go tests live next to code (`*_test.go`); frontend tests (when added) live next to code (`*.test.ts` / `*.test.tsx`).
 - Define contracts before code: WS auth handshake, `AuthSession`, `RecognitionResult`, Go `Tool[In,Out]`/`ToolResult`.
-- Keep `/api/chat` and `/live` wire-compatible with `src/App.tsx` during the endpoint-by-endpoint migration; delete `server.ts` only after parity.
+- Keep `/api/chat` and `/live` wire-compatible with `src/App.tsx`: the migration replaced the Express endpoints one by one, and `server.ts` was removed in Phase 4.
 - Every tool result has a spoken summary and readable detail/error with a `requestId`.
 - Destructive writes require confirmation; reads and harmless writes do not.
 - Commit messages follow Conventional Commits: `<type>(<scope>): <description>`; body and footers separated by blank lines.
@@ -80,7 +80,7 @@ In AI Studio, secrets and `APP_URL` are injected automatically; do not add a cli
 ```
 cmd/flo/main.go         # Go entrypoint: config, Gin router, graceful shutdown
 internal/               # Go modules: httpapi, auth, store, recognition, gemini, tools, telemetry
-server.ts               # Express prototype being replaced endpoint-by-endpoint
+server.ts               # deleted in Phase 4 (Express prototype, replaced endpoint-by-endpoint)
 src/App.tsx             # React UI: avatar stage, chat drawer, audio lifecycle
 src/types.ts            # Shared frontend types
 src/main.tsx            # React entrypoint

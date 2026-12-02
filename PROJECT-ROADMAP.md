@@ -8,13 +8,13 @@ Operator selection: primary intent is **both** the household assistant AND the D
 
 ## 2. Current state
 
-- Prototype: Express + Node (`server.ts`) with `/api/chat`, `/live` WebSocket proxy to Gemini Live, Vite dev middleware or static production serving. `/live` still has no auth handshake.
+- Go backend (current): `cmd/flo/` serves the Vite bundle plus `POST /api/chat` and `/live`. `/live` is a `gorilla/websocket` bridge with an auth-first frame, Gemini Live relay (audio, input/output transcription, text, end-turn, interruption, clean close) and 14 WS tests in `internal/httpapi/live_test.go`. Phase 4 auth is a same-origin + device-fingerprint placeholder, not real identity: PIN/session auth lands in Phase 5. The Express prototype (`server.ts`) was deleted after parity.
 - Frontend (`src/App.tsx`): six-frame stop-motion Flo avatar, mic button, text drawer, live transcript, 16 kHz mic streaming and 24 kHz playback. This stays; no frontend rewrite.
 - Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
 - Design & deployment baseline committed in `4b108b6`: `docs/design/requirements.md` (R-01…R-25, D-001…D-029), `docs/design/architecture.md`, `docs/design/DESIGN.md` (canonical §5 contracts), draft `go.mod`, and baseline Docker/CI/deploy files (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`). Further Docker/CI/deploy edits still require operator review before commit.
 - Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
-- Now: Phase 3 — Chat parity (Go POST /api/chat + frontend API/drawer split).
-- Next: Phase 4 — Live WS parity + auth handshake (delete server.ts after parity).
+- Now: Phase 5 — Identity and session slice.
+- Next: Phase 6 — Recognition spike and consent UI.
 
 ## 3. Planned phases
 
@@ -27,13 +27,14 @@ Goal: requirements workpaper + `docs/design/DESIGN.md` + aligned contract-first 
 ### Phase 2 — Go scaffold & toolchain (DONE)
 Goal: implement Go scaffold (`cmd/flo/main.go`, `internal/config`, `internal/httpapi/{routes,static}.go` with `dist/` SPA fallback), add contract tests for WS auth handshake, `AuthSession`, `RecognitionResult`, `ToolResult`, and 15-day retention (`internal/testutil/`), configure Vite HMR proxy for `/api` and `/live` to Go `:3000` (D-029), and start frontend extraction (`src/audio/pcm.ts`, `src/components/AvatarStage.tsx`) without visual change. Keep `go.mod` at `go 1.24.0`. Success: `go test ./...` / `go build ./cmd/flo` (with CGO/gcc) and frontend lint/build pass (using `npm` without committing `package-lock.json` when `bun` is absent locally; `bun` and `docker build` verified in CI / server host); contract seams have named tests.
 
-### Phase 3 — Chat endpoint parity in Go (NEXT)
+### Phase 3 — Chat endpoint parity in Go (DONE)
 Goal: implement `cmd/flo`, Gin engine, `internal/httpapi/chat.go`, `internal/gemini/client.go`; move `POST /api/chat` from Express to Go with identical request/response shape including `audioWavBase64`. Success: `src/App.tsx` typed fallback works unchanged against Go.
 
-### Phase 4 — Live WebSocket parity + auth handshake
+### Phase 4 — Live WebSocket parity + auth handshake (DONE)
 Goal: implement `/live` with `gorilla/websocket`, first-message auth handshake, Gemini Live bridge, input/output transcription, audio/text frames, and error/closed events. Success: existing mic UI works unchanged; missing/invalid auth closes the socket; delete `server.ts` after parity.
+Evidence: Go `/live` bridge with auth-first frame; 14 WS tests in `internal/httpapi/live_test.go`; `server.ts` deleted; Vite `/api` + `/live` proxy unchanged (D-029). Auth here is a same-origin + device-fingerprint placeholder only; real PIN/session identity is Phase 5.
 
-### Phase 5 — Identity and session slice
+### Phase 5 — Identity and session slice (NEXT)
 Goal: SQLite users, hashed PINs, phone-bound vs tablet sessions, 1h configurable TTL, same-person resume, different-person invalidation, guest role. Success: wrong-person access fails; guest cannot read private history or use private tools.
 
 ### Phase 6 — Recognition spike and consent UI
