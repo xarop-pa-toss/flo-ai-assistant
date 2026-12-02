@@ -1,13 +1,27 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Mic, MicOff, MessageSquare, X, Send, Volume2 } from "lucide-react";
+import { Mic, MicOff, MessageSquare, X } from "lucide-react";
 import {
   AvatarMode,
   AvatarFrameKey,
+  ChatErrorDetail,
   LiveConnectionStatus,
   Message,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
-import { AVATAR_FRAMES, AvatarStage } from "./components/AvatarStage";
+import {
+  buildLiveWebSocketUrl,
+  ChatApiError,
+  sendChatMessage,
+} from "./api/client";
+import { AvatarStage } from "./components/AvatarStage";
+import { ChatDrawer } from "./components/ChatDrawer";
+
+/** Hard timeout for a single typed /api/chat round trip. */
+const CHAT_TIMEOUT_MS = 30_000;
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === "AbortError";
+}
 
 export default function App() {
   const [connectionStatus, setConnectionStatus] =
@@ -20,7 +34,7 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [isSendingText, setIsSendingText] = useState(false);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<ChatErrorDetail | null>(null);
 
   // Refs for real-time audio & choppy animation loop to avoid stale closures
   const wsRef = useRef<WebSocket | null>(null);
@@ -189,7 +203,7 @@ export default function App() {
 
   // Start real-time microphone capture + Gemini Live WebSocket streaming
   const startLiveSession = useCallback(async () => {
-    setErrorBanner(null);
+    setErrorDetail(null);
     setManualFrameOverride(null);
     setConnectionStatus("connecting");
     setAvatarMode("thinking");
@@ -214,8 +228,7 @@ export default function App() {
       const inputCtx = new AudioCtx({ sampleRate: 16000 });
       inputAudioCtxRef.current = inputCtx;
 
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(`${protocol}//${window.location.host}/live`);
+      const ws = new WebSocket(buildLiveWebSocketUrl());
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -316,7 +329,12 @@ export default function App() {
               setAvatarMode("listening");
             }
           } else if (msg.type === "error") {
-            setErrorBanner(msg.message || "Voice connection interrupted.");
+            setErrorDetail({
+              message: msg.message || "Voice connection interrupted.",
+              code: typeof msg.code === "string" ? msg.code : undefined,
+              requestId:
+                typeof msg.requestId === "string" ? msg.requestId : undefined,
+            });
             stopLiveSession();
           } else if (msg.type === "closed") {
             stopLiveSession();
@@ -327,7 +345,7 @@ export default function App() {
       };
 
       ws.onerror = () => {
-        setErrorBanner("Could not connect to Live voice server.");
+        setErrorDetail({ message: "Could not connect to Live voice server." });
         stopLiveSession();
       };
 
@@ -336,9 +354,10 @@ export default function App() {
       };
     } catch (err: any) {
       console.error("Microphone or Live session error:", err);
-      setErrorBanner(
-        err?.message || "Microphone access is required for Live voice mode."
-      );
+      setErrorDetail({
+        message:
+          err?.message || "Microphone access is required for Live voice mode.",
+      });
       stopLiveSession();
     }
   }, [getOutputAudioSystem, schedulePcm24kChunk, stopLiveSession, stopOutputPlayback]);
@@ -360,7 +379,7 @@ export default function App() {
     const trimmed = textInput.trim();
     if (!trimmed || isSendingText) return;
 
-    setErrorBanner(null);
+    setErrorDetail(null);
     setManualFrameOverride(null);
     getOutputAudioSystem();
 
@@ -389,17 +408,14 @@ export default function App() {
     setIsSendingText(true);
     setAvatarMode("thinking");
 
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages, withAudio: true }),
-      });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
 
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Request failed");
-      }
+    try {
+      const data = await sendChatMessage(nextMessages, {
+        withAudio: true,
+        signal: controller.signal,
+      });
 
       const assistantMsg: Message = {
         id: "a-" + Date.now(),
@@ -418,10 +434,24 @@ export default function App() {
       } else {
         setAvatarMode("idle");
       }
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Could not reach Flo.");
-      setAvatarMode("idle");
+    } catch (err: unknown) {
+      if (isAbortError(err)) {
+        setErrorDetail({
+          code: "timeout",
+          message: "Flo took too long to answer.",
+        });
+      } else if (err instanceof ChatApiError) {
+        setErrorDetail(err.toDetail());
+      } else {
+        setErrorDetail({
+          message: err instanceof Error ? err.message : "Could not reach Flo.",
+        });
+      }
+      setAvatarMode(
+        wsRef.current?.readyState === WebSocket.OPEN ? "listening" : "idle"
+      );
     } finally {
+      clearTimeout(timeoutId);
       setIsSendingText(false);
     }
   };
@@ -440,11 +470,31 @@ export default function App() {
     <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col justify-between items-center select-none relative overflow-hidden">
       {/* Minimal Top Spacing / Subtle Error Notice if any */}
       <div className="w-full max-w-xl px-6 pt-6 flex items-center justify-center min-h-[48px]">
-        {errorBanner && (
-          <div className="flex items-center gap-3 px-4 py-2 border border-neutral-900 bg-white text-xs font-mono text-neutral-900">
-            <span>{errorBanner}</span>
+        {errorDetail && (
+          <div
+            role="alert"
+            className="flex items-center gap-3 px-4 py-2 border border-neutral-900 bg-white text-xs font-mono text-neutral-900"
+          >
+            <div className="flex flex-col gap-0.5">
+              <span>{errorDetail.spoken?.trim() || errorDetail.message}</span>
+              {(errorDetail.spoken ||
+                errorDetail.code ||
+                errorDetail.requestId) && (
+                <span className="text-[10px] text-neutral-600">
+                  {[
+                    errorDetail.spoken ? errorDetail.message : null,
+                    errorDetail.code ? `code: ${errorDetail.code}` : null,
+                    errorDetail.requestId
+                      ? `req: ${errorDetail.requestId}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+            </div>
             <button
-              onClick={() => setErrorBanner(null)}
+              onClick={() => setErrorDetail(null)}
               className="p-1 hover:bg-neutral-100"
               aria-label="Dismiss notice"
             >
@@ -512,123 +562,20 @@ export default function App() {
 
       {/* MINIMAL SLIDE-OVER CHAT & EXPRESSION DRAWER (Only visible when toggled) */}
       {chatOpen && (
-        <aside className="fixed inset-y-0 right-0 z-30 w-full sm:w-96 bg-white border-l-2 border-neutral-950 flex flex-col justify-between">
-          {/* Drawer Header */}
-          <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-            <span className="font-sans text-sm font-semibold text-neutral-950">
-              Text & Frames
-            </span>
-            <button
-              onClick={() => setChatOpen(false)}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
-              aria-label="Close chat drawer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Expression Set Tester Strip (Allows inspecting Flo's choppy animation frames) */}
-          <div className="px-5 py-3 border-b border-neutral-200 bg-neutral-50/60">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-medium text-neutral-600">
-                Expression Frames
-              </span>
-              {manualFrameOverride && (
-                <button
-                  onClick={() => setManualFrameOverride(null)}
-                  className="text-xs font-mono underline text-neutral-900 cursor-pointer"
-                >
-                  Auto Animate
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(Object.keys(AVATAR_FRAMES) as AvatarFrameKey[]).map((key) => {
-                const isSelected =
-                  manualFrameOverride === key ||
-                  (!manualFrameOverride && currentFrame === key);
-                return (
-                  <button
-                    key={key}
-                    onClick={() =>
-                      setManualFrameOverride(
-                        manualFrameOverride === key ? null : key
-                      )
-                    }
-                    className={`px-2 py-1.5 text-[11px] font-mono border text-left truncate transition-colors cursor-pointer whitespace-nowrap ${
-                      isSelected
-                        ? "border-neutral-950 bg-neutral-950 text-white"
-                        : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-950"
-                    }`}
-                  >
-                    {AVATAR_FRAMES[key].label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Minimal Transcript Feed */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-4 select-text">
-            {messages.length === 0 ? (
-              <p className="text-xs text-neutral-400 font-sans leading-relaxed">
-                Speak with Flo using the microphone or type a short note below.
-              </p>
-            ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${
-                    msg.role === "user" ? "items-end" : "items-start"
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 mb-1 text-[11px] text-neutral-400">
-                    <span>{msg.role === "user" ? "You" : "Flo"}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono">{msg.timestamp}</span>
-                  </div>
-                  <div
-                    className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed border ${
-                      msg.role === "user"
-                        ? "bg-neutral-950 text-white border-neutral-950"
-                        : "bg-white text-neutral-900 border-neutral-900"
-                    }`}
-                  >
-                    {msg.content}
-                  </div>
-                </div>
-              ))
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Minimal Text Input Form */}
-          <form
-            onSubmit={handleSendTextMessage}
-            className="p-4 border-t border-neutral-200 bg-white flex items-center gap-2"
-          >
-            <input
-              type="text"
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Write to Flo..."
-              disabled={isSendingText}
-              className="flex-1 min-w-0 px-3.5 py-2.5 text-sm border border-neutral-900 bg-white text-neutral-950 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={isSendingText || !textInput.trim()}
-              aria-label="Send message"
-              className="min-h-[42px] min-w-[42px] px-3.5 py-2.5 border border-neutral-950 bg-neutral-950 text-white disabled:opacity-30 flex items-center justify-center cursor-pointer shrink-0"
-            >
-              {isSendingText ? (
-                <Volume2 className="w-4 h-4 animate-pulse" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-            </button>
-          </form>
-        </aside>
+        <ChatDrawer
+          messages={messages}
+          textInput={textInput}
+          isSendingText={isSendingText}
+          currentFrame={currentFrame}
+          manualFrameOverride={manualFrameOverride}
+          messagesEndRef={messagesEndRef}
+          errorDetail={errorDetail}
+          onDismissError={() => setErrorDetail(null)}
+          onClose={() => setChatOpen(false)}
+          onSelectFrame={setManualFrameOverride}
+          onTextInputChange={setTextInput}
+          onSubmitMessage={handleSendTextMessage}
+        />
       )}
     </div>
   );

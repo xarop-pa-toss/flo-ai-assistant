@@ -20,3 +20,17 @@ export interface Message {
   content: string;
   timestamp: string;
 }
+
+export interface ChatErrorDetail {
+  code?: string;
+  message: string;
+  requestId?: string;
+  spoken?: string;
+}
+
+export interface ChatApiResponse {
+  reply: string;
+  audioWavBase64?: string | null;
+  requestId?: string;
+  model?: string;
+}
