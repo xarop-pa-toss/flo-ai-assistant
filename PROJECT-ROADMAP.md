@@ -11,9 +11,8 @@ Operator selection: primary intent is **both** the household assistant AND the D
 - Prototype: Express + Node (`server.ts`) with `/api/chat`, `/live` WebSocket proxy to Gemini Live, Vite dev middleware or static production serving. `/live` still has no auth handshake.
 - Frontend (`src/App.tsx`): six-frame stop-motion Flo avatar, mic button, text drawer, live transcript, 16 kHz mic streaming and 24 kHz playback. This stays; no frontend rewrite.
 - Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
-- Design baseline approved: `docs/design/requirements.md` (R-01…R-25, D-001…D-027), `docs/design/architecture.md` (Go modular monolith, Gin + gorilla/websocket + mattn/go-sqlite3 + official Gemini SDK with raw gaps, existing Caddy, full consent UI).
-- No application source changes from the design session. No Go module yet; no tests yet. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
-- Draft Docker/CI/deploy artifacts are prepared for review and are uncommitted.
+- Design & deployment baseline committed in `4b108b6`: `docs/design/requirements.md` (R-01…R-25, D-001…D-029), `docs/design/architecture.md`, `docs/design/DESIGN.md` (canonical §5 contracts), draft `go.mod`, and baseline Docker/CI/deploy files (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`). Further Docker/CI/deploy edits still require operator review before commit.
+- No Go application source or tests exist yet (`cmd/flo/` and `internal/` not created yet). `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
 
 ## 3. Planned phases
 
@@ -21,10 +20,10 @@ Operator selection: primary intent is **both** the household assistant AND the D
 Goal: AGENTS.md, PROJECT-ROADMAP.md, README.md, OpenWiki index exist. Success: all present.
 
 ### Phase 1 — Design baseline (DONE)
-Goal: requirements workpaper + approved contract-first Go architecture. Success: R-01…R-25 and D-001…D-027 recorded; monolith approved; split trigger is telemetry evidence.
+Goal: requirements workpaper + `docs/design/DESIGN.md` + aligned contract-first Go architecture. Success: R-01…R-25 and D-001…D-029 recorded; `DESIGN.md` §5 canonical contracts synced; monolith approved; split trigger is telemetry evidence.
 
-### Phase 2 — Go module + verification seams
-Goal: initialize `go.mod` (module `github.com/xarop-pa-toss/flo-ai-assistant`), prove `go test ./...` / `go build ./cmd/flo` and `bun run lint` / `bun run build` in this environment, add contract tests for WS auth handshake, `AuthSession`, `ToolResult`, and 15-day retention. Success: commands pass or failures documented exactly; contract seams have named tests. CGO toolchain available for `mattn/go-sqlite3`.
+### Phase 2 — Go scaffold & toolchain
+Goal: implement Go scaffold (`cmd/flo/main.go`, `internal/config`, `internal/httpapi/{routes,static}.go` with `dist/` SPA fallback), add contract tests for WS auth handshake, `AuthSession`, `RecognitionResult`, `ToolResult`, and 15-day retention (`internal/testutil/`), configure Vite HMR proxy for `/api` and `/live` to Go `:3000` (D-029), and start frontend extraction (`src/audio/pcm.ts`, `src/components/AvatarStage.tsx`) without visual change. Keep `go.mod` at `go 1.24.0`. Success: `go test ./...` / `go build ./cmd/flo` (with CGO/gcc) and frontend lint/build pass (using `npm` without committing `package-lock.json` when `bun` is absent locally; `bun` and `docker build` verified in CI / server host); contract seams have named tests.
 
 ### Phase 3 — Chat endpoint parity in Go
 Goal: implement `cmd/flo`, Gin engine, `internal/httpapi/chat.go`, `internal/gemini/client.go`; move `POST /api/chat` from Express to Go with identical request/response shape including `audioWavBase64`. Success: `src/App.tsx` typed fallback works unchanged against Go.

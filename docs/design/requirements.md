@@ -1,6 +1,6 @@
 # Flo — Requirements Workpaper (DRAFT)
 
-Status: Phase 1 requirements baseline reached; runtime decisions updated for Go backend.
+Status: Phase 1 requirements baseline reached (R-01…R-25, D-001…D-029); runtime decisions updated for Go backend.
 Source: operator answers in this design session, 2026-12-02.
 
 ## Mission
@@ -76,9 +76,10 @@ A private, self-hosted, multi-user voice/chat home appliance that can safely act
 - D-026: Gemini access uses the official Go SDK where supported, plus thin raw REST/WS code for Live/TTS gaps.
 - D-027: Migration is endpoint-by-endpoint: move `/api/chat` and `/live` to Go, keep the React client unchanged, delete `server.ts` after parity.
 - D-028: Per-user biometric templates and tool credentials are encrypted with AES-GCM using `FLO_DATA_KEY` (32-byte base64) held only by the Go process.
+- D-029: Local development uses Vite HMR proxying `/api` and `/live` (WebSocket) to `go run ./cmd/flo` (`:3000`), while production serves built `dist/` from Go with SPA fallback.
 
 ## Open questions
 
 1. Which Gemini Live/TTS calls still need raw REST/WS because the Go SDK does not cover them?
 2. What exactly counts as parity for `/api/chat` and `/live` before `server.ts` is deleted?
-3. Local dev: Vite HMR on one port proxying to the Go server, or Go serving a freshly built `dist/` directory?
+3. ~~Local dev: Vite HMR on one port proxying to the Go server, or Go serving a freshly built `dist/` directory?~~ Resolved by D-029: Vite HMR proxies `/api` and `/live` to `go run ./cmd/flo` (`:3000`); production Go serves `dist/` with SPA fallback.

@@ -6,7 +6,7 @@
 | Last updated | 2026-12-02 |
 | Source of truth | This document for behavior and code placement; `requirements.md` for R-/D- IDs; `PROJECT-ROADMAP.md` for phase order |
 | Implementer audience | A human developer or an LLM picking up one phase at a time |
-| Commit state | Design/docs only — Docker/CI/deploy drafts are uncommitted and must be reviewed first |
+| Commit state | Baseline design docs, draft `go.mod`, and initial Docker/CI/deploy files committed in `4b108b6`; further Docker/CI/deploy edits must still be shown to the operator before commit |
 
 ## How to use this document
 
@@ -210,6 +210,8 @@ type ServerFrame =
 ```
 
 Auth failure closes with a typed error; no Gemini session is opened.
+
+*Migration note:* `src/App.tsx` currently speaks the legacy `server.ts` WS shape (`{ audio }`, `{ type: "audio", audio }`, `finished`, `closed`) and migrates to these canonical frames together with Go `/live` in Phase 4.
 
 ### 5.2 Auth session
 
@@ -575,16 +577,16 @@ As the operator, I run `docker compose up --build -d` on the LXC and reach `flo.
 
 ### Phase 2 — Go scaffold & toolchain
 
-**Files to touch:** `go.mod`, `cmd/flo/main.go`, `internal/config/config.go`, `internal/httpapi/routes.go`, `internal/httpapi/static.go`, `internal/testutil/*`, `vite.config.ts`, `src/audio/pcm.ts`, `src/components/AvatarStage.tsx`, `Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`, `.env.example`.
+**Files to touch:** `go.mod`, `cmd/flo/main.go`, `internal/config/config.go`, `internal/httpapi/routes.go`, `internal/httpapi/static.go`, `internal/testutil/*`, `vite.config.ts`, `src/audio/pcm.ts`, `src/components/AvatarStage.tsx`, `.env.example` (leave already-committed `Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml` untouched unless needed; show any edits to the operator before commit).
 
 **Work:**
-- `go mod tidy` after first files; pin Gin, gorilla/websocket, mattn/go-sqlite3, official Gemini Go SDK, argon2.
+- Keep `go.mod` at `go 1.24.0` (matching Dockerfile/CI `golang:1.24`, with no higher `toolchain` bump); `go mod tidy` after first files to pin Gin, gorilla/websocket, mattn/go-sqlite3, official Gemini Go SDK, argon2.
 - Parse `FLO_ADDR`, `FLO_DB_PATH`, `FLO_WEB_DIR`, `FLO_DATA_KEY`; fail fast if key invalid.
 - Serve `dist/` with SPA fallback in `internal/httpapi/static.go`.
-- Add Vite dev proxy for `/api` and `/live` to `go run ./cmd/flo`.
+- Add Vite dev proxy for `/api` and `/live` to `go run ./cmd/flo` (`:3000`, D-029).
 - Extract PCM helpers and avatar frame selection from `src/App.tsx` without visual change.
 
-**Exit verification:** `go test ./...`, `bun run lint`, `bun run build`, `docker build -t flo-ai-assistant:ci .` all pass (or exact failures recorded).
+**Exit verification:** `go test ./...`, `go build ./cmd/flo`, and frontend lint/build pass. When `bun` is absent locally, local dev verification uses `npm` (without committing `package-lock.json`); `bun` (`bun run lint`, `bun run build`) and `docker build -t flo-ai-assistant:ci .` are verified in CI / server host (record any exact failures).
 
 ### Phase 3 — Chat parity
 
@@ -676,7 +678,7 @@ Never promote "file exists" to "phase complete". Preserve complete failure outpu
 
 ## 13. Decisions and open questions
 
-Recorded decisions are in `docs/design/requirements.md` as D-001…D-027. Key ones:
+Recorded decisions are in `docs/design/requirements.md` as D-001…D-029. Key ones:
 
 - D-018: existing Caddy, no second proxy.
 - D-021: full recognition consent UI.
@@ -686,12 +688,13 @@ Recorded decisions are in `docs/design/requirements.md` as D-001…D-027. Key on
 - D-026: official Gemini Go SDK + raw REST/WS gaps.
 - D-027: endpoint-by-endpoint migration.
 - D-028: `FLO_DATA_KEY` (32-byte base64) encrypts per-user templates/credentials with AES-GCM.
+- D-029: Local dev uses Vite HMR proxying `/api` and `/live` (WebSocket) to `go run ./cmd/flo` (`:3000`); production Go serves `dist/` with SPA fallback.
 
 Open questions before implementation:
 
 1. Which Gemini Live features are missing from the official Go SDK and need raw WS calls? Resolve in Phase 4 with a spike note.
 2. Exact parity criteria before deleting `server.ts`: chat + live + static fallback all passing G1/G2.
-3. Local dev workflow: Vite proxy target port and HMR interaction with WS upgrade.
+3. ~~Local dev workflow: Vite proxy target port and HMR interaction with WS upgrade.~~ Resolved by D-029 (Vite HMR proxies `/api` and `/live` to Go `:3000`).
 4. Exact `FLO_DATA_KEY` rotation/backup procedure for the LXC volume.
 
 ---
