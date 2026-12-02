@@ -8,19 +8,54 @@ import {
   Message,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
+import { ChatApiError, sendChatMessage } from "./api/client";
 import {
-  buildLiveWebSocketUrl,
-  ChatApiError,
-  sendChatMessage,
-} from "./api/client";
+  LiveSessionStatus,
+  useLiveSession,
+} from "./hooks/useLiveSession";
 import { AvatarStage } from "./components/AvatarStage";
 import { ChatDrawer } from "./components/ChatDrawer";
 
 /** Hard timeout for a single typed /api/chat round trip. */
 const CHAT_TIMEOUT_MS = 30_000;
 
+const DEVICE_ID_STORAGE_KEY = "flo.deviceId";
+
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
+}
+
+function mapLiveStatus(status: LiveSessionStatus): LiveConnectionStatus {
+  switch (status) {
+    case "live":
+      return "connected";
+    case "connecting":
+      return "connecting";
+    case "error":
+      return "error";
+    case "closed":
+    case "idle":
+      return "disconnected";
+  }
+}
+
+/** Stable per-browser device id used by the canonical auth handshake. */
+function getDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing) {
+      return existing;
+    }
+    const created =
+      typeof crypto !== "undefined" &&
+      typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return "device-unavailable";
+  }
 }
 
 export default function App() {
@@ -37,7 +72,7 @@ export default function App() {
   const [errorDetail, setErrorDetail] = useState<ChatErrorDetail | null>(null);
 
   // Refs for real-time audio & choppy animation loop to avoid stale closures
-  const wsRef = useRef<WebSocket | null>(null);
+  const liveStatusRef = useRef<LiveSessionStatus>("idle");
   const micStreamRef = useRef<MediaStream | null>(null);
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
@@ -119,8 +154,8 @@ export default function App() {
       source.onended = () => {
         activeSourcesRef.current.delete(source);
         if (activeSourcesRef.current.size === 0) {
-          // Return to listening if Live WebSocket is active, otherwise idle
-          if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+          // Return to listening if the Live session is active, otherwise idle
+          if (liveStatusRef.current === "live") {
             setAvatarMode("listening");
           } else {
             setAvatarMode("idle");
@@ -156,9 +191,7 @@ export default function App() {
           activeSourcesRef.current.delete(source);
           if (activeSourcesRef.current.size === 0) {
             setAvatarMode(
-              wsRef.current?.readyState === WebSocket.OPEN
-                ? "listening"
-                : "idle"
+              liveStatusRef.current === "live" ? "listening" : "idle"
             );
           }
         };
@@ -171,7 +204,119 @@ export default function App() {
     [getOutputAudioSystem, stopOutputPlayback]
   );
 
-  // Cleanly tear down microphone capture and WebSocket connection
+  const handleLiveStatus = useCallback((next: LiveSessionStatus) => {
+    liveStatusRef.current = next;
+    setConnectionStatus(mapLiveStatus(next));
+    if (next === "live") {
+      setAvatarMode("listening");
+    }
+  }, []);
+
+  const {
+    status: liveStatus,
+    connect,
+    disconnect,
+    sendAudio,
+    sendText,
+  } = useLiveSession({
+    onAudio: (base64Pcm16) => {
+      schedulePcm24kChunk(base64Pcm16ToFloat32(base64Pcm16));
+    },
+    onInputTranscript: ({ text, finished }) => {
+      liveUserTranscriptRef.current += text;
+      if (finished && liveUserTranscriptRef.current.trim()) {
+        const finalUserText = liveUserTranscriptRef.current.trim();
+        liveUserTranscriptRef.current = "";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: "u-" + Date.now(),
+            role: "user",
+            content: finalUserText,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+        if (activeSourcesRef.current.size === 0) {
+          setAvatarMode("thinking");
+        }
+      }
+    },
+    onOutputTranscript: ({ text, finished }) => {
+      liveModelTranscriptRef.current += text;
+      if (finished && liveModelTranscriptRef.current.trim()) {
+        const finalModelText = liveModelTranscriptRef.current.trim();
+        liveModelTranscriptRef.current = "";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: "a-" + Date.now(),
+            role: "assistant",
+            content: finalModelText,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+      }
+    },
+    onInterrupted: () => {
+      stopOutputPlayback();
+      setAvatarMode("listening");
+    },
+    onTurnComplete: () => {
+      // Canonical frames may omit transcript "finished"; flush both buffers so
+      // the turn still lands in the drawer exactly once.
+      if (liveUserTranscriptRef.current.trim()) {
+        const finalUserText = liveUserTranscriptRef.current.trim();
+        liveUserTranscriptRef.current = "";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: "u-" + Date.now(),
+            role: "user",
+            content: finalUserText,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+      }
+      if (liveModelTranscriptRef.current.trim()) {
+        const leftover = liveModelTranscriptRef.current.trim();
+        liveModelTranscriptRef.current = "";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: "a-" + Date.now(),
+            role: "assistant",
+            content: leftover,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+        ]);
+      }
+      if (activeSourcesRef.current.size === 0) {
+        setAvatarMode("listening");
+      }
+    },
+    onError: (error) => {
+      setErrorDetail({
+        message: error.message,
+        code: error.code,
+        requestId: error.requestId,
+      });
+    },
+    onStatus: handleLiveStatus,
+  });
+
+  // Cleanly tear down microphone capture and the Live WebSocket connection
   const stopLiveSession = useCallback(() => {
     if (processorRef.current) {
       try {
@@ -189,19 +334,23 @@ export default function App() {
       micStreamRef.current.getTracks().forEach((track) => track.stop());
       micStreamRef.current = null;
     }
-    if (wsRef.current) {
-      try {
-        wsRef.current.close();
-      } catch {}
-      wsRef.current = null;
-    }
+    disconnect();
     stopOutputPlayback();
     micRmsRef.current = 0;
-    setConnectionStatus("disconnected");
     setAvatarMode("idle");
-  }, [stopOutputPlayback]);
+  }, [disconnect, stopOutputPlayback]);
 
-  // Start real-time microphone capture + Gemini Live WebSocket streaming
+  // A server close or error tears down mic + playback through the normal stop path.
+  useEffect(() => {
+    if (
+      (liveStatus === "closed" || liveStatus === "error") &&
+      (micStreamRef.current || processorRef.current || inputAudioCtxRef.current)
+    ) {
+      stopLiveSession();
+    }
+  }, [liveStatus, stopLiveSession]);
+
+  // Start real-time microphone capture + Live WebSocket streaming
   const startLiveSession = useCallback(async () => {
     setErrorDetail(null);
     setManualFrameOverride(null);
@@ -228,139 +377,38 @@ export default function App() {
       const inputCtx = new AudioCtx({ sampleRate: 16000 });
       inputAudioCtxRef.current = inputCtx;
 
-      const ws = new WebSocket(buildLiveWebSocketUrl());
-      wsRef.current = ws;
+      const source = inputCtx.createMediaStreamSource(micStream);
+      const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
 
-      ws.onopen = () => {
-        const source = inputCtx.createMediaStreamSource(micStream);
-        const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-        processorRef.current = processor;
-
-        processor.onaudioprocess = (event) => {
-          const inputChannel = event.inputBuffer.getChannelData(0);
-          // Calculate user microphone RMS to trigger attentive listening frames
-          let sum = 0;
-          for (let i = 0; i < inputChannel.length; i++) {
-            sum += inputChannel[i] * inputChannel[i];
-          }
-          const rms = Math.sqrt(sum / inputChannel.length);
-          micRmsRef.current = rms;
-
-          if (ws.readyState === WebSocket.OPEN) {
-            const base64Audio = float32ToBase64Pcm16(inputChannel);
-            ws.send(JSON.stringify({ audio: base64Audio }));
-          }
-        };
-
-        source.connect(processor);
-        processor.connect(inputCtx.destination);
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-
-          if (msg.type === "connected") {
-            setConnectionStatus("connected");
-            setAvatarMode("listening");
-          } else if (msg.type === "audio" && msg.audio) {
-            const float32Samples = base64Pcm16ToFloat32(msg.audio);
-            schedulePcm24kChunk(float32Samples);
-          } else if (msg.type === "interrupted") {
-            stopOutputPlayback();
-            setAvatarMode("listening");
-          } else if (msg.type === "input_transcript" && msg.text) {
-            liveUserTranscriptRef.current += msg.text;
-            if (msg.finished && liveUserTranscriptRef.current.trim()) {
-              const finalUserText = liveUserTranscriptRef.current.trim();
-              liveUserTranscriptRef.current = "";
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: "u-" + Date.now(),
-                  role: "user",
-                  content: finalUserText,
-                  timestamp: new Date().toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }),
-                },
-              ]);
-              if (activeSourcesRef.current.size === 0) {
-                setAvatarMode("thinking");
-              }
-            }
-          } else if (msg.type === "output_transcript" && msg.text) {
-            liveModelTranscriptRef.current += msg.text;
-            if (msg.finished && liveModelTranscriptRef.current.trim()) {
-              const finalModelText = liveModelTranscriptRef.current.trim();
-              liveModelTranscriptRef.current = "";
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: "a-" + Date.now(),
-                  role: "assistant",
-                  content: finalModelText,
-                  timestamp: new Date().toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }),
-                },
-              ]);
-            }
-          } else if (msg.type === "turn_complete") {
-            if (liveModelTranscriptRef.current.trim()) {
-              const leftover = liveModelTranscriptRef.current.trim();
-              liveModelTranscriptRef.current = "";
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: "a-" + Date.now(),
-                  role: "assistant",
-                  content: leftover,
-                  timestamp: new Date().toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }),
-                },
-              ]);
-            }
-            if (activeSourcesRef.current.size === 0) {
-              setAvatarMode("listening");
-            }
-          } else if (msg.type === "error") {
-            setErrorDetail({
-              message: msg.message || "Voice connection interrupted.",
-              code: typeof msg.code === "string" ? msg.code : undefined,
-              requestId:
-                typeof msg.requestId === "string" ? msg.requestId : undefined,
-            });
-            stopLiveSession();
-          } else if (msg.type === "closed") {
-            stopLiveSession();
-          }
-        } catch (err) {
-          console.error("Failed to process Live WS message:", err);
+      processor.onaudioprocess = (event) => {
+        const inputChannel = event.inputBuffer.getChannelData(0);
+        // Calculate user microphone RMS to trigger attentive listening frames
+        let sum = 0;
+        for (let i = 0; i < inputChannel.length; i++) {
+          sum += inputChannel[i] * inputChannel[i];
         }
+        const rms = Math.sqrt(sum / inputChannel.length);
+        micRmsRef.current = rms;
+
+        sendAudio(float32ToBase64Pcm16(inputChannel));
       };
 
-      ws.onerror = () => {
-        setErrorDetail({ message: "Could not connect to Live voice server." });
-        stopLiveSession();
-      };
+      source.connect(processor);
+      processor.connect(inputCtx.destination);
 
-      ws.onclose = () => {
-        stopLiveSession();
-      };
-    } catch (err: any) {
+      connect({ deviceId: getDeviceId(), mode: "dialogue" });
+    } catch (err: unknown) {
       console.error("Microphone or Live session error:", err);
       setErrorDetail({
         message:
-          err?.message || "Microphone access is required for Live voice mode.",
+          err instanceof Error && err.message
+            ? err.message
+            : "Microphone access is required for Live voice mode.",
       });
       stopLiveSession();
     }
-  }, [getOutputAudioSystem, schedulePcm24kChunk, stopLiveSession, stopOutputPlayback]);
+  }, [connect, getOutputAudioSystem, sendAudio, stopLiveSession]);
 
   const handleToggleMic = () => {
     if (
@@ -397,10 +445,10 @@ export default function App() {
     setMessages(nextMessages);
     setTextInput("");
 
-    // If Live WebSocket is already active, send text directly into the Live session so Flo speaks back in real time
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    // If the Live session is already active, send text directly so Flo speaks back in real time
+    if (liveStatusRef.current === "live") {
       setAvatarMode("thinking");
-      wsRef.current.send(JSON.stringify({ text: trimmed }));
+      sendText(trimmed);
       return;
     }
 
@@ -448,7 +496,7 @@ export default function App() {
         });
       }
       setAvatarMode(
-        wsRef.current?.readyState === WebSocket.OPEN ? "listening" : "idle"
+        liveStatusRef.current === "live" ? "listening" : "idle"
       );
     } finally {
       clearTimeout(timeoutId);
