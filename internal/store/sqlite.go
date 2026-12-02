@@ -1,0 +1,238 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+const DefaultRetentionDays = 15
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS users (
+	id TEXT PRIMARY KEY,
+	display_name TEXT NOT NULL,
+	role TEXT NOT NULL,
+	pin_hash TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	device_id TEXT NOT NULL,
+	expires_at TEXT NOT NULL,
+	mode TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	started_at TEXT NOT NULL,
+	last_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+	id TEXT PRIMARY KEY,
+	conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+	role TEXT NOT NULL,
+	content TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS biometric_templates (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	encrypted_blob BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS credentials (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	provider TEXT NOT NULL,
+	encrypted_blob BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tool_audit (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	tool TEXT NOT NULL,
+	request_id TEXT NOT NULL,
+	status TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usage_events (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	model TEXT NOT NULL,
+	input_tokens INTEGER NOT NULL,
+	output_tokens INTEGER NOT NULL,
+	latency_ms INTEGER NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS retention_runs (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ran_at TEXT NOT NULL,
+	cutoff_at TEXT NOT NULL,
+	messages_deleted INTEGER NOT NULL,
+	conversations_deleted INTEGER NOT NULL,
+	tool_audit_deleted INTEGER NOT NULL,
+	usage_events_deleted INTEGER NOT NULL
+);
+`
+
+// RetentionResult reports the counts deleted during a retention sweep.
+type RetentionResult struct {
+	RanAt                time.Time
+	CutoffAt             time.Time
+	MessagesDeleted      int64
+	ConversationsDeleted int64
+	ToolAuditDeleted     int64
+	UsageEventsDeleted   int64
+}
+
+// Open opens (or creates) the SQLite database at dbPath, configures WAL mode,
+// busy_timeout, and foreign_keys, and ensures the canonical schema exists.
+func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
+	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+		if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return nil, fmt.Errorf("create db directory: %w", err)
+			}
+		}
+	}
+
+	dsn := dbPath
+	if !strings.Contains(dsn, "?") {
+		dsn += "?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON"
+	}
+
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("ping sqlite: %w", err)
+	}
+
+	pragmas := []string{
+		"PRAGMA journal_mode = WAL;",
+		"PRAGMA busy_timeout = 5000;",
+		"PRAGMA foreign_keys = ON;",
+	}
+	for _, p := range pragmas {
+		if _, err := db.ExecContext(ctx, p); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("apply pragma %q: %w", p, err)
+		}
+	}
+
+	if err := Migrate(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	return db, nil
+}
+
+// Migrate creates the canonical Flo SQLite tables if they do not exist.
+func Migrate(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("migrate schema: %w", err)
+	}
+	return nil
+}
+
+// SweepRetention deletes conversation, message, tool_audit, and usage_events
+// rows older than retentionDays (default 15) in a single transaction, leaving
+// users, biometric_templates, and credentials untouched, and records one
+// retention_runs audit row.
+func SweepRetention(ctx context.Context, db *sql.DB, now time.Time, retentionDays int) (RetentionResult, error) {
+	if retentionDays <= 0 {
+		retentionDays = DefaultRetentionDays
+	}
+
+	ranAt := now.UTC().Truncate(time.Second)
+	cutoffAt := ranAt.AddDate(0, 0, -retentionDays)
+	ranAtStr := ranAt.Format(time.RFC3339)
+	cutoffStr := cutoffAt.Format(time.RFC3339)
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("begin retention tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	resMsg, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM messages WHERE julianday(created_at) < julianday(?) OR conversation_id IN (SELECT id FROM conversations WHERE julianday(last_at) < julianday(?))`,
+		cutoffStr, cutoffStr,
+	)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("delete old messages: %w", err)
+	}
+	msgDeleted, err := resMsg.RowsAffected()
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("count deleted messages: %w", err)
+	}
+
+	resConv, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE julianday(last_at) < julianday(?)`, cutoffStr)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("delete old conversations: %w", err)
+	}
+	convDeleted, err := resConv.RowsAffected()
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("count deleted conversations: %w", err)
+	}
+
+	resAudit, err := tx.ExecContext(ctx, `DELETE FROM tool_audit WHERE julianday(created_at) < julianday(?)`, cutoffStr)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("delete old tool_audit: %w", err)
+	}
+	auditDeleted, err := resAudit.RowsAffected()
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("count deleted tool_audit: %w", err)
+	}
+
+	resUsage, err := tx.ExecContext(ctx, `DELETE FROM usage_events WHERE julianday(created_at) < julianday(?)`, cutoffStr)
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("delete old usage_events: %w", err)
+	}
+	usageDeleted, err := resUsage.RowsAffected()
+	if err != nil {
+		return RetentionResult{}, fmt.Errorf("count deleted usage_events: %w", err)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO retention_runs (ran_at, cutoff_at, messages_deleted, conversations_deleted, tool_audit_deleted, usage_events_deleted)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		ranAtStr, cutoffStr, msgDeleted, convDeleted, auditDeleted, usageDeleted,
+	); err != nil {
+		return RetentionResult{}, fmt.Errorf("insert retention_runs: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return RetentionResult{}, fmt.Errorf("commit retention tx: %w", err)
+	}
+
+	return RetentionResult{
+		RanAt:                ranAt,
+		CutoffAt:             cutoffAt,
+		MessagesDeleted:      msgDeleted,
+		ConversationsDeleted: convDeleted,
+		ToolAuditDeleted:     auditDeleted,
+		UsageEventsDeleted:   usageDeleted,
+	}, nil
+}
