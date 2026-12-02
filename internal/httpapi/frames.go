@@ -52,9 +52,17 @@ type ChatMessage struct {
 }
 
 // ChatRequest is the canonical request payload for POST /api/chat.
+// WithAudio is a pointer so an omitted field defaults to true, matching the PWA
+// which requests spoken replies unless it explicitly opts out.
 type ChatRequest struct {
 	Messages  []ChatMessage `json:"messages"`
-	WithAudio bool          `json:"withAudio"`
+	WithAudio *bool         `json:"withAudio,omitempty"`
+}
+
+// AudioRequested reports whether a spoken reply was requested. Omitting
+// withAudio defaults to true.
+func (r ChatRequest) AudioRequested() bool {
+	return r.WithAudio == nil || *r.WithAudio
 }
 
 // ChatResponse is the canonical response payload for POST /api/chat.

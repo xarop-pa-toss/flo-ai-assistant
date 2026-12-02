@@ -61,10 +61,9 @@ func hasDotDotSegment(rawPath string) bool {
 }
 
 func isReservedRoute(cleanedPath string) bool {
-	return cleanedPath == "/api" ||
-		strings.HasPrefix(cleanedPath, "/api/") ||
-		cleanedPath == "/live" ||
-		strings.HasPrefix(cleanedPath, "/live/")
+	return isAPIPath(cleanedPath) ||
+		strings.EqualFold(cleanedPath, "/live") ||
+		strings.HasPrefix(strings.ToLower(cleanedPath), "/live/")
 }
 
 func isBlockedAsset(cleanedPath string) bool {

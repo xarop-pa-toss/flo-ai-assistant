@@ -1,0 +1,443 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
+)
+
+type chatErrorPayload struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"requestId"`
+	Spoken    string `json:"spoken"`
+}
+
+type chatErrorEnvelope struct {
+	Error chatErrorPayload `json:"error"`
+}
+
+func newChatRouter(t *testing.T, client gemini.ChatClient, resolver httpapi.ActorResolver, mutate func(*config.Config)) *gin.Engine {
+	t.Helper()
+	cfg := testutil.TestConfig(t.TempDir())
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	return httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{ChatClient: client, ActorResolver: resolver})
+}
+
+func postChat(t *testing.T, router *gin.Engine, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func userTurnBody(withAudio string) string {
+	if withAudio == "" {
+		return `{"messages":[{"role":"user","content":"hi"}]}`
+	}
+	return `{"messages":[{"role":"user","content":"hi"}],"withAudio":` + withAudio + `}`
+}
+
+func decodeChatError(t *testing.T, rec *httptest.ResponseRecorder) chatErrorEnvelope {
+	t.Helper()
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("content-type = %q, want application/json", ct)
+	}
+	var env chatErrorEnvelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode error body %q: %v", rec.Body.String(), err)
+	}
+	if env.Error.RequestID == "" {
+		t.Fatalf("error requestId is empty")
+	}
+	if env.Error.Code == "" {
+		t.Fatalf("error code is empty")
+	}
+	if env.Error.Message == "" || env.Error.Spoken == "" {
+		t.Fatalf("error message/spoken empty: %+v", env.Error)
+	}
+	return env
+}
+
+func TestChatSuccessWithAudioDefaultsToTrue(t *testing.T) {
+	wav := []byte("RIFF\x00\x00\x00\x00WAVEfake")
+	fake := &testutil.FakeChatClient{Reply: "Hello there.", WAV: wav}
+	cfg := testutil.TestConfig(t.TempDir())
+	router := newChatRouter(t, fake, nil, nil)
+
+	rec := postChat(t, router, userTurnBody(""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp httpapi.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Reply != "Hello there." {
+		t.Fatalf("reply = %q, want %q", resp.Reply, "Hello there.")
+	}
+	if resp.RequestID == "" {
+		t.Fatalf("requestId is empty")
+	}
+	if resp.Model != cfg.ChatModel {
+		t.Fatalf("model = %q, want %q", resp.Model, cfg.ChatModel)
+	}
+	if resp.AudioWavBase64 != base64.StdEncoding.EncodeToString(wav) {
+		t.Fatalf("audioWavBase64 = %q, want base64 WAV", resp.AudioWavBase64)
+	}
+	if !fake.TTSCalled() {
+		t.Fatalf("TTS was not called although withAudio was omitted (must default true)")
+	}
+	ttsCall, ok := fake.LastTTSCall()
+	if !ok {
+		t.Fatalf("no TTS call recorded")
+	}
+	if ttsCall.Model != cfg.TTSModel || ttsCall.Voice != cfg.TTSVoice || ttsCall.Text != "Hello there." {
+		t.Fatalf("TTS call = %+v, want model=%q voice=%q text=%q", ttsCall, cfg.TTSModel, cfg.TTSVoice, "Hello there.")
+	}
+}
+
+func TestChatSuccessWithAudioExplicitTrue(t *testing.T) {
+	fake := &testutil.FakeChatClient{Reply: "Voice on.", WAV: []byte("wav-bytes")}
+	router := newChatRouter(t, fake, nil, nil)
+
+	rec := postChat(t, router, userTurnBody("true"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp httpapi.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.AudioWavBase64 == "" {
+		t.Fatalf("audioWavBase64 empty although withAudio=true")
+	}
+	if fake.TTSCallCount() != 1 {
+		t.Fatalf("TTS call count = %d, want 1", fake.TTSCallCount())
+	}
+}
+
+func TestChatSuccessWithAudioFalseSkipsTTS(t *testing.T) {
+	fake := &testutil.FakeChatClient{Reply: "Text only.", WAV: []byte("wav-bytes")}
+	router := newChatRouter(t, fake, nil, nil)
+
+	rec := postChat(t, router, userTurnBody("false"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp httpapi.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Reply != "Text only." || resp.RequestID == "" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if resp.AudioWavBase64 != "" {
+		t.Fatalf("audioWavBase64 = %q, want empty", resp.AudioWavBase64)
+	}
+	if fake.TTSCalled() {
+		t.Fatalf("TTS was called although withAudio=false")
+	}
+}
+
+func TestChatSkipsTTSWhenDisabled(t *testing.T) {
+	fake := &testutil.FakeChatClient{Reply: "No speech.", WAV: []byte("wav-bytes")}
+	router := newChatRouter(t, fake, nil, func(cfg *config.Config) { cfg.TTSEnabled = false })
+
+	rec := postChat(t, router, userTurnBody(""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp httpapi.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Reply != "No speech." || resp.AudioWavBase64 != "" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if fake.TTSCalled() {
+		t.Fatalf("TTS was called although TTSEnabled=false")
+	}
+}
+
+func TestChatModelSelectionByRole(t *testing.T) {
+	cfg := testutil.TestConfig(t.TempDir())
+	cfg.ChatModel = "owner-model"
+	cfg.GuestModel = "guest-model"
+
+	tests := []struct {
+		name string
+		role string
+		want string
+	}{
+		{name: "owner", role: auth.RoleOwner, want: "owner-model"},
+		{name: "wife", role: auth.RoleWife, want: "owner-model"},
+		{name: "guest", role: auth.RoleGuest, want: "guest-model"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &testutil.FakeChatClient{Reply: "ok"}
+			role := tc.role
+			router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
+				ChatClient: fake,
+				ActorResolver: func(*gin.Context) auth.AuthSession {
+					return auth.AuthSession{UserID: "u_" + role, Role: role, Mode: auth.ModeDialogue}
+				},
+			})
+
+			rec := postChat(t, router, userTurnBody("false"))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			var resp httpapi.ChatResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if resp.Model != tc.want {
+				t.Fatalf("model = %q, want %q", resp.Model, tc.want)
+			}
+			call, ok := fake.LastChatCall()
+			if !ok || call.Model != tc.want {
+				t.Fatalf("chat call = %+v (ok=%v), want model %q", call, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestChatTTSErrorStillReturns200WithoutAudio(t *testing.T) {
+	fake := &testutil.FakeChatClient{
+		Reply:  "Spoken text unavailable.",
+		TTSErr: errors.New("tts unavailable"),
+	}
+	cfg := testutil.TestConfig(t.TempDir())
+	router := newChatRouter(t, fake, nil, nil)
+
+	rec := postChat(t, router, userTurnBody("true"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp httpapi.ChatResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Reply != "Spoken text unavailable." {
+		t.Fatalf("reply = %q", resp.Reply)
+	}
+	if resp.RequestID == "" || resp.Model != cfg.ChatModel {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	if resp.AudioWavBase64 != "" {
+		t.Fatalf("audioWavBase64 = %q, want empty on TTS error", resp.AudioWavBase64)
+	}
+	if fake.TTSCallCount() != 1 {
+		t.Fatalf("TTS call count = %d, want 1", fake.TTSCallCount())
+	}
+}
+
+func TestChatMissingAPIKeyReturns503(t *testing.T) {
+	router := newChatRouter(t, gemini.NewClient(""), nil, nil)
+
+	rec := postChat(t, router, userTurnBody(""))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "api_key_missing" {
+		t.Fatalf("code = %q, want api_key_missing", env.Error.Code)
+	}
+	if strings.Contains(env.Error.Message, "GEMINI_API_KEY") || strings.Contains(env.Error.Message, "FLO_DATA_KEY") {
+		t.Fatalf("error message leaked secret name: %q", env.Error.Message)
+	}
+}
+
+func TestChatUpstreamErrorReturns502WithoutLeakingSecrets(t *testing.T) {
+	const secret = "sekret-api-key-value"
+	fake := &testutil.FakeChatClient{
+		ReplyErr: errors.New("upstream failed with key " + secret),
+	}
+	router := newChatRouter(t, fake, nil, func(cfg *config.Config) { cfg.GeminiAPIKey = secret })
+
+	rec := postChat(t, router, userTurnBody(""))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "upstream_error" {
+		t.Fatalf("code = %q, want upstream_error", env.Error.Code)
+	}
+	if env.Error.Spoken != gemini.FallbackSpokenLine {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.FallbackSpokenLine)
+	}
+	if env.Error.Message != gemini.FallbackSpokenLine {
+		t.Fatalf("message = %q, want %q", env.Error.Message, gemini.FallbackSpokenLine)
+	}
+	if strings.Contains(rec.Body.String(), secret) {
+		t.Fatalf("response leaked API key: %s", rec.Body.String())
+	}
+	if strings.Contains(env.Error.Message, "GEMINI_API_KEY") || strings.Contains(env.Error.Message, "FLO_DATA_KEY") {
+		t.Fatalf("error message leaked secret name: %q", env.Error.Message)
+	}
+}
+
+func TestChatUpstreamTimeoutReturns502(t *testing.T) {
+	original := httpapi.ChatTimeout
+	httpapi.ChatTimeout = 100 * time.Millisecond
+	defer func() { httpapi.ChatTimeout = original }()
+
+	router := newChatRouter(t, blockingChatClient{}, nil, nil)
+
+	start := time.Now()
+	rec := postChat(t, router, userTurnBody(""))
+	elapsed := time.Since(start)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "upstream_error" {
+		t.Fatalf("code = %q, want upstream_error", env.Error.Code)
+	}
+	if env.Error.Spoken != gemini.FallbackSpokenLine {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.FallbackSpokenLine)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("timed-out upstream returned after %s, want < 2s", elapsed)
+	}
+}
+
+// blockingChatClient blocks GenerateReply until the request context is done.
+type blockingChatClient struct{}
+
+func (blockingChatClient) GenerateReply(ctx context.Context, _ string, _ []gemini.Message) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func (blockingChatClient) SynthesizeWAV(context.Context, string, string, string) ([]byte, error) {
+	return nil, errors.New("unused")
+}
+
+func TestChatValidationErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		body   string
+		status int
+		code   string
+	}{
+		{
+			name:   "empty_messages",
+			body:   `{"messages":[]}`,
+			status: http.StatusBadRequest,
+			code:   "empty_messages",
+		},
+		{
+			name:   "invalid_role",
+			body:   `{"messages":[{"role":"system","content":"hi"}]}`,
+			status: http.StatusBadRequest,
+			code:   "invalid_role",
+		},
+		{
+			name:   "empty_content",
+			body:   `{"messages":[{"role":"user","content":"   "}]}`,
+			status: http.StatusBadRequest,
+			code:   "empty_content",
+		},
+		{
+			name:   "invalid_json",
+			body:   `{"messages":`,
+			status: http.StatusBadRequest,
+			code:   "invalid_json",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &testutil.FakeChatClient{Reply: "unused"}
+			router := newChatRouter(t, fake, nil, nil)
+
+			rec := postChat(t, router, tc.body)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.status, rec.Body.String())
+			}
+			env := decodeChatError(t, rec)
+			if env.Error.Code != tc.code {
+				t.Fatalf("code = %q, want %q", env.Error.Code, tc.code)
+			}
+			if fake.ChatCallCount() != 0 {
+				t.Fatalf("Gemini was called for an invalid request")
+			}
+		})
+	}
+}
+
+func TestChatOversizedBodyReturns413(t *testing.T) {
+	router := newChatRouter(t, &testutil.FakeChatClient{Reply: "unused"}, nil, nil)
+
+	huge := strings.Repeat("x", (1<<20)+1024)
+	body := `{"messages":[{"role":"user","content":"` + huge + `"}]}`
+	rec := postChat(t, router, body)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413 (body %s)", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "body_too_large" {
+		t.Fatalf("code = %q, want body_too_large", env.Error.Code)
+	}
+}
+
+func TestChatRouteRegisteredBeforeAPINotFound(t *testing.T) {
+	webDir := testutil.NewTempWebDir(t, map[string]string{
+		"index.html": "<html><body>flo-spa</body></html>",
+	})
+	cfg := testutil.TestConfig(webDir)
+	fake := &testutil.FakeChatClient{Reply: "matched"}
+	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{ChatClient: fake})
+
+	rec := postChat(t, router, userTurnBody("false"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/chat status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	if fake.ChatCallCount() != 1 {
+		t.Fatalf("chat handler did not run: call count = %d", fake.ChatCallCount())
+	}
+
+	// Non-chat /api methods and paths still return the typed JSON 404.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/chat"},
+		{http.MethodGet, "/api/unknown"},
+		{http.MethodPost, "/api/unknown"},
+		{http.MethodPost, "/api"},
+		{http.MethodPost, "/API/unknown"},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}")))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s status = %d, want 404", tc.method, tc.path, rec.Code)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("%s %s content-type = %q, want application/json", tc.method, tc.path, rec.Header().Get("Content-Type"))
+		}
+		if strings.Contains(rec.Body.String(), "flo-spa") {
+			t.Fatalf("%s %s fell back to index.html", tc.method, tc.path)
+		}
+	}
+}

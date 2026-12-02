@@ -15,7 +15,11 @@ const (
 	DefaultDBPath     = "./data/flo.sqlite"
 	DefaultWebDir     = "./dist"
 	DefaultAuthTTL    = time.Hour
-	DefaultGuestModel = "gemini-3.8-flash-lite"
+	DefaultChatModel  = "gemini-2.5-flash-lite"
+	DefaultGuestModel = "gemini-2.5-flash-lite"
+	DefaultTTSModel   = "gemini-2.5-flash-preview-tts"
+	DefaultLiveModel  = "gemini-2.5-flash-native-audio-preview-09-2025"
+	DefaultTTSVoice   = "Kore"
 	DefaultTTSEnabled = true
 	DataKeyLength     = 32
 )
@@ -26,7 +30,11 @@ type Config struct {
 	DBPath       string
 	WebDir       string
 	AuthTTL      time.Duration
+	ChatModel    string
 	GuestModel   string
+	TTSModel     string
+	LiveModel    string
+	TTSVoice     string
 	TTSEnabled   bool
 	GeminiAPIKey string
 	DataKey      []byte
@@ -44,7 +52,11 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		DBPath:     envOrDefault(lookup, "FLO_DB_PATH", DefaultDBPath),
 		WebDir:     envOrDefault(lookup, "FLO_WEB_DIR", DefaultWebDir),
 		AuthTTL:    DefaultAuthTTL,
+		ChatModel:  envOrDefault(lookup, "FLO_CHAT_MODEL", DefaultChatModel),
 		GuestModel: envOrDefault(lookup, "FLO_GUEST_MODEL", DefaultGuestModel),
+		TTSModel:   envOrDefault(lookup, "FLO_TTS_MODEL", DefaultTTSModel),
+		LiveModel:  envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
+		TTSVoice:   envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
 		TTSEnabled: DefaultTTSEnabled,
 	}
 
@@ -97,8 +109,8 @@ func (c Config) String() string {
 		dataKeyStatus = "[REDACTED]"
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s GuestModel:%q TTSEnabled:%t GeminiAPIKey:%s DataKey:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.GuestModel, c.TTSEnabled, geminiStatus, dataKeyStatus,
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t GeminiAPIKey:%s DataKey:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, geminiStatus, dataKeyStatus,
 	)
 }
 

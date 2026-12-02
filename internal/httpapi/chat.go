@@ -1,0 +1,171 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+)
+
+// maxChatBodyBytes bounds POST /api/chat request bodies (1 MiB).
+const maxChatBodyBytes = 1 << 20
+
+// ChatTimeout bounds a single Gemini text call. Exported so tests can shorten it.
+var ChatTimeout = 30 * time.Second
+
+// TTSTimeout bounds a single Gemini TTS call. Exported so tests can shorten it.
+var TTSTimeout = 30 * time.Second
+
+// ActorResolver maps an HTTP request to the auth session acting on it. Phase 5
+// wires real session validation here; until then it stays nil and the handler
+// falls back to the local household default.
+type ActorResolver func(*gin.Context) auth.AuthSession
+
+// RouterDeps injects transport dependencies into the router.
+type RouterDeps struct {
+	ChatClient    gemini.ChatClient
+	ActorResolver ActorResolver
+}
+
+// chatErrorBody is the typed error payload for /api/chat failures.
+type chatErrorBody struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"requestId"`
+	Spoken    string `json:"spoken"`
+}
+
+type chatErrorResponse struct {
+	Error chatErrorBody `json:"error"`
+}
+
+// NewChatHandler returns the POST /api/chat handler.
+func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
+	client := deps.ChatClient
+	if client == nil {
+		client = gemini.NewClient(cfg.GeminiAPIKey)
+	}
+	resolveActor := deps.ActorResolver
+	if resolveActor == nil {
+		// Pre-Phase-5 local household default: a single owned device acting as
+		// the owner in dialogue mode until session auth is wired through.
+		resolveActor = func(*gin.Context) auth.AuthSession {
+			return auth.AuthSession{UserID: "local", Role: auth.RoleOwner, Mode: auth.ModeDialogue}
+		}
+	}
+
+	return func(c *gin.Context) {
+		requestID := newRequestID()
+
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxChatBodyBytes)
+
+		var payload ChatRequest
+		if err := json.NewDecoder(c.Request.Body).Decode(&payload); err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				writeChatError(c, requestID, http.StatusRequestEntityTooLarge, "body_too_large",
+					"That message was too large for me to read. Could you shorten it?")
+				return
+			}
+			writeChatError(c, requestID, http.StatusBadRequest, "invalid_json",
+				"I couldn't read that message. Could you say it again?")
+			return
+		}
+
+		if len(payload.Messages) == 0 {
+			writeChatError(c, requestID, http.StatusBadRequest, "empty_messages",
+				"I didn't catch any message. Could you say that again?")
+			return
+		}
+
+		messages := make([]gemini.Message, 0, len(payload.Messages))
+		for _, msg := range payload.Messages {
+			role := strings.ToLower(strings.TrimSpace(msg.Role))
+			if role != "user" && role != "assistant" {
+				writeChatError(c, requestID, http.StatusBadRequest, "invalid_role",
+					"I couldn't tell who was speaking. Could you try again?")
+				return
+			}
+			if strings.TrimSpace(msg.Content) == "" {
+				writeChatError(c, requestID, http.StatusBadRequest, "empty_content",
+					"I didn't catch that message. Could you say it again?")
+				return
+			}
+			messages = append(messages, gemini.Message{Role: role, Content: msg.Content})
+		}
+
+		actor := resolveActor(c)
+		model := cfg.ChatModel
+		if actor.Role == auth.RoleGuest {
+			model = cfg.GuestModel
+		}
+
+		replyCtx, cancelReply := context.WithTimeout(c.Request.Context(), ChatTimeout)
+		defer cancelReply()
+
+		reply, err := client.GenerateReply(replyCtx, model, messages)
+		if err != nil {
+			if errors.Is(err, gemini.ErrMissingAPIKey) {
+				log.Printf("chat api key missing requestId=%s model=%s", requestID, model)
+				writeChatError(c, requestID, http.StatusServiceUnavailable, "api_key_missing",
+					"Flo's AI backend is not configured yet. Please ask the household operator to add the Gemini API key.")
+				return
+			}
+			log.Printf("chat upstream error requestId=%s model=%s: %s", requestID, model, redactSecrets(err.Error(), cfg))
+			writeChatError(c, requestID, http.StatusBadGateway, "upstream_error", gemini.FallbackSpokenLine)
+			return
+		}
+
+		withAudio := payload.AudioRequested()
+
+		audioWavBase64 := ""
+		if withAudio && cfg.TTSEnabled {
+			ttsCtx, cancelTTS := context.WithTimeout(c.Request.Context(), TTSTimeout)
+			wav, ttsErr := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
+			cancelTTS()
+			if ttsErr != nil {
+				// TTS degradation: a failed voice rendering must not fail the
+				// text reply, so the turn returns 200 with no audio.
+				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(ttsErr.Error(), cfg))
+			} else if len(wav) > 0 {
+				audioWavBase64 = base64.StdEncoding.EncodeToString(wav)
+			}
+		}
+
+		c.JSON(http.StatusOK, ChatResponse{
+			Reply:          reply,
+			AudioWavBase64: audioWavBase64,
+			RequestID:      requestID,
+			Model:          model,
+		})
+	}
+}
+
+func writeChatError(c *gin.Context, requestID string, status int, code, spoken string) {
+	c.JSON(status, chatErrorResponse{Error: chatErrorBody{
+		Code:      code,
+		Message:   spoken,
+		RequestID: requestID,
+		Spoken:    spoken,
+	}})
+}
+
+// redactSecrets removes configured secret values from text before it reaches logs.
+func redactSecrets(text string, cfg config.Config) string {
+	if len(cfg.DataKey) > 0 {
+		text = strings.ReplaceAll(text, base64.StdEncoding.EncodeToString(cfg.DataKey), "[REDACTED]")
+	}
+	if cfg.GeminiAPIKey != "" {
+		text = strings.ReplaceAll(text, cfg.GeminiAPIKey, "[REDACTED]")
+	}
+	return text
+}

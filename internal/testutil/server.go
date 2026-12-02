@@ -22,7 +22,11 @@ func TestConfig(webDir string) config.Config {
 		DBPath:     ":memory:",
 		WebDir:     webDir,
 		AuthTTL:    config.DefaultAuthTTL,
+		ChatModel:  config.DefaultChatModel,
 		GuestModel: config.DefaultGuestModel,
+		TTSModel:   config.DefaultTTSModel,
+		LiveModel:  config.DefaultLiveModel,
+		TTSVoice:   config.DefaultTTSVoice,
 		TTSEnabled: config.DefaultTTSEnabled,
 		DataKey:    bytes.Repeat([]byte{0x42}, config.DataKeyLength),
 	}

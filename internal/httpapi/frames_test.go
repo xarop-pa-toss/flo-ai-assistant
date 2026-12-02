@@ -55,7 +55,7 @@ func TestGoldenJSONContracts(t *testing.T) {
 			name: "chat_request",
 			val: httpapi.ChatRequest{
 				Messages:  []httpapi.ChatMessage{{Role: "user", Content: "Hello"}},
-				WithAudio: true,
+				WithAudio: boolPtr(true),
 			},
 			want: `{"messages":[{"role":"user","content":"Hello"}],"withAudio":true}`,
 		},
@@ -83,6 +83,36 @@ func TestGoldenJSONContracts(t *testing.T) {
 		})
 	}
 }
+
+func TestChatRequestAudioRequested(t *testing.T) {
+	tests := []struct {
+		name string
+		val  httpapi.ChatRequest
+		want bool
+	}{
+		{name: "omitted_defaults_true", val: httpapi.ChatRequest{}, want: true},
+		{name: "explicit_true", val: httpapi.ChatRequest{WithAudio: boolPtr(true)}, want: true},
+		{name: "explicit_false", val: httpapi.ChatRequest{WithAudio: boolPtr(false)}, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.val.AudioRequested(); got != tc.want {
+				t.Fatalf("AudioRequested() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	var decoded httpapi.ChatRequest
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"user","content":"hi"}]}`), &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !decoded.AudioRequested() {
+		t.Fatal("omitted withAudio must default to audio requested")
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
 
 func dialTestWS(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()

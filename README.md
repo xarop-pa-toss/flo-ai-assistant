@@ -67,8 +67,12 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_DB_PATH` | No | SQLite file path, default `./data/flo.sqlite` |
 | `FLO_WEB_DIR` | No | Built frontend directory, default `./dist` |
 | `FLO_AUTH_TTL` | No | PIN/phone authorization window, default `1h` |
-| `FLO_GUEST_MODEL` | No | Lower-cost model id for guests |
-| `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality |
+| `FLO_CHAT_MODEL` | No | Model id for signed-in household members, default `gemini-2.5-flash-lite` |
+| `FLO_GUEST_MODEL` | No | Lower-cost model id for guests, default `gemini-2.5-flash-lite` |
+| `FLO_TTS_MODEL` | No | Text-to-speech model id, default `gemini-2.5-flash-preview-tts` |
+| `FLO_LIVE_MODEL` | No | Native-audio Live model id (used by Phase 4), default `gemini-2.5-flash-native-audio-preview-09-2025` |
+| `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Kore` |
+| `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
 | `DISABLE_HMR` | No | Legacy dev flag for the Express/Vite prototype |
 

@@ -41,8 +41,20 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.AuthTTL != DefaultAuthTTL {
 		t.Errorf("AuthTTL = %s, want %s", cfg.AuthTTL, DefaultAuthTTL)
 	}
+	if cfg.ChatModel != DefaultChatModel {
+		t.Errorf("ChatModel = %q, want %q", cfg.ChatModel, DefaultChatModel)
+	}
 	if cfg.GuestModel != DefaultGuestModel {
 		t.Errorf("GuestModel = %q, want %q", cfg.GuestModel, DefaultGuestModel)
+	}
+	if cfg.TTSModel != DefaultTTSModel {
+		t.Errorf("TTSModel = %q, want %q", cfg.TTSModel, DefaultTTSModel)
+	}
+	if cfg.LiveModel != DefaultLiveModel {
+		t.Errorf("LiveModel = %q, want %q", cfg.LiveModel, DefaultLiveModel)
+	}
+	if cfg.TTSVoice != DefaultTTSVoice {
+		t.Errorf("TTSVoice = %q, want %q", cfg.TTSVoice, DefaultTTSVoice)
 	}
 	if cfg.TTSEnabled != DefaultTTSEnabled {
 		t.Errorf("TTSEnabled = %t, want %t", cfg.TTSEnabled, DefaultTTSEnabled)
@@ -64,7 +76,11 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 		"FLO_DB_PATH":     "/tmp/custom.sqlite",
 		"FLO_WEB_DIR":     "/tmp/web",
 		"FLO_AUTH_TTL":    "30m",
+		"FLO_CHAT_MODEL":  "gemini-2.5-flash",
 		"FLO_GUEST_MODEL": "gemini-flash-custom",
+		"FLO_TTS_MODEL":   "gemini-tts-custom",
+		"FLO_LIVE_MODEL":  "gemini-live-custom",
+		"FLO_TTS_VOICE":   "Puck",
 		"FLO_TTS_ENABLED": "false",
 		"GEMINI_API_KEY":  geminiSecret,
 		"FLO_DATA_KEY":    keyB64,
@@ -79,11 +95,31 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	if cfg.AuthTTL != 30*time.Minute {
 		t.Errorf("AuthTTL = %s, want 30m", cfg.AuthTTL)
 	}
+	if cfg.ChatModel != "gemini-2.5-flash" {
+		t.Errorf("ChatModel = %q, want gemini-2.5-flash", cfg.ChatModel)
+	}
+	if cfg.GuestModel != "gemini-flash-custom" {
+		t.Errorf("GuestModel = %q, want gemini-flash-custom", cfg.GuestModel)
+	}
+	if cfg.TTSModel != "gemini-tts-custom" {
+		t.Errorf("TTSModel = %q, want gemini-tts-custom", cfg.TTSModel)
+	}
+	if cfg.LiveModel != "gemini-live-custom" {
+		t.Errorf("LiveModel = %q, want gemini-live-custom", cfg.LiveModel)
+	}
+	if cfg.TTSVoice != "Puck" {
+		t.Errorf("TTSVoice = %q, want Puck", cfg.TTSVoice)
+	}
 	if cfg.TTSEnabled {
 		t.Errorf("TTSEnabled = true, want false")
 	}
 
 	rendered := cfg.String()
+	for _, want := range []string{"gemini-2.5-flash", "gemini-flash-custom", "gemini-tts-custom", "gemini-live-custom", "Puck"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("Config.String() missing %q: %s", want, rendered)
+		}
+	}
 	if strings.Contains(rendered, geminiSecret) {
 		t.Fatalf("Config.String() leaked GEMINI_API_KEY")
 	}
