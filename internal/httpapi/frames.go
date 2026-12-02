@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -18,6 +19,8 @@ const (
 	defaultAuthTimeout     = 5 * time.Second
 	authHandshakeReadLimit = 8192
 	authenticatedReadLimit = 1 << 20
+	maxAuthDeviceIDLength  = 256
+	maxAuthSessionIDLength = 256
 )
 
 // ClientFrame is the canonical WebSocket frame sent from the PWA to Go /live.
@@ -80,20 +83,67 @@ type AuthValidator func(ctx context.Context, frame ClientFrame) error
 type LiveSessionHandler func(ctx context.Context, conn *websocket.Conn, authFrame ClientFrame)
 
 // ValidateAuthFrame checks that frame is a well-formed initial WS auth frame.
+// sessionId is optional until Phase 5 supplies a server-issued session token;
+// the browser currently sends only deviceId and mode.
 func ValidateAuthFrame(frame ClientFrame) error {
 	if frame.Type != "auth" {
 		return errors.New("first frame must have type \"auth\"")
 	}
-	if strings.TrimSpace(frame.SessionID) == "" {
-		return errors.New("sessionId is required")
-	}
 	if strings.TrimSpace(frame.DeviceID) == "" {
 		return errors.New("deviceId is required")
 	}
+	if len(frame.DeviceID) > maxAuthDeviceIDLength {
+		return errors.New("deviceId is too long")
+	}
+	if len(frame.SessionID) > maxAuthSessionIDLength {
+		return errors.New("sessionId is too long")
+	}
 	if frame.Mode != auth.ModeDialogue && frame.Mode != auth.ModeOpen {
-		return errors.New("mode must be \"dialogue\" or \"open\"")
+		return errors.New("mode must be dialogue or open")
 	}
 	return nil
+}
+
+// OriginAllowed reports whether a websocket upgrade for r is permitted when the
+// socket was served from host. Requests without an Origin header (native
+// clients and tests) are allowed. Otherwise the Origin host must match host, or
+// the full origin must equal one of allowedOrigins (FLO_ALLOWED_ORIGINS:
+// comma-separated, case-insensitive, trailing slash tolerated).
+func OriginAllowed(host string, r *http.Request, allowedOrigins ...string) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	if strings.EqualFold(parsed.Host, strings.TrimSpace(host)) {
+		return true
+	}
+
+	normalized := normalizeOrigin(origin)
+	for _, allowed := range allowedOrigins {
+		if entry := normalizeOrigin(allowed); entry != "" && entry == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeOrigin lowercases a scheme://host origin and drops the trailing
+// slash. Values without a parseable scheme/host fall back to a trimmed,
+// lowercased comparison form.
+func normalizeOrigin(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+		return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
+	}
+	return strings.ToLower(strings.TrimSuffix(raw, "/"))
 }
 
 // HandshakeHandler upgrades to WebSocket and enforces that the first message is
@@ -104,7 +154,7 @@ func HandshakeHandler(authTimeout time.Duration, validate AuthValidator, onAuthe
 		authTimeout = defaultAuthTimeout
 	}
 	upgrader := websocket.Upgrader{
-		CheckOrigin: func(*http.Request) bool { return true },
+		CheckOrigin: func(r *http.Request) bool { return OriginAllowed(r.Host, r) },
 	}
 
 	return func(c *gin.Context) {

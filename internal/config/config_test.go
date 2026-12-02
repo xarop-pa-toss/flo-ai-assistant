@@ -47,6 +47,15 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.GuestModel != DefaultGuestModel {
 		t.Errorf("GuestModel = %q, want %q", cfg.GuestModel, DefaultGuestModel)
 	}
+	if cfg.GuestLiveModel != DefaultGuestLiveModel {
+		t.Errorf("GuestLiveModel = %q, want %q", cfg.GuestLiveModel, DefaultGuestLiveModel)
+	}
+	if cfg.GuestLiveModel != DefaultLiveModel {
+		t.Errorf("GuestLiveModel = %q, want the native-audio Live model %q", cfg.GuestLiveModel, DefaultLiveModel)
+	}
+	if len(cfg.AllowedOrigins) != 0 {
+		t.Errorf("AllowedOrigins = %v, want empty (same-origin only)", cfg.AllowedOrigins)
+	}
 	if cfg.TTSModel != DefaultTTSModel {
 		t.Errorf("TTSModel = %q, want %q", cfg.TTSModel, DefaultTTSModel)
 	}
@@ -72,18 +81,20 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	geminiSecret := "AIzaSySuperSecretGeminiKey12345"
 
 	cfg, err := LoadFrom(makeLookup(map[string]string{
-		"FLO_ADDR":        "127.0.0.1:4040",
-		"FLO_DB_PATH":     "/tmp/custom.sqlite",
-		"FLO_WEB_DIR":     "/tmp/web",
-		"FLO_AUTH_TTL":    "30m",
-		"FLO_CHAT_MODEL":  "gemini-2.5-flash",
-		"FLO_GUEST_MODEL": "gemini-flash-custom",
-		"FLO_TTS_MODEL":   "gemini-tts-custom",
-		"FLO_LIVE_MODEL":  "gemini-live-custom",
-		"FLO_TTS_VOICE":   "Puck",
-		"FLO_TTS_ENABLED": "false",
-		"GEMINI_API_KEY":  geminiSecret,
-		"FLO_DATA_KEY":    keyB64,
+		"FLO_ADDR":             "127.0.0.1:4040",
+		"FLO_DB_PATH":          "/tmp/custom.sqlite",
+		"FLO_WEB_DIR":          "/tmp/web",
+		"FLO_AUTH_TTL":         "30m",
+		"FLO_CHAT_MODEL":       "gemini-2.5-flash",
+		"FLO_GUEST_MODEL":      "gemini-flash-custom",
+		"FLO_GUEST_LIVE_MODEL": "gemini-guest-live-custom",
+		"FLO_TTS_MODEL":        "gemini-tts-custom",
+		"FLO_LIVE_MODEL":       "gemini-live-custom",
+		"FLO_TTS_VOICE":        "Puck",
+		"FLO_TTS_ENABLED":      "false",
+		"FLO_ALLOWED_ORIGINS":  " http://localhost:5173/ , https://flo.home ",
+		"GEMINI_API_KEY":       geminiSecret,
+		"FLO_DATA_KEY":         keyB64,
 	}))
 	if err != nil {
 		t.Fatalf("LoadFrom returned unexpected error: %v", err)
@@ -101,6 +112,9 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	if cfg.GuestModel != "gemini-flash-custom" {
 		t.Errorf("GuestModel = %q, want gemini-flash-custom", cfg.GuestModel)
 	}
+	if cfg.GuestLiveModel != "gemini-guest-live-custom" {
+		t.Errorf("GuestLiveModel = %q, want gemini-guest-live-custom", cfg.GuestLiveModel)
+	}
 	if cfg.TTSModel != "gemini-tts-custom" {
 		t.Errorf("TTSModel = %q, want gemini-tts-custom", cfg.TTSModel)
 	}
@@ -112,6 +126,16 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	}
 	if cfg.TTSEnabled {
 		t.Errorf("TTSEnabled = true, want false")
+	}
+
+	wantOrigins := []string{"http://localhost:5173", "https://flo.home"}
+	if len(cfg.AllowedOrigins) != len(wantOrigins) {
+		t.Fatalf("AllowedOrigins = %v, want %v", cfg.AllowedOrigins, wantOrigins)
+	}
+	for i, want := range wantOrigins {
+		if cfg.AllowedOrigins[i] != want {
+			t.Errorf("AllowedOrigins[%d] = %q, want %q", i, cfg.AllowedOrigins[i], want)
+		}
 	}
 
 	rendered := cfg.String()

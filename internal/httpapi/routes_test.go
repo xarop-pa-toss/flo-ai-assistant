@@ -61,7 +61,6 @@ func TestStaticAssetsAndSPAFallback(t *testing.T) {
 		"index.html":        "<html><body>flo-spa</body></html>",
 		"assets/app.js":     "console.log('flo');",
 		"assets/app.js.map": `{"version":3}`,
-		"server.cjs":        "module.exports = {};",
 	})
 	router := httpapi.NewRouter(testutil.TestConfig(webDir))
 
@@ -91,8 +90,8 @@ func TestStaticAssetsAndSPAFallback(t *testing.T) {
 		t.Fatalf("POST /settings/profile status = %d, want 404", rec.Code)
 	}
 
-	// Blocked legacy Express artifacts and reserved /live route.
-	blocked := []string{"/server.cjs", "/assets/app.js.map", "/live", "/live/extra", "/../go.mod"}
+	// Blocked source-map artifacts and reserved /live subpaths.
+	blocked := []string{"/assets/app.js.map", "/live/extra", "/../go.mod"}
 	for _, p := range blocked {
 		rec = httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))

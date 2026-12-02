@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -19,6 +20,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.ChatClient == nil {
 		deps.ChatClient = gemini.NewClient(cfg.GeminiAPIKey)
 	}
+	if deps.LiveDialer == nil && strings.TrimSpace(cfg.GeminiAPIKey) != "" {
+		deps.LiveDialer = gemini.NewFloLiveDialer(cfg.GeminiAPIKey)
+	}
 
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
@@ -33,6 +37,13 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	// "catch-all conflicts"), so every other /api/* request is answered with
 	// the same typed JSON 404 from NoRoute below.
 	r.POST("/api/chat", NewChatHandler(cfg, deps))
+
+	liveAuth := deps.LiveAuth
+	if liveAuth == nil {
+		liveAuth = phase5PlaceholderAuthenticator
+		log.Printf("WARNING: /live is using the Phase 5 placeholder authenticator; devices are bound as guests until session/PIN validation is implemented")
+	}
+	r.GET("/live", UpgradeLiveHandler(cfg, deps.LiveDialer, liveAuth))
 
 	apiNotFound := func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{

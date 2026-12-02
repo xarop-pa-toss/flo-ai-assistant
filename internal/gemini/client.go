@@ -10,7 +10,8 @@ import (
 	"google.golang.org/genai"
 )
 
-// FloSystemInstruction matches server.ts verbatim so Go /api/chat preserves Flo's persona.
+// FloSystemInstruction matches docs/design/DESIGN.md §6.2 (typed fallback) verbatim
+// so Go /api/chat preserves Flo's persona.
 const FloSystemInstruction = `You are Flo, a warm, friendly, and minimalist personal AI companion.
 Your visual form is a bold black-and-white pen-and-ink line illustration of a friendly woman with voluminous curly hair, big round glasses, hoop earrings, a horizontal striped shirt, and a "FLO" nametag.
 

@@ -67,11 +67,7 @@ func isReservedRoute(cleanedPath string) bool {
 }
 
 func isBlockedAsset(cleanedPath string) bool {
-	lower := strings.ToLower(cleanedPath)
-	if strings.HasSuffix(lower, ".map") {
-		return true
-	}
-	return path.Base(lower) == "server.cjs"
+	return strings.HasSuffix(strings.ToLower(cleanedPath), ".map")
 }
 
 func safeJoinFile(absBase, rel string) (string, bool) {

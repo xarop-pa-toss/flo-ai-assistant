@@ -1,0 +1,305 @@
+package gemini
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+
+	"google.golang.org/genai"
+)
+
+// audioPart builds a model-turn part carrying inline audio bytes.
+func audioPart(data []byte) *genai.Part {
+	return &genai.Part{InlineData: &genai.Blob{MIMEType: "audio/pcm;rate=24000", Data: data}}
+}
+
+func TestLiveEventsFromMessage(t *testing.T) {
+	tests := []struct {
+		name    string
+		message *genai.LiveServerMessage
+		want    []LiveEvent
+	}{
+		{
+			name: "model turn inline audio becomes audio event with copied bytes",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					ModelTurn: &genai.Content{Parts: []*genai.Part{audioPart([]byte{1, 2, 3})}},
+				},
+			},
+			want: []LiveEvent{{Kind: LiveEventAudio, Data: []byte{1, 2, 3}}},
+		},
+		{
+			name: "multiple inline audio parts keep emission order",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					ModelTurn: &genai.Content{Parts: []*genai.Part{
+						audioPart([]byte{1}),
+						audioPart([]byte{2}),
+					}},
+				},
+			},
+			want: []LiveEvent{
+				{Kind: LiveEventAudio, Data: []byte{1}},
+				{Kind: LiveEventAudio, Data: []byte{2}},
+			},
+		},
+		{
+			name: "empty inline audio is skipped",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					ModelTurn: &genai.Content{Parts: []*genai.Part{audioPart(nil), nil}},
+				},
+			},
+			want: nil,
+		},
+		{
+			name: "input transcription carries text and unfinished flag",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					InputTranscription: &genai.Transcription{Text: "hello flo"},
+				},
+			},
+			want: []LiveEvent{{Kind: LiveEventInputTranscript, Text: "hello flo"}},
+		},
+		{
+			name: "finished input transcription sets Finished",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					InputTranscription: &genai.Transcription{Text: "hello flo", Finished: true},
+				},
+			},
+			want: []LiveEvent{{Kind: LiveEventInputTranscript, Text: "hello flo", Finished: true}},
+		},
+		{
+			name: "finished input transcription with no text still emits",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					InputTranscription: &genai.Transcription{Finished: true},
+				},
+			},
+			want: []LiveEvent{{Kind: LiveEventInputTranscript, Finished: true}},
+		},
+		{
+			name: "output transcription becomes output_transcript",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					OutputTranscription: &genai.Transcription{Text: "sure thing", Finished: true},
+				},
+			},
+			want: []LiveEvent{{Kind: LiveEventOutputTranscript, Text: "sure thing", Finished: true}},
+		},
+		{
+			name: "empty transcriptions produce no events",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					InputTranscription:  &genai.Transcription{},
+					OutputTranscription: &genai.Transcription{},
+				},
+			},
+			want: nil,
+		},
+		{
+			name: "turn complete emits turn_complete",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{TurnComplete: true},
+			},
+			want: []LiveEvent{{Kind: LiveEventTurnComplete}},
+		},
+		{
+			name: "interrupted emits interrupted",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{Interrupted: true},
+			},
+			want: []LiveEvent{{Kind: LiveEventInterrupted}},
+		},
+		{
+			name:    "go away is classified as clean close",
+			message: &genai.LiveServerMessage{GoAway: &genai.LiveServerGoAway{}},
+			want:    []LiveEvent{{Kind: LiveEventGoAway}},
+		},
+		{
+			name: "audio transcript interruption and turn complete keep order",
+			message: &genai.LiveServerMessage{
+				ServerContent: &genai.LiveServerContent{
+					ModelTurn:          &genai.Content{Parts: []*genai.Part{audioPart([]byte{7})}},
+					InputTranscription: &genai.Transcription{Text: "hi", Finished: true},
+					Interrupted:        true,
+					TurnComplete:       true,
+				},
+			},
+			want: []LiveEvent{
+				{Kind: LiveEventAudio, Data: []byte{7}},
+				{Kind: LiveEventInputTranscript, Text: "hi", Finished: true},
+				{Kind: LiveEventInterrupted},
+				{Kind: LiveEventTurnComplete},
+			},
+		},
+		{
+			name:    "empty message produces no events",
+			message: &genai.LiveServerMessage{},
+			want:    nil,
+		},
+		{
+			name:    "nil server content with go away still emits",
+			message: &genai.LiveServerMessage{GoAway: &genai.LiveServerGoAway{}, ServerContent: nil},
+			want:    []LiveEvent{{Kind: LiveEventGoAway}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := liveEventsFromMessage(tc.message)
+			if len(got) != len(tc.want) {
+				t.Fatalf("liveEventsFromMessage(%s) returned %d events (%+v), want %d", tc.name, len(got), got, len(tc.want))
+			}
+			for i := range tc.want {
+				if got[i].Kind != tc.want[i].Kind {
+					t.Fatalf("event %d kind = %q, want %q", i, got[i].Kind, tc.want[i].Kind)
+				}
+				if got[i].Text != tc.want[i].Text {
+					t.Fatalf("event %d text = %q, want %q", i, got[i].Text, tc.want[i].Text)
+				}
+				if got[i].Finished != tc.want[i].Finished {
+					t.Fatalf("event %d finished = %v, want %v", i, got[i].Finished, tc.want[i].Finished)
+				}
+				if !bytes.Equal(got[i].Data, tc.want[i].Data) {
+					t.Fatalf("event %d data = %v, want %v", i, got[i].Data, tc.want[i].Data)
+				}
+			}
+		})
+	}
+}
+
+func TestLiveEventsFromMessageCopiesAudio(t *testing.T) {
+	source := []byte{4, 5, 6}
+	events := liveEventsFromMessage(&genai.LiveServerMessage{
+		ServerContent: &genai.LiveServerContent{
+			ModelTurn: &genai.Content{Parts: []*genai.Part{audioPart(source)}},
+		},
+	})
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1", len(events))
+	}
+	source[0] = 99
+	if events[0].Data[0] != 4 {
+		t.Fatalf("event data aliases source buffer: got %v", events[0].Data)
+	}
+}
+
+func TestSendParams(t *testing.T) {
+	tests := []struct {
+		name         string
+		kind         string
+		data         []byte
+		text         string
+		wantRealtime *genai.LiveRealtimeInput
+		wantClient   *genai.LiveClientContentInput
+		wantErr      bool
+	}{
+		{
+			name:         "audio uses realtime input with 16k pcm blob",
+			kind:         "audio",
+			data:         []byte{1, 2, 3},
+			wantRealtime: &genai.LiveRealtimeInput{Audio: &genai.Blob{MIMEType: "audio/pcm;rate=16000", Data: []byte{1, 2, 3}}},
+		},
+		{
+			name:         "text uses realtime input text not client content",
+			kind:         "text",
+			text:         "turn on the lamp",
+			wantRealtime: &genai.LiveRealtimeInput{Text: "turn on the lamp"},
+		},
+		{
+			name:         "empty text still maps to realtime input",
+			kind:         "text",
+			wantRealtime: &genai.LiveRealtimeInput{},
+		},
+		{
+			name:       "end uses client content with turn complete",
+			kind:       "end",
+			wantClient: &genai.LiveClientContentInput{TurnComplete: genai.Ptr(true)},
+		},
+		{
+			name:    "unknown kind is rejected",
+			kind:    "video",
+			wantErr: true,
+		},
+		{
+			name:    "empty kind is rejected",
+			kind:    "",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			realtime, client, err := sendParams(tc.kind, tc.data, tc.text)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("sendParams(%q) err = nil, want error", tc.kind)
+				}
+				if realtime != nil || client != nil {
+					t.Fatalf("sendParams(%q) returned params alongside error", tc.kind)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("sendParams(%q) err = %v", tc.kind, err)
+			}
+
+			if tc.wantRealtime != nil {
+				if realtime == nil {
+					t.Fatalf("sendParams(%q) realtime = nil, want %+v", tc.kind, tc.wantRealtime)
+				}
+				if client != nil {
+					t.Fatalf("sendParams(%q) client = %+v, want nil", tc.kind, client)
+				}
+				if realtime.Text != tc.wantRealtime.Text {
+					t.Fatalf("realtime text = %q, want %q", realtime.Text, tc.wantRealtime.Text)
+				}
+				if (realtime.Audio == nil) != (tc.wantRealtime.Audio == nil) {
+					t.Fatalf("realtime audio presence = %v, want %v", realtime.Audio, tc.wantRealtime.Audio)
+				}
+				if realtime.Audio != nil {
+					if realtime.Audio.MIMEType != tc.wantRealtime.Audio.MIMEType {
+						t.Fatalf("audio mime = %q, want %q", realtime.Audio.MIMEType, tc.wantRealtime.Audio.MIMEType)
+					}
+					if !bytes.Equal(realtime.Audio.Data, tc.wantRealtime.Audio.Data) {
+						t.Fatalf("audio data = %v, want %v", realtime.Audio.Data, tc.wantRealtime.Audio.Data)
+					}
+				}
+				// Typed text must never force-complete the turn (N11 parity):
+				// no client-content params are built for kind "text".
+				if client != nil {
+					t.Fatalf("client content = %+v, want nil", client)
+				}
+				return
+			}
+
+			if client == nil {
+				t.Fatalf("sendParams(%q) client = nil, want %+v", tc.kind, tc.wantClient)
+			}
+			if realtime != nil {
+				t.Fatalf("sendParams(%q) realtime = %+v, want nil", tc.kind, realtime)
+			}
+			if client.TurnComplete == nil || !*client.TurnComplete {
+				t.Fatalf("client TurnComplete = %v, want true", client.TurnComplete)
+			}
+			if len(client.Turns) != 0 {
+				t.Fatalf("client Turns = %v, want empty", client.Turns)
+			}
+		})
+	}
+}
+
+func TestDialWithoutAPIKeyReturnsSentinels(t *testing.T) {
+	dialer := NewFloLiveDialer("  ")
+
+	_, err := dialer.Dial(context.Background(), LiveConnectConfig{Model: "gemini-2.0-flash-live-001", Voice: "Kore"})
+	if !errors.Is(err, ErrLiveNotConfigured) {
+		t.Fatalf("Dial err = %v, want ErrLiveNotConfigured", err)
+	}
+	if !errors.Is(err, ErrMissingAPIKey) {
+		t.Fatalf("Dial err = %v, want ErrMissingAPIKey", err)
+	}
+}

@@ -18,26 +18,34 @@ const (
 	DefaultChatModel  = "gemini-2.5-flash-lite"
 	DefaultGuestModel = "gemini-2.5-flash-lite"
 	DefaultTTSModel   = "gemini-2.5-flash-preview-tts"
-	DefaultLiveModel  = "gemini-2.5-flash-native-audio-preview-09-2025"
-	DefaultTTSVoice   = "Kore"
-	DefaultTTSEnabled = true
-	DataKeyLength     = 32
+	// DefaultLiveModel is the only Live model family Flo supports today. Live
+	// voice requires a native-audio model, so it is also the guest default:
+	// guests are constrained by prompt and tool scoping, not by a cheaper
+	// (and non-audio-capable) model id. Operators can still override it with
+	// FLO_GUEST_LIVE_MODEL.
+	DefaultLiveModel      = "gemini-2.5-flash-native-audio-preview-09-2025"
+	DefaultGuestLiveModel = DefaultLiveModel
+	DefaultTTSVoice       = "Kore"
+	DefaultTTSEnabled     = true
+	DataKeyLength         = 32
 )
 
 // Config holds validated runtime configuration for the Flo backend.
 type Config struct {
-	Addr         string
-	DBPath       string
-	WebDir       string
-	AuthTTL      time.Duration
-	ChatModel    string
-	GuestModel   string
-	TTSModel     string
-	LiveModel    string
-	TTSVoice     string
-	TTSEnabled   bool
-	GeminiAPIKey string
-	DataKey      []byte
+	Addr           string
+	DBPath         string
+	WebDir         string
+	AuthTTL        time.Duration
+	ChatModel      string
+	GuestModel     string
+	GuestLiveModel string
+	AllowedOrigins []string
+	TTSModel       string
+	LiveModel      string
+	TTSVoice       string
+	TTSEnabled     bool
+	GeminiAPIKey   string
+	DataKey        []byte
 }
 
 // Load reads and validates configuration from process environment variables.
@@ -58,6 +66,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		LiveModel:  envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
 		TTSVoice:   envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
 		TTSEnabled: DefaultTTSEnabled,
+	}
+	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
+	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
+		cfg.AllowedOrigins = parseAllowedOrigins(raw)
 	}
 
 	if rawKey, ok := lookup("GEMINI_API_KEY"); ok {
@@ -109,9 +121,29 @@ func (c Config) String() string {
 		dataKeyStatus = "[REDACTED]"
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t GeminiAPIKey:%s DataKey:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, geminiStatus, dataKeyStatus,
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.AllowedOrigins, geminiStatus, dataKeyStatus,
 	)
+}
+
+// parseAllowedOrigins splits FLO_ALLOWED_ORIGINS into normalized entries:
+// surrounding whitespace and a single trailing slash are removed, empty
+// entries are ignored. Matching is case-insensitive at comparison time.
+func parseAllowedOrigins(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		entry := strings.TrimSpace(part)
+		entry = strings.TrimSuffix(entry, "/")
+		if entry == "" {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func envOrDefault(lookup func(string) (string, bool), key, fallback string) string {

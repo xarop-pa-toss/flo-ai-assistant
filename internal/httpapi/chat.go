@@ -34,6 +34,8 @@ type ActorResolver func(*gin.Context) auth.AuthSession
 type RouterDeps struct {
 	ChatClient    gemini.ChatClient
 	ActorResolver ActorResolver
+	LiveDialer    gemini.LiveDialer
+	LiveAuth      LiveAuthValidator
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

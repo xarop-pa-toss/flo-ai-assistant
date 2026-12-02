@@ -18,17 +18,18 @@ func ValidDataKey() string {
 // TestConfig returns a valid Config pointing at webDir with safe test defaults.
 func TestConfig(webDir string) config.Config {
 	return config.Config{
-		Addr:       ":3000",
-		DBPath:     ":memory:",
-		WebDir:     webDir,
-		AuthTTL:    config.DefaultAuthTTL,
-		ChatModel:  config.DefaultChatModel,
-		GuestModel: config.DefaultGuestModel,
-		TTSModel:   config.DefaultTTSModel,
-		LiveModel:  config.DefaultLiveModel,
-		TTSVoice:   config.DefaultTTSVoice,
-		TTSEnabled: config.DefaultTTSEnabled,
-		DataKey:    bytes.Repeat([]byte{0x42}, config.DataKeyLength),
+		Addr:           ":3000",
+		DBPath:         ":memory:",
+		WebDir:         webDir,
+		AuthTTL:        config.DefaultAuthTTL,
+		ChatModel:      config.DefaultChatModel,
+		GuestModel:     config.DefaultGuestModel,
+		GuestLiveModel: config.DefaultGuestLiveModel,
+		TTSModel:       config.DefaultTTSModel,
+		LiveModel:      config.DefaultLiveModel,
+		TTSVoice:       config.DefaultTTSVoice,
+		TTSEnabled:     config.DefaultTTSEnabled,
+		DataKey:        bytes.Repeat([]byte{0x42}, config.DataKeyLength),
 	}
 }
 

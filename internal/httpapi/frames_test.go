@@ -114,6 +114,93 @@ func TestChatRequestAudioRequested(t *testing.T) {
 
 func boolPtr(v bool) *bool { return &v }
 
+func TestValidateAuthFrameBrowserFrameHasNoSessionID(t *testing.T) {
+	// Exact shape the PWA sends until Phase 5 issues a session token.
+	frame := httpapi.ClientFrame{Type: "auth", DeviceID: "dev-abc", Mode: "dialogue"}
+	if err := httpapi.ValidateAuthFrame(frame); err != nil {
+		t.Fatalf("browser auth frame rejected: %v", err)
+	}
+}
+
+func TestValidateAuthFrameStrictness(t *testing.T) {
+	tests := []struct {
+		name    string
+		frame   httpapi.ClientFrame
+		wantErr string
+	}{
+		{
+			name:    "missing_device_id",
+			frame:   httpapi.ClientFrame{Type: "auth", Mode: "dialogue"},
+			wantErr: "deviceId is required",
+		},
+		{
+			name:    "blank_device_id",
+			frame:   httpapi.ClientFrame{Type: "auth", DeviceID: "   ", Mode: "dialogue"},
+			wantErr: "deviceId is required",
+		},
+		{
+			name:    "missing_mode",
+			frame:   httpapi.ClientFrame{Type: "auth", DeviceID: "dev-abc"},
+			wantErr: "mode must be dialogue or open",
+		},
+		{
+			name:    "bad_mode",
+			frame:   httpapi.ClientFrame{Type: "auth", DeviceID: "dev-abc", Mode: "broadcast"},
+			wantErr: "mode must be dialogue or open",
+		},
+		{
+			name:    "not_auth",
+			frame:   httpapi.ClientFrame{Type: "text", DeviceID: "dev-abc", Mode: "dialogue"},
+			wantErr: `first frame must have type "auth"`,
+		},
+		{
+			name:    "device_id_too_long",
+			frame:   httpapi.ClientFrame{Type: "auth", DeviceID: strings.Repeat("d", 257), Mode: "dialogue"},
+			wantErr: "deviceId is too long",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := httpapi.ValidateAuthFrame(tc.frame)
+			if err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("ValidateAuthFrame error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestOriginAllowed(t *testing.T) {
+	tests := []struct {
+		name     string
+		origin   string
+		allowed  []string
+		wantBool bool
+	}{
+		{name: "no_origin_header", origin: "", wantBool: true},
+		{name: "same_host", origin: "http://flo.home:3000", wantBool: true},
+		{name: "same_host_case_insensitive", origin: "http://FLO.HOME:3000", wantBool: true},
+		{name: "different_host", origin: "http://evil.example", wantBool: false},
+		{name: "different_port", origin: "http://flo.home:5173", wantBool: false},
+		{name: "allowlisted", origin: "http://localhost:5173", allowed: []string{"http://localhost:5173"}, wantBool: true},
+		{name: "allowlisted_trailing_slash", origin: "http://localhost:5173", allowed: []string{"http://localhost:5173/"}, wantBool: true},
+		{name: "allowlisted_case_insensitive", origin: "http://LOCALHOST:5173", allowed: []string{"http://localhost:5173/"}, wantBool: true},
+		{name: "not_allowlisted", origin: "https://evil.example", allowed: []string{"http://localhost:5173/"}, wantBool: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/live", nil)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if got := httpapi.OriginAllowed("flo.home:3000", req, tc.allowed...); got != tc.wantBool {
+				t.Fatalf("OriginAllowed(%q) = %v, want %v", tc.origin, got, tc.wantBool)
+			}
+		})
+	}
+}
+
 func dialTestWS(t *testing.T, srv *httptest.Server) *websocket.Conn {
 	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/live"

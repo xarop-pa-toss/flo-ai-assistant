@@ -38,7 +38,7 @@ go run ./cmd/flo             # http://localhost:3000
 go test ./...
 ```
 
-During the migration the Express prototype (`server.ts`) still exists. `bun run dev` starts that prototype with Vite middleware until Go parity is complete.
+`bun run dev` starts the Vite dev server and proxies `/api` and `/live` to the Go backend (default `http://127.0.0.1:3000`, override with `FLO_BACKEND_URL`). Run `go run ./cmd/flo` in a second terminal.
 
 Open http://localhost:3000. Click the avatar or the **Listen** button to start voice mode; use the chat button for typed messages and expression-frame preview.
 
@@ -50,7 +50,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 |---------|--------------|
 | `bun run lint` | `tsc --noEmit` (TypeScript check only; no ESLint/Prettier) |
 | `bun run build` | Build Vite static assets into `dist/` |
-| `bun run dev` | Legacy Express + Vite dev middleware (pre-Go migration) |
+| `bun run dev` | Vite dev server; proxies `/api` + `/live` to the Go backend |
 | `go run ./cmd/flo` | Run the Go backend |
 | `go test ./...` | Run Go tests |
 | `go build ./cmd/flo` | Build the Go binary |
@@ -74,7 +74,8 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Kore` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
-| `DISABLE_HMR` | No | Legacy dev flag for the Express/Vite prototype |
+| `DISABLE_HMR` | No | Disable Vite HMR and file watching during agent edits |
+| `FLO_BACKEND_URL` | No | Dev-proxy target for Vite, default `http://127.0.0.1:3000` |
 
 Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
 
