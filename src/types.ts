@@ -16,9 +16,31 @@ export type LiveConnectionStatus =
 
 export interface Message {
   id: string;
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "tool";
   content: string;
   timestamp: string;
+  /** Present only on `role: "tool"` entries. */
+  toolResult?: ToolResult;
+}
+
+export interface ToolError {
+  code: string;
+  message: string;
+}
+
+export interface Confirmation {
+  requestId: string;
+  prompt: string;
+  tool: string;
+}
+
+export interface ToolResult {
+  requestId: string;
+  tool: string;
+  spoken: string;
+  detail: unknown;
+  error?: ToolError;
+  confirmation?: Confirmation;
 }
 
 export interface ChatErrorDetail {
@@ -33,4 +55,5 @@ export interface ChatApiResponse {
   audioWavBase64?: string | null;
   requestId?: string;
   model?: string;
+  toolResults?: ToolResult[];
 }

@@ -51,6 +51,7 @@ export interface UseLiveSessionResult {
   disconnect: () => void;
   sendAudio: (base64Pcm16: string) => void;
   sendText: (text: string) => void;
+  sendConfirm: (requestId: string, approve: boolean) => void;
   endTurn: () => void;
 }
 
@@ -268,7 +269,7 @@ export function useLiveSession(
     emitStatus("closed");
   }, [emitStatus, teardown]);
 
-  const sendFrame = useCallback((frame: Record<string, string>) => {
+  const sendFrame = useCallback((frame: Record<string, unknown>) => {
     const socket = socketRef.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return;
@@ -301,6 +302,17 @@ export function useLiveSession(
     [sendFrame]
   );
 
+  const sendConfirm = useCallback(
+    (requestId: string, approve: boolean) => {
+      if (!requestId) {
+        return;
+      }
+      // Explicit answer to a server `confirmation` frame; never sent by a timer.
+      sendFrame({ type: "confirm", requestId, approve });
+    },
+    [sendFrame]
+  );
+
   const endTurn = useCallback(() => {
     sendFrame({ type: "end" });
   }, [sendFrame]);
@@ -313,6 +325,7 @@ export function useLiveSession(
     disconnect,
     sendAudio,
     sendText,
+    sendConfirm,
     endTurn,
   };
 }

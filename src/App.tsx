@@ -4,11 +4,13 @@ import {
   AvatarMode,
   AvatarFrameKey,
   ChatErrorDetail,
+  Confirmation,
   LiveConnectionStatus,
   Message,
+  ToolResult,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
-import { ChatApiError, sendChatMessage } from "./api/client";
+import { ChatApiError, confirmTool, sendChatMessage } from "./api/client";
 import {
   LiveSessionStatus,
   useLiveSession,
@@ -57,6 +59,45 @@ function formatHistoryTimestamp(createdAt: string): string {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function nowTimestamp(): string {
+  return new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Tool entries stay in the same stream, directly after their assistant turn. */
+function toToolMessage(result: ToolResult): Message {
+  return {
+    id: `t-${result.requestId || "local"}-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`,
+    role: "tool",
+    content: result.spoken || result.error?.message || result.tool || "tool",
+    timestamp: nowTimestamp(),
+    toolResult: result,
+  };
+}
+
+function findConfirmation(results: ToolResult[]): Confirmation | null {
+  for (const result of results) {
+    if (result.confirmation) {
+      return result.confirmation;
+    }
+  }
+  return null;
+}
+
+/** Local acknowledgement when the server result cannot be fetched. */
+function localCancellation(confirmation: Confirmation): ToolResult {
+  return {
+    requestId: confirmation.requestId,
+    tool: confirmation.tool,
+    spoken: "Cancelled. Nothing was changed.",
+    detail: null,
+  };
+}
+
 export default function App() {
   const {
     status: authStatus,
@@ -85,6 +126,16 @@ export default function App() {
   const [textInput, setTextInput] = useState("");
   const [isSendingText, setIsSendingText] = useState(false);
   const [errorDetail, setErrorDetail] = useState<ChatErrorDetail | null>(null);
+
+  // Destructive actions wait here until the user explicitly answers.
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    confirmation: Confirmation;
+    source: "rest" | "live";
+  } | null>(null);
+  const [confirmationPending, setConfirmationPending] = useState(false);
+  const [confirmationError, setConfirmationError] = useState<string | null>(
+    null
+  );
 
   // Refs for real-time audio & choppy animation loop to avoid stale closures
   const liveStatusRef = useRef<LiveSessionStatus>("idle");
@@ -241,12 +292,17 @@ export default function App() {
     }
   }, []);
 
+  const appendToolResult = useCallback((result: ToolResult) => {
+    setMessages((prev) => [...prev, toToolMessage(result)]);
+  }, []);
+
   const {
     status: liveStatus,
     connect,
     disconnect,
     sendAudio,
     sendText,
+    sendConfirm,
   } = useLiveSession({
     onAudio: (base64Pcm16) => {
       schedulePcm24kChunk(base64Pcm16ToFloat32(base64Pcm16));
@@ -295,6 +351,12 @@ export default function App() {
     onInterrupted: () => {
       stopOutputPlayback();
       setAvatarMode("listening");
+    },
+    onConfirmation: (confirmation) => {
+      // The server has already spoken the prompt; surface the same answer path.
+      setConfirmationError(null);
+      setPendingConfirmation({ confirmation, source: "live" });
+      setChatOpen(true);
     },
     onTurnComplete: () => {
       // Canonical frames may omit transcript "finished"; flush both buffers so
@@ -394,6 +456,9 @@ export default function App() {
     setMessages([]);
     setTextInput("");
     setErrorDetail(null);
+    setPendingConfirmation(null);
+    setConfirmationPending(false);
+    setConfirmationError(null);
     setAvatarMode("idle");
     historyLoadedRef.current = null;
     void lockAuth();
@@ -411,6 +476,9 @@ export default function App() {
     closeOutputAudioSystem();
     setChatOpen(false);
     setMessages((prev) => (prev.length === 0 ? prev : []));
+    setPendingConfirmation(null);
+    setConfirmationPending(false);
+    setConfirmationError(null);
     historyLoadedRef.current = null;
   }, [closeOutputAudioSystem, isAuthorized, stopLiveSession]);
 
@@ -614,7 +682,23 @@ export default function App() {
         }),
       };
 
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) => {
+        const next = [...prev, assistantMsg];
+        for (const toolResult of data.toolResults ?? []) {
+          next.push(toToolMessage(toolResult));
+        }
+        return next;
+      });
+
+      const nextConfirmation = findConfirmation(data.toolResults ?? []);
+      if (nextConfirmation) {
+        setConfirmationError(null);
+        setPendingConfirmation({
+          confirmation: nextConfirmation,
+          source: "rest",
+        });
+        setChatOpen(true);
+      }
 
       if (data.audioWavBase64) {
         await playWavBase64(data.audioWavBase64);
@@ -645,6 +729,66 @@ export default function App() {
       setIsSendingText(false);
     }
   };
+
+  // Answer a confirmation exactly once; a timeout or re-render never approves.
+  const handleConfirmAction = useCallback(
+    async (approve: boolean) => {
+      if (!pendingConfirmation || confirmationPending) {
+        return;
+      }
+      const { confirmation, source } = pendingConfirmation;
+      setConfirmationError(null);
+      setConfirmationPending(true);
+
+      if (source === "live") {
+        sendConfirm(confirmation.requestId, approve);
+        if (!approve) {
+          appendToolResult(localCancellation(confirmation));
+        }
+        setPendingConfirmation(null);
+        setConfirmationPending(false);
+        return;
+      }
+
+      try {
+        const result = await confirmTool(confirmation.requestId, approve);
+        appendToolResult(result);
+        if (result.confirmation) {
+          setPendingConfirmation({
+            confirmation: result.confirmation,
+            source: "rest",
+          });
+        } else {
+          setPendingConfirmation(null);
+        }
+      } catch (err: unknown) {
+        if (err instanceof SessionExpiredError) {
+          setConfirmationError(err.message);
+          void refreshAuth();
+        } else if (err instanceof ChatApiError) {
+          setConfirmationError(err.toDetail().message);
+        } else {
+          setConfirmationError(
+            err instanceof Error ? err.message : "Could not reach Flo."
+          );
+        }
+        if (!approve) {
+          // Cancel is always safe; close even if the acknowledgement failed.
+          appendToolResult(localCancellation(confirmation));
+          setPendingConfirmation(null);
+        }
+      } finally {
+        setConfirmationPending(false);
+      }
+    },
+    [
+      appendToolResult,
+      confirmationPending,
+      pendingConfirmation,
+      refreshAuth,
+      sendConfirm,
+    ]
+  );
 
   // Cleanup on unmount
   useEffect(() => {
@@ -794,7 +938,12 @@ export default function App() {
           messagesEndRef={messagesEndRef}
           errorDetail={errorDetail}
           guest={authStatus === "guest"}
+          confirmation={pendingConfirmation?.confirmation ?? null}
+          confirmationPending={confirmationPending}
+          confirmationError={confirmationError}
           onDismissError={() => setErrorDetail(null)}
+          onConfirmAction={() => void handleConfirmAction(true)}
+          onCancelAction={() => void handleConfirmAction(false)}
           onClose={() => setChatOpen(false)}
           onSelectFrame={setManualFrameOverride}
           onTextInputChange={setTextInput}

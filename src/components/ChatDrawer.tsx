@@ -1,7 +1,14 @@
 import React from "react";
 import { X, Send, Volume2 } from "lucide-react";
-import { AvatarFrameKey, ChatErrorDetail, Message } from "../types";
+import {
+  AvatarFrameKey,
+  ChatErrorDetail,
+  Confirmation,
+  Message,
+} from "../types";
 import { AVATAR_FRAMES } from "./AvatarStage";
+import { ToolDetail } from "./ToolDetail";
+import { ConfirmationSheet } from "./ConfirmationSheet";
 
 export interface ChatDrawerProps {
   messages: Message[];
@@ -12,7 +19,12 @@ export interface ChatDrawerProps {
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   errorDetail?: ChatErrorDetail | null;
   guest?: boolean;
+  confirmation?: Confirmation | null;
+  confirmationPending?: boolean;
+  confirmationError?: string | null;
   onDismissError?: () => void;
+  onConfirmAction?: () => void;
+  onCancelAction?: () => void;
   onClose: () => void;
   onSelectFrame: (frame: AvatarFrameKey | null) => void;
   onTextInputChange: (value: string) => void;
@@ -28,7 +40,12 @@ export function ChatDrawer({
   messagesEndRef,
   errorDetail = null,
   guest = false,
+  confirmation = null,
+  confirmationPending = false,
+  confirmationError = null,
   onDismissError,
+  onConfirmAction,
+  onCancelAction,
   onClose,
   onSelectFrame,
   onTextInputChange,
@@ -103,29 +120,44 @@ export function ChatDrawer({
             Speak with Flo using the microphone or type a short note below.
           </p>
         ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex flex-col ${
-                msg.role === "user" ? "items-end" : "items-start"
-              }`}
-            >
-              <div className="flex items-center gap-1.5 mb-1 text-[11px] text-neutral-400">
-                <span>{msg.role === "user" ? "You" : "Flo"}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">{msg.timestamp}</span>
-              </div>
+          messages.map((msg) => {
+            if (msg.role === "tool") {
+              return (
+                <div key={msg.id} className="w-full min-w-0">
+                  {msg.toolResult ? (
+                    <ToolDetail result={msg.toolResult} />
+                  ) : (
+                    <p className="font-mono text-xs text-neutral-600 break-words">
+                      {msg.content}
+                    </p>
+                  )}
+                </div>
+              );
+            }
+            return (
               <div
-                className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed border ${
-                  msg.role === "user"
-                    ? "bg-neutral-950 text-white border-neutral-950"
-                    : "bg-white text-neutral-900 border-neutral-900"
+                key={msg.id}
+                className={`flex flex-col ${
+                  msg.role === "user" ? "items-end" : "items-start"
                 }`}
               >
-                {msg.content}
+                <div className="flex items-center gap-1.5 mb-1 text-[11px] text-neutral-400">
+                  <span>{msg.role === "user" ? "You" : "Flo"}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">{msg.timestamp}</span>
+                </div>
+                <div
+                  className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed border ${
+                    msg.role === "user"
+                      ? "bg-neutral-950 text-white border-neutral-950"
+                      : "bg-white text-neutral-900 border-neutral-900"
+                  }`}
+                >
+                  {msg.content}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
         <div ref={messagesEndRef} />
       </div>
@@ -162,6 +194,17 @@ export function ChatDrawer({
             </button>
           )}
         </div>
+      )}
+
+      {/* Destructive-action confirmation, inline above the composer */}
+      {confirmation && (
+        <ConfirmationSheet
+          confirmation={confirmation}
+          pending={confirmationPending}
+          error={confirmationError}
+          onConfirm={onConfirmAction ?? (() => {})}
+          onCancel={onCancelAction ?? (() => {})}
+        />
       )}
 
       {/* Minimal Text Input Form */}

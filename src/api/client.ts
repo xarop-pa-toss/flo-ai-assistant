@@ -1,4 +1,11 @@
-import { ChatApiResponse, ChatErrorDetail, Message } from "../types";
+import {
+  ChatApiResponse,
+  ChatErrorDetail,
+  Confirmation,
+  Message,
+  ToolError,
+  ToolResult,
+} from "../types";
 import { getDeviceId, SessionExpiredError } from "../auth/session";
 
 export interface SendChatOptions {
@@ -116,7 +123,10 @@ export async function sendChatMessage(
       "X-Flo-Device": getDeviceId(),
     },
     body: JSON.stringify({
-      messages: messages.map(({ role, content }) => ({ role, content })),
+      // Tool entries are display-only history; never send them back to the model.
+      messages: messages
+        .filter(({ role }) => role === "user" || role === "assistant")
+        .map(({ role, content }) => ({ role, content })),
       withAudio: options?.withAudio ?? true,
     }),
     signal: options?.signal,
@@ -170,7 +180,117 @@ export async function sendChatMessage(
     audioWavBase64,
     requestId: asNonEmptyString(data.requestId),
     model: asNonEmptyString(data.model),
+    toolResults: normalizeToolResults(data.toolResults),
   };
+}
+
+/**
+ * Defensive mapping for the fixed backend contract. Missing fields degrade to
+ * empty strings instead of throwing so one malformed result cannot blank the
+ * transcript.
+ */
+function normalizeToolResult(value: unknown): ToolResult | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+
+  const result: ToolResult = {
+    requestId: asNonEmptyString(record.requestId) ?? "",
+    tool: asNonEmptyString(record.tool) ?? "",
+    spoken: asNonEmptyString(record.spoken) ?? "",
+    detail: record.detail,
+  };
+
+  const rawError = asRecord(record.error);
+  if (rawError) {
+    const error: ToolError = {
+      code: asNonEmptyString(rawError.code) ?? "tool_error",
+      message: asNonEmptyString(rawError.message) ?? "The tool failed.",
+    };
+    result.error = error;
+  }
+
+  const rawConfirmation = asRecord(record.confirmation);
+  if (rawConfirmation) {
+    const confirmation: Confirmation = {
+      requestId:
+        asNonEmptyString(rawConfirmation.requestId) ?? result.requestId,
+      prompt:
+        asNonEmptyString(rawConfirmation.prompt) ??
+        "Proceed with this action?",
+      tool: asNonEmptyString(rawConfirmation.tool) ?? result.tool,
+    };
+    result.confirmation = confirmation;
+  }
+
+  return result;
+}
+
+function normalizeToolResults(value: unknown): ToolResult[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const results: ToolResult[] = [];
+  for (const item of value) {
+    const result = normalizeToolResult(item);
+    if (result) {
+      results.push(result);
+    }
+  }
+  return results;
+}
+
+async function postToolRequest(
+  path: string,
+  body: Record<string, unknown>
+): Promise<ToolResult> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flo-Device": getDeviceId(),
+    },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    const error = extractChatError(payload, response.status);
+    if (error.code === "unauthenticated" || error.code === "device_mismatch") {
+      throw new SessionExpiredError(error.code, error.message, response.status);
+    }
+    throw error;
+  }
+
+  const data = asRecord(payload);
+  const result = normalizeToolResult(data?.result);
+  if (!result) {
+    throw new ChatApiError("Invalid response from tool service.", {
+      status: response.status,
+      code: "invalid_response",
+      requestId: asNonEmptyString(data?.requestId),
+    });
+  }
+  return result;
+}
+
+/** Invoke a tool directly through the typed Go registry. */
+export async function invokeTool(
+  tool: string,
+  input: Record<string, unknown>
+): Promise<ToolResult> {
+  return postToolRequest("/api/tools", { tool, input });
+}
+
+/** Approve or decline a destructive tool request awaiting confirmation. */
+export async function confirmTool(
+  requestId: string,
+  approve: boolean
+): Promise<ToolResult> {
+  return postToolRequest("/api/tools/confirm", { requestId, approve });
 }
 
 export function buildLiveWebSocketUrl(
