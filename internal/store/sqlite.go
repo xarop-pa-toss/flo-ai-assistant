@@ -72,12 +72,16 @@ CREATE TABLE IF NOT EXISTS tool_audit (
 
 CREATE TABLE IF NOT EXISTS usage_events (
 	id TEXT PRIMARY KEY,
-	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL,
 	model TEXT NOT NULL,
 	input_tokens INTEGER NOT NULL,
 	output_tokens INTEGER NOT NULL,
 	latency_ms INTEGER NOT NULL,
-	created_at TEXT NOT NULL
+	created_at TEXT NOT NULL,
+	kind TEXT NOT NULL DEFAULT 'chat',
+	tool TEXT,
+	ok INTEGER NOT NULL DEFAULT 1,
+	code TEXT
 );
 
 CREATE TABLE IF NOT EXISTS retention_runs (
@@ -185,10 +189,137 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := migrateLegacySessions(ctx, db); err != nil {
 		return err
 	}
+	if err := migrateUsageEvents(ctx, db); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
 	}
 	return nil
+}
+
+// migrateUsageEvents upgrades the Phase 2 usage_events table in place. The
+// Phase 8 columns are added with ALTER TABLE so existing rows keep their
+// values. The legacy users(id) foreign key is then dropped: guest actors have
+// no users row and are recorded with an empty user_id so household-vs-guest
+// usage stays measurable. Members are still scoped by user_id in queries, and
+// Flo never deletes users, so the old cascade was inert.
+func migrateUsageEvents(ctx context.Context, db *sql.DB) error {
+	columns, err := tableColumns(ctx, db, "usage_events")
+	if err != nil {
+		return err
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+
+	additions := []struct{ name, ddl string }{
+		{"kind", "kind TEXT NOT NULL DEFAULT 'chat'"},
+		{"tool", "tool TEXT"},
+		{"ok", "ok INTEGER NOT NULL DEFAULT 1"},
+		{"code", "code TEXT"},
+	}
+	for _, add := range additions {
+		if columns[add.name] {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, "ALTER TABLE usage_events ADD COLUMN "+add.ddl); err != nil {
+			return fmt.Errorf("add usage_events column %s: %w", add.name, err)
+		}
+	}
+
+	hasForeignKey, err := tableHasForeignKey(ctx, db, "usage_events")
+	if err != nil {
+		return err
+	}
+	if !hasForeignKey {
+		return nil
+	}
+	return rebuildUsageEvents(ctx, db)
+}
+
+// rebuildUsageEvents replaces usage_events with the foreign-key-free Phase 8
+// shape, copying every row inside one transaction.
+func rebuildUsageEvents(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin usage_events rebuild: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	statements := []string{
+		`DROP TABLE IF EXISTS usage_events_rebuild`,
+		`CREATE TABLE usage_events_rebuild (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL,
+	model TEXT NOT NULL,
+	input_tokens INTEGER NOT NULL,
+	output_tokens INTEGER NOT NULL,
+	latency_ms INTEGER NOT NULL,
+	created_at TEXT NOT NULL,
+	kind TEXT NOT NULL DEFAULT 'chat',
+	tool TEXT,
+	ok INTEGER NOT NULL DEFAULT 1,
+	code TEXT
+)`,
+		`INSERT INTO usage_events_rebuild (id, user_id, model, input_tokens, output_tokens, latency_ms, created_at, kind, tool, ok, code)
+	SELECT id, user_id, model, input_tokens, output_tokens, latency_ms, created_at, kind, tool, ok, code FROM usage_events`,
+		`DROP TABLE usage_events`,
+		`ALTER TABLE usage_events_rebuild RENAME TO usage_events`,
+	}
+	for _, stmt := range statements {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("rebuild usage_events: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit usage_events rebuild: %w", err)
+	}
+	return nil
+}
+
+// tableColumns reports which columns an existing table has. It returns an
+// empty map when the table does not exist.
+func tableColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return nil, fmt.Errorf("inspect %s schema: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notnull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			return nil, fmt.Errorf("scan %s schema: %w", table, err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate %s schema: %w", table, err)
+	}
+	return columns, nil
+}
+
+// tableHasForeignKey reports whether an existing table declares any foreign key.
+func tableHasForeignKey(ctx context.Context, db *sql.DB, table string) (bool, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA foreign_key_list(`+table+`)`)
+	if err != nil {
+		return false, fmt.Errorf("inspect %s foreign keys: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	hasForeignKey := rows.Next()
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("iterate %s foreign keys: %w", table, err)
+	}
+	return hasForeignKey, nil
 }
 
 // migrateLegacySessions rebuilds the Phase 4 sessions table, whose user_id was

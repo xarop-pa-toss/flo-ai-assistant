@@ -17,6 +17,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
@@ -50,6 +51,7 @@ type RouterDeps struct {
 	Conversations *conversation.Store
 	Auth          *AuthHandlers
 	Tools         *tools.Registry
+	Telemetry     *telemetry.Recorder
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.
@@ -138,8 +140,10 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		replyCtx, cancelReply := context.WithTimeout(c.Request.Context(), ChatTimeout)
 		defer cancelReply()
 
+		modelStart := time.Now()
 		var toolResults []tools.ToolResult
 		var reply string
+		var usage gemini.Usage
 		var err error
 		usedTools := false
 		if deps.Tools != nil {
@@ -147,26 +151,34 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				decls := deps.Tools.Declarations(actor)
 				if len(decls) > 0 {
 					usedTools = true
-					reply, toolResults, err = runToolChat(replyCtx, caller, model, messages, decls, deps.Tools, actor)
+					reply, toolResults, usage, err = runToolChat(replyCtx, caller, model, messages, decls, deps.Tools, actor, deps.Telemetry)
 				}
 			}
 		}
 		if !usedTools {
-			reply, err = client.GenerateReply(replyCtx, model, messages)
+			if usageClient, ok := client.(gemini.UsageChatClient); ok {
+				var result gemini.ReplyResult
+				result, err = usageClient.GenerateReplyWithUsage(replyCtx, model, messages)
+				reply, usage = result.Text, result.Usage
+			} else {
+				reply, err = client.GenerateReply(replyCtx, model, messages)
+			}
 		}
+		modelLatency := time.Since(modelStart)
 		if err != nil {
 			if errors.Is(err, gemini.ErrMissingAPIKey) {
 				log.Printf("chat api key missing requestId=%s model=%s", requestID, model)
+				recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "api_key_missing")
 				writeChatError(c, requestID, http.StatusServiceUnavailable, "api_key_missing",
 					"Flo's AI backend is not configured yet. Please ask the household operator to add the Gemini API key.")
 				return
 			}
 			log.Printf("chat upstream error requestId=%s model=%s: %s", requestID, model, redactSecrets(err.Error(), cfg))
 			code, msg := gemini.ClassifyUpstreamError(err)
+			recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, code)
 			writeChatError(c, requestID, http.StatusBadGateway, code, msg)
 			return
 		}
-
 		withAudio := payload.AudioRequested()
 
 		audioWavBase64 := ""
@@ -198,13 +210,16 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			}
 		}
 
-		c.JSON(http.StatusOK, ChatResponse{
+		response := ChatResponse{
 			Reply:          reply,
 			AudioWavBase64: audioWavBase64,
 			RequestID:      requestID,
 			Model:          model,
 			ToolResults:    toolResults,
-		})
+		}
+		// The body is complete, so recording now can never delay the reply.
+		recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "")
+		c.JSON(http.StatusOK, response)
 	}
 }
 

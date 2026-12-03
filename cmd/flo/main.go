@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
 )
 
@@ -34,7 +36,21 @@ func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against FLO_ADDR and exit")
 	configCheck := flag.Bool("config-check", false, "load config, print it with secrets redacted, and exit")
 	probeModels := flag.Bool("probe-models", false, "probe every configured Gemini model and exit non-zero if any fails")
+	telemetryReport := flag.Bool("telemetry-report", false, "print the local telemetry summary and exit (optional day count follows, e.g. -telemetry-report 1)")
 	flag.Parse()
+
+	if *telemetryReport {
+		days, err := telemetryReportDays(flag.Arg(0))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "telemetry report error: %v\n", err)
+			os.Exit(1)
+		}
+		if err := printTelemetryReport(days); err != nil {
+			fmt.Fprintf(os.Stderr, "telemetry report error: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 
 	if *probeModels {
 		cfg, err := config.Load()
@@ -102,7 +118,12 @@ func main() {
 		SearchModel:  cfg.SearchModel,
 		ImageModel:   cfg.ImageModel,
 	}, repo)
-	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{Store: repo, Tools: registry})
+	recorder := telemetry.NewRecorder(db)
+	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
+		Store:     repo,
+		Tools:     registry,
+		Telemetry: recorder,
+	})
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           router,
@@ -111,6 +132,23 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	// Recording happens on one background goroutine so a retention sweep or a
+	// summary query can never delay a chat reply or a spoken turn. Stop drains
+	// whatever is queued before the process exits.
+	recorder.Start(ctx)
+	defer recorder.Stop()
+
+	retentionInterval, err := retentionIntervalFromEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		os.Exit(1)
+	}
+	if retentionInterval > 0 {
+		go runRetentionScheduler(ctx, telemetry.NewSweeper(db, store.DefaultRetentionDays), retentionInterval)
+	} else {
+		log.Printf("retention scheduler disabled: FLO_RETENTION_INTERVAL=0")
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -134,6 +172,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "shutdown error: %v\n", err)
 			os.Exit(1)
 		}
+		recorder.Stop()
 	}
 }
 
@@ -293,4 +332,101 @@ func bootstrapUsers(cfg config.Config) []store.BootstrapUser {
 		})
 	}
 	return users
+}
+
+// telemetryReportDays parses the optional positional day count after
+// -telemetry-report. An empty value defaults to the full 15-day window.
+func telemetryReportDays(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return store.TelemetryWindowDays, nil
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid day count %q", raw)
+	}
+	if days <= 0 || days > store.TelemetryWindowDays {
+		return 0, fmt.Errorf("day count must be between 1 and %d", store.TelemetryWindowDays)
+	}
+	return days, nil
+}
+
+// printTelemetryReport reads the configured DB file directly, so it works
+// without a running server, and prints the same aggregates as the API.
+func printTelemetryReport(days int) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	db, err := store.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	summary, err := store.SummarizeTelemetry(context.Background(), db, store.TelemetryQuery{
+		Days: days,
+		Now:  time.Now(),
+	})
+	if err != nil {
+		return err
+	}
+	return telemetry.WriteReport(os.Stdout, summary)
+}
+
+// retentionIntervalFromEnv reads FLO_RETENTION_INTERVAL. Empty means the 24h
+// default, "0" disables the sweep entirely, and any other value must be a
+// non-negative Go duration such as "6h". A negative or unparseable value is a
+// startup error rather than a silent disable.
+func retentionIntervalFromEnv() (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv("FLO_RETENTION_INTERVAL"))
+	if raw == "" {
+		return 24 * time.Hour, nil
+	}
+	interval, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid FLO_RETENTION_INTERVAL %q: want a Go duration such as \"24h\" or \"0\" to disable: %w", raw, err)
+	}
+	if interval < 0 {
+		return 0, fmt.Errorf("invalid FLO_RETENTION_INTERVAL %q: must not be negative; use \"0\" to disable or a positive Go duration such as \"24h\"", raw)
+	}
+	return interval, nil
+}
+
+// runRetentionScheduler sweeps once at startup and then on every tick until ctx
+// is canceled. The single-flight sweeper skips a tick if a sweep is still
+// running, so overlapping runs cannot double-delete or double-audit.
+func runRetentionScheduler(ctx context.Context, sweeper *telemetry.Sweeper, interval time.Duration) {
+	if sweeper == nil || interval <= 0 {
+		return
+	}
+	sweep := func() {
+		result, ran, err := sweeper.RunOnce(ctx, time.Now())
+		switch {
+		case err != nil:
+			log.Printf("retention sweep failed: %v", err)
+		case !ran:
+			log.Printf("retention sweep skipped: another sweep is already running")
+		default:
+			log.Printf("retention sweep cutoff=%s messages=%d conversations=%d tool_audit=%d usage_events=%d",
+				result.CutoffAt.UTC().Format(time.RFC3339),
+				result.MessagesDeleted,
+				result.ConversationsDeleted,
+				result.ToolAuditDeleted,
+				result.UsageEventsDeleted,
+			)
+		}
+	}
+
+	sweep()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sweep()
+		}
+	}
 }

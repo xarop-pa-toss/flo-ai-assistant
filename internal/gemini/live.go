@@ -46,6 +46,10 @@ type LiveEvent struct {
 	Text          string
 	Finished      bool
 	InteractionID string
+	// Usage carries the token counts reported on turn_complete. HasUsage is
+	// false when the server omitted usage metadata.
+	Usage    Usage
+	HasUsage bool
 }
 
 // LiveSession is the narrow Gemini Live contract used by /live. Keeping it an
@@ -296,7 +300,12 @@ func liveEventsFromMessage(message *genai.LiveServerMessage) []LiveEvent {
 			events = append(events, LiveEvent{Kind: LiveEventInterrupted})
 		}
 		if content.TurnComplete {
-			events = append(events, LiveEvent{Kind: LiveEventTurnComplete})
+			event := LiveEvent{Kind: LiveEventTurnComplete}
+			if message.UsageMetadata != nil {
+				event.Usage = usageFromLiveMessage(message)
+				event.HasUsage = true
+			}
+			events = append(events, event)
 		}
 	}
 	// GoAway is classified as a clean-close signal: the bridge treats it as a
@@ -305,4 +314,22 @@ func liveEventsFromMessage(message *genai.LiveServerMessage) []LiveEvent {
 		events = append(events, LiveEvent{Kind: LiveEventGoAway})
 	}
 	return events
+}
+
+// usageFromLiveMessage copies Live token counts defensively. ResponseTokenCount
+// is the output count; older servers only populate TotalTokenCount, so the
+// difference from the prompt count is used as a fallback.
+func usageFromLiveMessage(message *genai.LiveServerMessage) Usage {
+	meta := message.UsageMetadata
+	if meta == nil {
+		return Usage{}
+	}
+	output := int(meta.ResponseTokenCount)
+	if output == 0 && meta.TotalTokenCount > meta.PromptTokenCount {
+		output = int(meta.TotalTokenCount - meta.PromptTokenCount)
+	}
+	return Usage{
+		InputTokens:  int(meta.PromptTokenCount),
+		OutputTokens: output,
+	}
 }

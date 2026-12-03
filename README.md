@@ -39,6 +39,7 @@ Backend:
 go run ./cmd/flo             # http://localhost:3000
 go run ./cmd/flo -probe-models   # probe every configured Gemini model
 go run ./cmd/flo -config-check   # print effective config with secrets redacted
+go run ./cmd/flo -telemetry-report 1   # print the local 1-day telemetry table and exit
 go run ./cmd/flo -healthcheck    # probe the running server's /healthz
 go test ./...
 ```
@@ -63,6 +64,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `go run ./cmd/flo` | Run the Go backend |
 | `go run ./cmd/flo -config-check` | Validate config, print it with secrets redacted, exit 0/1 |
 | `go run ./cmd/flo -probe-models` | Probe every configured Gemini model, exit 0/1 |
+| `go run ./cmd/flo -telemetry-report [days]` | Print local usage/latency aggregates for the last 15 days (or N days) from the SQLite file and exit |
 | `go test ./...` | Run Go tests |
 | `go build ./cmd/flo` | Build the Go binary |
 | `docker compose up --build -d` | Build/start the containerized app (draft) |
@@ -91,10 +93,13 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_LIVE_MODEL` | No | Native-audio Live model id, default `gemini-3.8-live` |
 | `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Kore` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
+| `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
 | `FLO_ENV_FILE` | No | Path of the dotenv file loaded at startup, default `.env` in the working directory |
 | `DISABLE_HMR` | No | Disable Vite HMR and file watching during agent edits |
 | `FLO_BACKEND_URL` | No | Dev-proxy target for Vite, default `http://127.0.0.1:3000` |
+
+Telemetry is local-only: each chat turn, Live turn, and tool call appends a row to `usage_events` in the same SQLite file (model, token counts, latency, tool name, error code). `GET /api/telemetry/summary?days=7` returns aggregates for the owner and only the caller's own rows for other members; guests get `403 guest_forbidden`. The retention goroutine deletes rows older than 15 days every `FLO_RETENTION_INTERVAL` and once at startup, logging one line per run. `-telemetry-report [days]` prints the same summary as a text table without starting the server, and works on a copied DB file.
 
 A monochrome lock screen gates the app: pick a household member and enter their PIN, or continue as guest. Session ids live only in an HttpOnly `SameSite=Strict` `flo_session` cookie, are bound to the device's `X-Flo-Device` header, and expire after `FLO_AUTH_TTL`.
 

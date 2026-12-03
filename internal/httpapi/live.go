@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
@@ -46,10 +48,20 @@ func UpgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate Li
 	return UpgradeLiveHandlerWithTimeout(cfg, dialer, validate, defaultAuthTimeout, managers...)
 }
 
+// UpgradeLiveHandlerWithTelemetry returns the GET /live handler with a local
+// usage recorder attached to the bridge.
+func UpgradeLiveHandlerWithTelemetry(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, recorder *telemetry.Recorder, managers ...*tools.Registry) gin.HandlerFunc {
+	return upgradeLiveHandler(cfg, dialer, validate, defaultAuthTimeout, recorder, managers...)
+}
+
 // UpgradeLiveHandlerWithTimeout returns the GET /live handler. The first frame
 // must be a valid auth frame received before authTimeout; failures close the
 // socket with a typed error and never open a Gemini session.
 func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration, managers ...*tools.Registry) gin.HandlerFunc {
+	return upgradeLiveHandler(cfg, dialer, validate, authTimeout, nil, managers...)
+}
+
+func upgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration, recorder *telemetry.Recorder, managers ...*tools.Registry) gin.HandlerFunc {
 	if authTimeout <= 0 {
 		authTimeout = defaultAuthTimeout
 	}
@@ -109,7 +121,7 @@ func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, 
 		}
 		conn.SetReadLimit(authenticatedReadLimit)
 
-		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry)
+		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder)
 	}
 }
 
@@ -137,11 +149,16 @@ type liveBridge struct {
 	writes   chan liveWrite
 	registry *tools.Registry
 	actor    auth.AuthSession
+	model    string
+	recorder *telemetry.Recorder
+	// lastInputNano is the unix-nano timestamp of the most recent client
+	// audio/text/end frame, used as the per-turn latency start.
+	lastInputNano atomic.Int64
 }
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
 // frames in both directions until either side closes.
-func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry) {
+func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -199,6 +216,8 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		writes:   make(chan liveWrite, liveWriteBuffer),
 		registry: registry,
 		actor:    actor,
+		model:    model,
+		recorder: recorder,
 	}
 	writerDone := make(chan struct{})
 
@@ -431,6 +450,7 @@ func (b *liveBridge) readClient() error {
 			if err := b.session.Send(b.ctx, "audio", data, ""); err != nil {
 				return err
 			}
+			b.lastInputNano.Store(time.Now().UnixNano())
 		case "text":
 			if strings.TrimSpace(frame.Text) == "" {
 				b.sendBadFrame("text frame is empty")
@@ -439,10 +459,12 @@ func (b *liveBridge) readClient() error {
 			if err := b.session.Send(b.ctx, "text", nil, frame.Text); err != nil {
 				return err
 			}
+			b.lastInputNano.Store(time.Now().UnixNano())
 		case "end":
 			if err := b.session.Send(b.ctx, "end", nil, ""); err != nil {
 				return err
 			}
+			b.lastInputNano.Store(time.Now().UnixNano())
 		case "confirm":
 			b.confirm(frame)
 		case "auth":
@@ -485,7 +507,33 @@ func (b *liveBridge) pumpServer() error {
 			continue
 		}
 		b.trySend(frame)
+		// Record only after this turn's frames are on the wire, so a slow
+		// telemetry write cannot hold back speech or transcripts.
+		if event.Kind == gemini.LiveEventTurnComplete && event.HasUsage {
+			b.recordTurnUsage(event)
+		}
 	}
+}
+
+// recordTurnUsage queues one live usage event for a completed model turn. It
+// runs after the turn's frames are sent and never blocks the socket.
+func (b *liveBridge) recordTurnUsage(event gemini.LiveEvent) {
+	if b.recorder == nil {
+		return
+	}
+	var latencyMS int64
+	if started := b.lastInputNano.Load(); started > 0 {
+		latencyMS = time.Since(time.Unix(0, started)).Milliseconds()
+	}
+	b.recorder.Enqueue(telemetry.Event{
+		UserID:       b.actor.UserID,
+		Kind:         telemetry.KindLive,
+		Model:        b.model,
+		InputTokens:  event.Usage.InputTokens,
+		OutputTokens: event.Usage.OutputTokens,
+		LatencyMS:    latencyMS,
+		OK:           true,
+	})
 }
 
 func serverFrameForLiveEvent(event gemini.LiveEvent) (ServerFrame, bool) {

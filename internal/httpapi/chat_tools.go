@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"google.golang.org/genai"
 )
@@ -16,7 +18,8 @@ const maxToolRounds = 3
 
 // runToolChat performs up to maxToolRounds Gemini function-call round trips.
 // A destructive call stops immediately and is returned as a pending
-// confirmation so the UI can ask the user.
+// confirmation so the UI can ask the user. Usage is aggregated across every
+// round trip and every tool call is recorded as one telemetry event.
 func runToolChat(
 	ctx context.Context,
 	caller gemini.FunctionCaller,
@@ -25,7 +28,8 @@ func runToolChat(
 	decls []*genai.FunctionDeclaration,
 	registry *tools.Registry,
 	actor auth.AuthSession,
-) (string, []tools.ToolResult, error) {
+	recorder *telemetry.Recorder,
+) (string, []tools.ToolResult, gemini.Usage, error) {
 	contents := make([]*genai.Content, 0, len(messages)+maxToolRounds*2)
 	for _, msg := range messages {
 		var role genai.Role = genai.RoleUser
@@ -41,14 +45,16 @@ func runToolChat(
 	}
 
 	results := make([]tools.ToolResult, 0, maxToolRounds)
+	var usage gemini.Usage
 	for round := 0; round < maxToolRounds; round++ {
 		resp, err := caller.GenerateContent(ctx, model, contents, config)
 		if err != nil {
-			return "", results, err
+			return "", results, usage, err
 		}
+		addGenerateContentUsage(&usage, resp)
 		calls := resp.FunctionCalls()
 		if len(calls) == 0 {
-			return strings.TrimSpace(resp.Text()), results, nil
+			return strings.TrimSpace(resp.Text()), results, usage, nil
 		}
 		if len(resp.Candidates) > 0 && resp.Candidates[0] != nil && resp.Candidates[0].Content != nil {
 			contents = append(contents, resp.Candidates[0].Content)
@@ -62,13 +68,15 @@ func runToolChat(
 					args = encoded
 				}
 			}
+			callStart := time.Now()
 			result, err := registry.Invoke(ctx, call.Name, args, actor)
 			if err != nil {
 				result = toolTransportFailure(call.Name)
 			}
+			recordToolEvent(recorder, actor, call.Name, result, err, time.Since(callStart))
 			results = append(results, result)
 			if result.Confirmation != nil {
-				return result.Spoken, results, nil
+				return result.Spoken, results, usage, nil
 			}
 			payload := map[string]any{
 				"ok":     result.Error == nil,
@@ -94,13 +102,23 @@ func runToolChat(
 	}
 	resp, err := caller.GenerateContent(ctx, model, contents, finalConfig)
 	if err != nil {
-		return "", results, err
+		return "", results, usage, err
 	}
+	addGenerateContentUsage(&usage, resp)
 	reply := strings.TrimSpace(resp.Text())
 	if reply == "" {
 		reply = "I finished the tool calls, but I don't have anything to add."
 	}
-	return reply, results, nil
+	return reply, results, usage, nil
+}
+
+// addGenerateContentUsage accumulates token counts across function-call rounds.
+func addGenerateContentUsage(total *gemini.Usage, resp *genai.GenerateContentResponse) {
+	if resp == nil || resp.UsageMetadata == nil {
+		return
+	}
+	total.InputTokens += int(resp.UsageMetadata.PromptTokenCount)
+	total.OutputTokens += int(resp.UsageMetadata.CandidatesTokenCount)
 }
 
 func toolTransportFailure(name string) tools.ToolResult {

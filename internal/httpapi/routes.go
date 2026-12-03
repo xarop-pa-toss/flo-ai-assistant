@@ -11,6 +11,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
 )
 
@@ -48,6 +49,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			ImageModel:   cfg.ImageModel,
 		}, deps.Store)
 	}
+	if deps.Telemetry == nil && deps.Store != nil {
+		deps.Telemetry = telemetry.NewRecorder(deps.Store.DB())
+	}
 
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
@@ -68,9 +72,10 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/auth/session", deps.Auth.RequireSession(), deps.Auth.Session)
 		r.POST("/api/auth/lock", deps.Auth.Lock)
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
+		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
-		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools))
-		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools))
+		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools, deps.Telemetry))
+		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools, deps.Telemetry))
 	} else {
 		r.POST("/api/chat", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
@@ -81,13 +86,16 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.POST("/api/tools/confirm", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
 		})
+		r.GET("/api/telemetry/summary", func(c *gin.Context) {
+			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+		})
 	}
 
 	liveAuth := deps.LiveAuth
 	if liveAuth == nil && deps.Auth != nil {
 		liveAuth = deps.Auth.LiveAuth
 	}
-	r.GET("/live", UpgradeLiveHandler(cfg, deps.LiveDialer, liveAuth, deps.Tools))
+	r.GET("/live", UpgradeLiveHandlerWithTelemetry(cfg, deps.LiveDialer, liveAuth, deps.Telemetry, deps.Tools))
 
 	apiNotFound := func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{

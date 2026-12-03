@@ -41,6 +41,25 @@ type Message struct {
 	Content string
 }
 
+// Usage reports the token counts one Gemini call consumed.
+type Usage struct {
+	InputTokens  int
+	OutputTokens int
+}
+
+// ReplyResult is the text of a reply plus the usage metadata behind it.
+type ReplyResult struct {
+	Text  string
+	Usage Usage
+}
+
+// UsageChatClient is the optional capability implemented by clients that can
+// report token usage. ChatClient stays the minimal string contract so fakes and
+// existing callers keep working unchanged.
+type UsageChatClient interface {
+	GenerateReplyWithUsage(ctx context.Context, model string, messages []Message) (ReplyResult, error)
+}
+
 // ChatClient defines the text chat and TTS synthesis operations used by HTTP handlers.
 type ChatClient interface {
 	GenerateReply(ctx context.Context, model string, messages []Message) (string, error)
@@ -102,9 +121,18 @@ func StripMarkdown(text string) string {
 // GenerateReply calls Gemini generateContent with Flo's system instruction and
 // temperature 0.7, mapping "assistant" -> "model" and "user" -> "user".
 func (c *Client) GenerateReply(ctx context.Context, model string, messages []Message) (string, error) {
-	sdk, err := c.sdkClient(ctx)
+	result, err := c.GenerateReplyWithUsage(ctx, model, messages)
 	if err != nil {
 		return "", err
+	}
+	return result.Text, nil
+}
+
+// GenerateReplyWithUsage is GenerateReply plus the upstream token counts.
+func (c *Client) GenerateReplyWithUsage(ctx context.Context, model string, messages []Message) (ReplyResult, error) {
+	sdk, err := c.sdkClient(ctx)
+	if err != nil {
+		return ReplyResult{}, err
 	}
 
 	contents := make([]*genai.Content, 0, len(messages))
@@ -123,14 +151,26 @@ func (c *Client) GenerateReply(ctx context.Context, model string, messages []Mes
 		Temperature: genai.Ptr(float32(0.7)),
 	})
 	if err != nil {
-		return "", err
+		return ReplyResult{}, err
 	}
 
 	reply := strings.TrimSpace(resp.Text())
 	if reply == "" {
-		return FallbackSpokenLine, nil
+		reply = FallbackSpokenLine
 	}
-	return reply, nil
+	return ReplyResult{Text: reply, Usage: usageFromGenerateContent(resp)}, nil
+}
+
+// usageFromGenerateContent copies token counts defensively; upstream may omit
+// usage metadata entirely.
+func usageFromGenerateContent(resp *genai.GenerateContentResponse) Usage {
+	if resp == nil || resp.UsageMetadata == nil {
+		return Usage{}
+	}
+	return Usage{
+		InputTokens:  int(resp.UsageMetadata.PromptTokenCount),
+		OutputTokens: int(resp.UsageMetadata.CandidatesTokenCount),
+	}
 }
 
 // SynthesizeWAV generates spoken audio for text using Gemini TTS and returns valid WAV bytes.
