@@ -45,6 +45,7 @@ Build a private, self-hosted, multi-user voice/chat home appliance where the mon
 - Keep `/api/chat` and `/live` wire-compatible with `src/App.tsx`: the migration replaced the Express endpoints one by one, and `server.ts` was removed in Phase 4.
 - Every tool result has a spoken summary and readable detail/error with a `requestId`.
 - Destructive writes require confirmation; reads and harmless writes do not.
+- Telemetry stays on-box in SQLite `usage_events`; the 15-day deletion sweep is calendar-anchored on a daily single-flight scheduler, and `-telemetry-report N` is the offline evidence command (no rule changes).
 - Commit messages follow Conventional Commits: `<type>(<scope>): <description>`; body and footers separated by blank lines.
 - Note: the repo has no ESLint/Prettier config; `bun run lint` is TypeScript type-checking only. Don't claim style linting.
 - Show Docker/CI/deploy artifacts before committing them.

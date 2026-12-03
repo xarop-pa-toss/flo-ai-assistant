@@ -13,7 +13,8 @@ Operator selection: primary intent is **both** the household assistant AND the D
 - Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
 - Design & deployment baseline committed in `4b108b6`: `docs/design/requirements.md` (R-01…R-25, D-001…D-029), `docs/design/architecture.md`, `docs/design/DESIGN.md` (canonical §5 contracts), draft `go.mod`, and baseline Docker/CI/deploy files (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`). Further Docker/CI/deploy edits still require operator review before commit.
 - Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
-- Now: Phase 8 — Telemetry and retention.
+- Telemetry (Phase 8): `usage_events` in the same SQLite file records every chat, Live, and tool call with model, token counts, latency, tool name, outcome, and error code; the monochrome `[ usage ]` drawer and `GET /api/telemetry/summary?days=1|7|15` read aggregates locally, and `-telemetry-report N` prints the same table offline. Nothing leaves the box.
+- Now: Phase 9 — Deployment learning material.
 - Deferred: Phase 6 — Recognition spike and consent UI (needs the physical Android tablet + Surface Pro for a real wake-word spike; not blocked on code).
 
 ## 3. Planned phases
@@ -46,10 +47,18 @@ Goal: prove local browser wake word on Android Chrome and Surface Edge; push-to-
 Goal: typed Go `Tool[In,Out]`, per-user credential resolver, confirmation gate, spoken+readable results; REST adapters for web search, images, music gain, maps, todo/calendar CRUD. Success: errors and confirmations are visible and audible; no cross-account credential leakage; guest lower-cost model honored.
 Evidence: `internal/tools/{registry,confirmation,credentials,schema}.go` plus adapters `todo`, `calendar`, `music`, `search` (`search.web`), `maps` (`maps.search`), and `images` (`images.generate`); `POST /api/tools`, `POST /api/tools/confirm`, chat function calling with additive `toolResults`, the `/live` `confirm` frame, and `ToolDetail.tsx` + `ConfirmationSheet.tsx`. Real-key end-to-end proof: text chat 200 in 0.64s; chat+TTS 200 with 254,828 base64 chars of WAV; `search.web` answered "The capital of Portugal is Lisbon."; `images.generate` returned a 1.13 MB base64 image; "Add milk to my todo list" executed `todo.add` and returned `toolResults`; `/live` on `gemini-3.8-live` produced `connected`, 9 `audio` frames (84,484 base64 chars), transcripts "Live "/"works.", and `turn_complete`.
 
-### Phase 8 — Telemetry and retention (NEXT)
+### Phase 8 — Telemetry and retention (DONE)
 Goal: local SQLite events and in-app cost/latency view; daily 15-day deletion sweep; decide recognition extraction from evidence. Success: a week of local data exists; no off-box metrics; extraction decision recorded, not guessed.
+Evidence: local `usage_events` rows carry real token counts (verified live: `inputTokens:792`, `outputTokens:11`); a calendar-anchored 15-day sweep runs on a daily single-flight scheduler (`FLO_RETENTION_INTERVAL`, `0` disables it); `GET /api/telemetry/summary?days=1|7|15` serves aggregates and returns `403 guest_forbidden` to guests; `-telemetry-report N` prints the same table offline from a copied DB; the monochrome `[ usage ]` drawer shares one slot with chat so a pending confirmation can never be painted over. Recording is queued and best-effort: a slow disk drops events instead of delaying a spoken reply.
+**Extraction decision: PENDING DATA, not guessed.** The modular monolith stands until on-box telemetry clears one of these recorded tests, and "no evidence" is a valid answer that keeps the monolith:
 
-### Phase 9 — Deployment learning material
+1. chat p95 latency exceeds 2.5 s for 3 consecutive days while CPU is below 50%;
+2. measured RSS exceeds 80% of the LXC memory limit for 3 days; or
+3. a single tool adapter accounts for >60% of p95 tool latency for a week.
+
+Only then does module extraction get designed, and the specific criterion that fired selects which module moves first.
+
+### Phase 9 — Deployment learning material (NEXT)
 Goal: reviewed Dockerfile, `.dockerignore`, `compose.yaml`, and GitHub Actions workflow using existing Caddy ingress. Success: operator reviews artifacts before commit; CI checks frontend, Go backend, and image build; `flo.home` resolves through the existing Caddy; WireGuard remains the only remote path.
 
 ## 4. Scope-creep defenses
