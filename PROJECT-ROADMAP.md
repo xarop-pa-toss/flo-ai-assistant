@@ -8,13 +8,13 @@ Operator selection: primary intent is **both** the household assistant AND the D
 
 ## 2. Current state
 
-- Go backend (current): `cmd/flo/` serves the Vite bundle plus `POST /api/chat` and `/live`. `/live` is a `gorilla/websocket` bridge with an auth-first frame, Gemini Live relay (audio, input/output transcription, text, end-turn, interruption, clean close) and 14 WS tests in `internal/httpapi/live_test.go`. `/live` and `/api/chat` now require a cookie-bound, device-bound session; PIN or guest entry happens on a monochrome lock screen, and the Phase 4 placeholder authenticator was deleted. The Express prototype (`server.ts`) was deleted after parity.
+- Go backend (current): `cmd/flo/` serves the Vite bundle plus `POST /api/chat`, `POST /api/tools`, `POST /api/tools/confirm`, and `/live`. `/live` is a `gorilla/websocket` bridge with an auth-first frame, Gemini Live relay (audio, input/output transcription, text, end-turn, interruption, typed `confirm` frame, clean close) and 14 WS tests in `internal/httpapi/live_test.go`. `/live` and `/api/chat` now require a cookie-bound, device-bound session; PIN or guest entry happens on a monochrome lock screen, and the Phase 4 placeholder authenticator was deleted. The Express prototype (`server.ts`) was deleted after parity. Phase 7 added a typed tool registry, a 5-minute actor-bound confirmation gate, per-user encrypted credentials, guest denials, and six adapters; `cmd/flo` now loads `.env` (real env wins) and supports `-config-check` / `-probe-models`.
 - Frontend (`src/App.tsx`): six-frame stop-motion Flo avatar, mic button, text drawer, live transcript, 16 kHz mic streaming and 24 kHz playback. This stays; no frontend rewrite.
 - Harness baseline: AGENTS.md, this roadmap, README.md, generated OpenWiki index. OpenWiki pages describe the pre-design Express scope and must be regenerated after source changes; do not hand-edit them.
 - Design & deployment baseline committed in `4b108b6`: `docs/design/requirements.md` (R-01…R-25, D-001…D-029), `docs/design/architecture.md`, `docs/design/DESIGN.md` (canonical §5 contracts), draft `go.mod`, and baseline Docker/CI/deploy files (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`). Further Docker/CI/deploy edits still require operator review before commit.
 - Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
-- Now: Phase 6 — Recognition spike and consent UI.
-- Next: Phase 7 — Tool runtime and adapters.
+- Now: Phase 8 — Telemetry and retention.
+- Deferred: Phase 6 — Recognition spike and consent UI (needs the physical Android tablet + Surface Pro for a real wake-word spike; not blocked on code).
 
 ## 3. Planned phases
 
@@ -29,22 +29,24 @@ Goal: implement Go scaffold (`cmd/flo/main.go`, `internal/config`, `internal/htt
 
 ### Phase 3 — Chat endpoint parity in Go (DONE)
 Goal: implement `cmd/flo`, Gin engine, `internal/httpapi/chat.go`, `internal/gemini/client.go`; move `POST /api/chat` from Express to Go with identical request/response shape including `audioWavBase64`. Success: `src/App.tsx` typed fallback works unchanged against Go.
+Evidence: Go `POST /api/chat` returns the same `reply`/`audioWavBase64`/`requestId`/`model` shape; the typed fallback in `src/App.tsx` ran unchanged against Go, and `server.ts` was deleted after Phase 4 parity.
 
 ### Phase 4 — Live WebSocket parity + auth handshake (DONE)
 Goal: implement `/live` with `gorilla/websocket`, first-message auth handshake, Gemini Live bridge, input/output transcription, audio/text frames, and error/closed events. Success: existing mic UI works unchanged; missing/invalid auth closes the socket; delete `server.ts` after parity.
-Evidence: Go `/live` bridge with auth-first frame; 14 WS tests in `internal/httpapi/live_test.go`; `server.ts` deleted; Vite `/api` + `/live` proxy unchanged (D-029). Auth here is a same-origin + device-fingerprint placeholder only; real PIN/session identity is Phase 5.
+Evidence: Go `/live` bridge with auth-first frame; 14 WS tests in `internal/httpapi/live_test.go`; `server.ts` deleted; Vite `/api` + `/live` proxy unchanged (D-029). The same-origin + device-fingerprint placeholder this phase used was replaced by real PIN/session identity in Phase 5.
 
 ### Phase 5 — Identity and session slice (DONE)
 Goal: SQLite users, hashed PINs, phone-bound vs tablet sessions, 1h configurable TTL, same-person resume, different-person invalidation, guest role. Success: wrong-person access fails; guest cannot read private history or use private tools.
 Evidence: SQLite users/sessions/conversations/messages/credentials/biometric_templates/tool_audit tables; argon2id PINs; HttpOnly `SameSite=Strict` cookie sessions whose ids never appear in JSON, rotated on re-login; device binding via `X-Flo-Device`; `FLO_AUTH_TTL` (default 1h); guest role with no history and no persistence; `GET /api/history` 15-day window; AES-256-GCM vault under `FLO_DATA_KEY`; per-user and per-IP PIN rate limiting (5/10min); bootstrap users from `FLO_BOOTSTRAP_OWNER_PIN` / `FLO_BOOTSTRAP_WIFE_PIN` (+ optional `*_NAME`); `/live` validates sessions instead of the Phase 4 fingerprint placeholder; `internal/conversation` orchestrates history. Tests and runtime probes prove cross-account denial both directions, TTL expiry, device mismatch on `/api/history` and `/live`, guest history denial, 429 after 5 failed PINs, rotated ids on re-login, and guest login not killing other sessions. Security review found one blocking issue (session id returned in JSON) and nine hardening findings, all fixed before commit: `4d56e27`, `e811fba`, `7c105d8`.
 
-### Phase 6 — Recognition spike and consent UI (NEXT)
-Goal: prove local browser wake word on Android Chrome and Surface Edge; push-to-talk fallback where it fails; explicit enroll, visible capture indicator, per-person template delete. Success: spike result recorded; recognition returns hints only and never grants authorization. Exit gate needs physical Android Chrome and Surface Edge verification.
+### Phase 6 — Recognition spike and consent UI (DEFERRED)
+Goal: prove local browser wake word on Android Chrome and Surface Edge; push-to-talk fallback where it fails; explicit enroll, visible capture indicator, per-person template delete. Success: spike result recorded; recognition returns hints only and never grants authorization. Reason for deferral: needs the physical Android tablet + Surface Pro for a real wake-word spike; not blocked on code.
 
-### Phase 7 — Tool runtime and adapters
+### Phase 7 — Tool runtime and adapters (DONE)
 Goal: typed Go `Tool[In,Out]`, per-user credential resolver, confirmation gate, spoken+readable results; REST adapters for web search, images, music gain, maps, todo/calendar CRUD. Success: errors and confirmations are visible and audible; no cross-account credential leakage; guest lower-cost model honored.
+Evidence: `internal/tools/{registry,confirmation,credentials,schema}.go` plus adapters `todo`, `calendar`, `music`, `search` (`search.web`), `maps` (`maps.search`), and `images` (`images.generate`); `POST /api/tools`, `POST /api/tools/confirm`, chat function calling with additive `toolResults`, the `/live` `confirm` frame, and `ToolDetail.tsx` + `ConfirmationSheet.tsx`. Real-key end-to-end proof: text chat 200 in 0.64s; chat+TTS 200 with 254,828 base64 chars of WAV; `search.web` answered "The capital of Portugal is Lisbon."; `images.generate` returned a 1.13 MB base64 image; "Add milk to my todo list" executed `todo.add` and returned `toolResults`; `/live` on `gemini-3.8-live` produced `connected`, 9 `audio` frames (84,484 base64 chars), transcripts "Live "/"works.", and `turn_complete`.
 
-### Phase 8 — Telemetry and retention
+### Phase 8 — Telemetry and retention (NEXT)
 Goal: local SQLite events and in-app cost/latency view; daily 15-day deletion sweep; decide recognition extraction from evidence. Success: a week of local data exists; no off-box metrics; extraction decision recorded, not guessed.
 
 ### Phase 9 — Deployment learning material
