@@ -26,6 +26,8 @@ export interface LiveSessionError {
 export interface LiveTranscript {
   text: string;
   finished: boolean;
+  /** Present on control transcripts that report a completed tool action. */
+  tool?: string;
 }
 
 export interface LiveConfirmation {
@@ -65,6 +67,13 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/**
+ * Two seconds of 16 kHz mono PCM16, measured in base64 characters. The mic
+ * processor runs before the socket opens and the auth handshake replies, so
+ * those frames are held here instead of being dropped.
+ */
+const MAX_BUFFERED_AUDIO_CHARS = 85_334;
+
 function mapErrorFrame(frame: Record<string, unknown>): LiveSessionError {
   const detail: LiveSessionError = {
     message:
@@ -93,6 +102,8 @@ export function useLiveSession(
   const socketRef = useRef<WebSocket | null>(null);
   const generationRef = useRef(0);
   const optionsRef = useRef(options);
+  const pendingAudioRef = useRef<string[]>([]);
+  const pendingAudioCharsRef = useRef(0);
 
   useEffect(() => {
     optionsRef.current = options;
@@ -107,9 +118,33 @@ export function useLiveSession(
     optionsRef.current.onStatus?.(next);
   }, []);
 
+  const clearPendingAudio = useCallback(() => {
+    pendingAudioRef.current = [];
+    pendingAudioCharsRef.current = 0;
+  }, []);
+
+  const flushPendingAudio = useCallback(() => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const frames = pendingAudioRef.current;
+    pendingAudioRef.current = [];
+    pendingAudioCharsRef.current = 0;
+    for (const data of frames) {
+      try {
+        socket.send(JSON.stringify({ type: "audio", data }));
+      } catch {
+        clearPendingAudio();
+        return;
+      }
+    }
+  }, [clearPendingAudio]);
+
   // Detach handlers before closing so a clean disconnect never reports an error.
   const teardown = useCallback(() => {
     generationRef.current += 1;
+    clearPendingAudio();
     const socket = socketRef.current;
     socketRef.current = null;
     if (!socket) {
@@ -124,7 +159,7 @@ export function useLiveSession(
     } catch {
       // Socket already closed; nothing to clean up.
     }
-  }, []);
+  }, [clearPendingAudio]);
 
   const connect = useCallback(
     (handshake: LiveHandshake) => {
@@ -186,6 +221,8 @@ export function useLiveSession(
         switch (type) {
           case "connected": {
             emitStatus("live");
+            // Flush in capture order so the first syllables are not lost.
+            flushPendingAudio();
             break;
           }
           case "audio": {
@@ -198,19 +235,22 @@ export function useLiveSession(
           case "input_transcript": {
             const text = asString(frame.text);
             if (text) {
-              callbacks.onInputTranscript?.({
-                text,
-                finished: frame.finished === true,
-              });
+              // ServerFrame has no `finished` field; the turn boundary below
+              // is the canonical finalize signal.
+              callbacks.onInputTranscript?.({ text, finished: false });
             }
             break;
           }
           case "output_transcript": {
-            const text = asString(frame.text);
-            if (text) {
+            const text = asString(frame.text) ?? "";
+            const tool = asString(frame.tool);
+            // Approve-path tool outcomes may carry an empty spoken line; keep
+            // the frame so the caller can still show the tool result.
+            if (text || tool) {
               callbacks.onOutputTranscript?.({
                 text,
-                finished: frame.finished === true,
+                finished: tool !== undefined || !text,
+                ...(tool ? { tool } : {}),
               });
             }
             break;
@@ -220,6 +260,10 @@ export function useLiveSession(
             break;
           }
           case "turn_complete": {
+            // The server emits no transcript `finished` field. Empty finished
+            // events flush the caller's per-turn buffers exactly once.
+            callbacks.onInputTranscript?.({ text: "", finished: true });
+            callbacks.onOutputTranscript?.({ text: "", finished: true });
             callbacks.onTurnComplete?.();
             break;
           }
@@ -256,12 +300,13 @@ export function useLiveSession(
           return;
         }
         socketRef.current = null;
+        clearPendingAudio();
         if (statusRef.current !== "error") {
           emitStatus("closed");
         }
       };
     },
-    [emitStatus, teardown]
+    [emitStatus, flushPendingAudio, teardown]
   );
 
   const disconnect = useCallback(() => {
@@ -284,6 +329,20 @@ export function useLiveSession(
   const sendAudio = useCallback(
     (base64Pcm16: string) => {
       if (!base64Pcm16) {
+        return;
+      }
+      if (statusRef.current !== "live") {
+        // The socket is not ready for audio until `connected` arrives. Hold
+        // the frames (dropping oldest on overflow) and flush on `connected`.
+        pendingAudioRef.current.push(base64Pcm16);
+        pendingAudioCharsRef.current += base64Pcm16.length;
+        while (
+          pendingAudioCharsRef.current > MAX_BUFFERED_AUDIO_CHARS &&
+          pendingAudioRef.current.length > 1
+        ) {
+          const dropped = pendingAudioRef.current.shift();
+          pendingAudioCharsRef.current -= dropped?.length ?? 0;
+        }
         return;
       }
       sendFrame({ type: "audio", data: base64Pcm16 });

@@ -17,8 +17,8 @@ const buttonClass =
 
 /**
  * Inline confirmation above the composer. Cancel is focused on open and
- * Escape always cancels; confirming needs a deliberate tab/click. Nothing
- * here submits on a timer.
+ * Escape cancels while focus is inside the sheet; confirming needs a
+ * deliberate tab/click. Nothing here submits on a timer.
  */
 export function ConfirmationSheet({
   confirmation,
@@ -27,34 +27,98 @@ export function ConfirmationSheet({
   onConfirm,
   onCancel,
 }: ConfirmationSheetProps) {
+  const sheetRef = useRef<HTMLElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = `confirm-${confirmation.requestId || "tool"}`;
+
+  // Return focus to whatever opened the sheet (usually the composer).
+  useEffect(() => {
+    const previous =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    return () => {
+      if (previous && document.contains(previous)) {
+        previous.focus();
+      }
+    };
+  }, []);
 
   // Focus the non-destructive control. Never autofocus confirm.
   useEffect(() => {
     cancelRef.current?.focus();
   }, [confirmation.requestId]);
 
+  // While a decision is in flight both buttons are disabled; keep focus on the
+  // sheet so Escape still cancels instead of falling to the page body.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
-        return;
-      }
+    if (pending) {
+      sheetRef.current?.focus();
+    }
+  }, [pending]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      // Scoped to the sheet: Escape typed in the composer never reaches this
+      // handler, so it cannot cancel a pending destructive action.
       event.preventDefault();
+      event.stopPropagation();
       if (!pending) {
         onCancel();
       }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel, pending]);
+      return;
+    }
+
+    if (event.key !== "Tab") {
+      if (
+        (event.key === "Enter" || event.key === " ") &&
+        event.target === sheetRef.current
+      ) {
+        // The sheet container itself is never an action target.
+        event.preventDefault();
+      }
+      return;
+    }
+
+    const root = sheetRef.current;
+    if (!root) {
+      return;
+    }
+    const focusable = root.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), ' +
+        'select:not([disabled]), textarea:not([disabled]), ' +
+        '[tabindex]:not([tabindex="-1"])'
+    );
+    if (focusable.length === 0) {
+      event.preventDefault();
+      root.focus();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !root.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !root.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   return (
     <section
-      role="group"
+      ref={sheetRef}
+      role="alertdialog"
+      aria-modal="true"
       aria-labelledby={titleId}
       aria-busy={pending}
-      className="mx-4 mb-3 border border-neutral-950 bg-white p-3 select-text"
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+      className="mx-4 mb-3 border border-neutral-950 bg-white p-3 select-text focus:outline-none"
     >
       <p className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
         <span aria-hidden="true">— </span>

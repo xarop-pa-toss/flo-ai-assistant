@@ -19,6 +19,10 @@ export interface Message {
   role: "user" | "assistant" | "tool";
   content: string;
   timestamp: string;
+  /** Server conversation this turn belongs to, when known. */
+  conversationId?: string;
+  /** Server request id for the turn, when known. */
+  requestId?: string;
   /** Present only on `role: "tool"` entries. */
   toolResult?: ToolResult;
 }

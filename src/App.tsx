@@ -10,7 +10,7 @@ import {
   ToolResult,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
-import { ChatApiError, confirmTool, sendChatMessage } from "./api/client";
+import { CHAT_TIMEOUT_MS, ChatApiError, confirmTool, sendChatMessage } from "./api/client";
 import {
   LiveSessionStatus,
   useLiveSession,
@@ -27,11 +27,55 @@ import {
   useAuthSession,
 } from "./auth/session";
 
-/** Hard timeout for a single typed /api/chat round trip. */
-const CHAT_TIMEOUT_MS = 30_000;
+/**
+ * The Go server rejects a turn with more than 50 messages, and history restore
+ * alone can return 50. Send only a short tail so the first typed turn after a
+ * revisit can never trip that cap.
+ */
+const CHAT_CONTEXT_LIMIT = 20;
+
+/**
+ * Every identity-related code the `/live` layer can emit (see
+ * internal/httpapi/live.go and internal/httpapi/frames.go) plus the REST
+ * session codes. A socket that dies with one of these must re-check the cookie
+ * session instead of leaving the previous user's transcript on screen.
+ */
+const LIVE_AUTH_ERROR_CODES = new Set([
+  "auth_required",
+  "auth_failed",
+  "auth_timeout",
+  "auth_unavailable",
+  "unauthorized",
+  "invalid_auth_frame",
+  "session_expired",
+  "unauthenticated",
+  "device_mismatch",
+]);
+
+/** Shared predicate so the live error path cannot drift from the REST path. */
+function isLiveAuthErrorCode(code: string | undefined): boolean {
+  return typeof code === "string" && LIVE_AUTH_ERROR_CODES.has(code);
+}
 
 /** The right-hand drawer slot; only one panel may occupy it. */
 type Drawer = "none" | "chat" | "usage";
+
+/** Stable identity for de-duplicating a restored history turn. */
+function turnDedupeKey(
+  id: string,
+  requestId: string | undefined,
+  conversationId: string
+): string {
+  return requestId ? `${conversationId}:${requestId}` : `id:${id}`;
+}
+
+function messageDedupeKey(message: Message, conversationId: string): string {
+  return turnDedupeKey(
+    message.id,
+    message.requestId,
+    message.conversationId || conversationId
+  );
+}
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
@@ -143,6 +187,8 @@ export default function App() {
   const [confirmationError, setConfirmationError] = useState<string | null>(
     null
   );
+  // Autoplay was refused; Flo must not mouth words the user cannot hear.
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
 
   // Refs for real-time audio & choppy animation loop to avoid stale closures
   const liveStatusRef = useRef<LiveSessionStatus>("idle");
@@ -158,38 +204,111 @@ export default function App() {
   const micRmsRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const historyLoadedRef = useRef<string | null>(null);
+  /** In-flight history key, so a retry does not double-fetch. */
+  const historyPendingRef = useRef<string | null>(null);
+
+  /**
+   * Monotonic session generation. A pending fetch may only write state (or
+   * play audio) while this value is unchanged, so a lock can never be
+   * overwritten by the previous user's late reply.
+   */
+  const sessionEpochRef = useRef(0);
+  /** Epoch captured when the current Live socket connected. */
+  const liveEpochRef = useRef(-1);
+  const lastIdentityKeyRef = useRef<string>("");
+  /** Latest authorization, readable from async continuations. */
+  const isAuthorizedRef = useRef(isAuthorized);
+  /** Synchronous latch: one microphone start at a time. */
+  const startingRef = useRef(false);
+  /** Bumped by every teardown so a permission prompt cannot outlive Stop. */
+  const captureEpochRef = useRef(0);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  /** Synchronous latch against a double-clicked confirmation. */
+  const confirmingRef = useRef(false);
+  /** Request ids already answered on this client. */
+  const resolvedRequestsRef = useRef<Set<string>>(new Set());
+
+  // Derived during render (not in an effect) so a pending fetch or
+  // getUserMedia continuation sees a lock/identity change immediately.
+  const identityKey = authSession
+    ? `${authSession.userId}:${authSession.role}:${authSession.deviceId}:${authSession.expiresAt}`
+    : "";
+  if (lastIdentityKeyRef.current !== identityKey) {
+    lastIdentityKeyRef.current = identityKey;
+    sessionEpochRef.current += 1;
+  }
+  isAuthorizedRef.current = isAuthorized;
 
   // Accumulators for live streaming voice transcripts
   const liveUserTranscriptRef = useRef<string>("");
   const liveModelTranscriptRef = useRef<string>("");
 
   useEffect(() => {
-    if (chatOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!chatOpen) {
+      return;
     }
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    messagesEndRef.current?.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
   }, [messages, chatOpen]);
 
-  // Ensure output 24kHz AudioContext + AnalyserNode are initialized
+  // Ensure output 24kHz AudioContext + AnalyserNode are initialized.
+  // Returns null when the browser cannot create a playback context; callers
+  // then surface the tap-to-play notice instead of animating silently.
   const getOutputAudioSystem = useCallback(() => {
     if (!outputAudioCtxRef.current) {
       const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx({ sampleRate: 24000 });
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.2;
-      analyser.connect(ctx.destination);
-      outputAudioCtxRef.current = ctx;
-      outputAnalyserRef.current = analyser;
+        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        setPlaybackBlocked(true);
+        return null;
+      }
+      try {
+        const ctx = new AudioCtx({ sampleRate: 24000 });
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.2;
+        analyser.connect(ctx.destination);
+        outputAudioCtxRef.current = ctx;
+        outputAnalyserRef.current = analyser;
+      } catch {
+        setPlaybackBlocked(true);
+        return null;
+      }
     }
-    if (outputAudioCtxRef.current.state === "suspended") {
-      outputAudioCtxRef.current.resume().catch(() => {});
+    const ctx = outputAudioCtxRef.current;
+    const analyser = outputAnalyserRef.current;
+    if (!ctx || !analyser) {
+      setPlaybackBlocked(true);
+      return null;
     }
-    return {
-      ctx: outputAudioCtxRef.current,
-      analyser: outputAnalyserRef.current!,
-    };
+    if (ctx.state === "suspended") {
+      // Autoplay policy: resume only succeeds inside a user gesture. When it
+      // fails the notice asks for a tap instead of faking a spoken answer.
+      void ctx.resume().then(
+        () => setPlaybackBlocked(ctx.state !== "running"),
+        () => setPlaybackBlocked(true)
+      );
+    } else if (ctx.state !== "running") {
+      setPlaybackBlocked(true);
+    }
+    return { ctx, analyser };
   }, []);
+
+  /** User gesture that unlocks playback after an autoplay refusal. */
+  const enablePlayback = useCallback(() => {
+    const audio = getOutputAudioSystem();
+    if (!audio) {
+      return;
+    }
+    void audio.ctx.resume().then(
+      () => setPlaybackBlocked(audio.ctx.state !== "running"),
+      () => setPlaybackBlocked(true)
+    );
+  }, [getOutputAudioSystem]);
 
   // Stop all currently scheduled output audio chunks (e.g. on interruption or mic stop)
   const stopOutputPlayback = useCallback(() => {
@@ -223,7 +342,11 @@ export default function App() {
   // Schedule a 24kHz Float32 audio chunk for gapless playback and connect to AnalyserNode
   const schedulePcm24kChunk = useCallback(
     (samples: Float32Array) => {
-      const { ctx, analyser } = getOutputAudioSystem();
+      const audio = getOutputAudioSystem();
+      if (!audio) {
+        return;
+      }
+      const { ctx, analyser } = audio;
       const audioBuffer = ctx.createBuffer(1, samples.length, 24000);
       audioBuffer.getChannelData(0).set(samples);
 
@@ -236,7 +359,9 @@ export default function App() {
       nextStartTimeRef.current = startTime + audioBuffer.duration;
 
       activeSourcesRef.current.add(source);
-      setAvatarMode("speaking");
+      if (ctx.state === "running") {
+        setAvatarMode("speaking");
+      }
 
       source.onended = () => {
         activeSourcesRef.current.delete(source);
@@ -258,8 +383,14 @@ export default function App() {
   // Play a complete WAV base64 buffer (used for typed chat fallback when Live mic is off)
   const playWavBase64 = useCallback(
     async (wavBase64: string) => {
+      const epoch = sessionEpochRef.current;
       try {
-        const { ctx, analyser } = getOutputAudioSystem();
+        const audio = getOutputAudioSystem();
+        if (!audio) {
+          setAvatarMode("idle");
+          return;
+        }
+        const { ctx, analyser } = audio;
         stopOutputPlayback();
         const binary = atob(wavBase64);
         const bytes = new Uint8Array(binary.length);
@@ -267,12 +398,18 @@ export default function App() {
           bytes[i] = binary.charCodeAt(i);
         }
         const decodedBuffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        if (epoch !== sessionEpochRef.current) {
+          // Locked while decoding: never start playback behind the PIN screen.
+          return;
+        }
         const source = ctx.createBufferSource();
         source.buffer = decodedBuffer;
         source.connect(analyser);
 
         activeSourcesRef.current.add(source);
-        setAvatarMode("speaking");
+        if (ctx.state === "running") {
+          setAvatarMode("speaking");
+        }
 
         source.onended = () => {
           activeSourcesRef.current.delete(source);
@@ -303,6 +440,35 @@ export default function App() {
     setMessages((prev) => [...prev, toToolMessage(result)]);
   }, []);
 
+  /**
+   * Non-conversational transcript line. Tool-role entries are display-only and
+   * filtered out of the next /api/chat payload.
+   */
+  const appendNotice = useCallback((content: string) => {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        role: "tool",
+        content,
+        timestamp: nowTimestamp(),
+      },
+    ]);
+  }, []);
+
+  /**
+   * A confirmation is actionable only with a request id, a real prompt, and no
+   * local answer yet. Cancel-path frames carry an empty prompt, so they must
+   * never open the sheet for a request that is already gone.
+   */
+  const canPromptFor = useCallback((confirmation: Confirmation) => {
+    return (
+      confirmation.requestId !== "" &&
+      confirmation.prompt.trim() !== "" &&
+      !resolvedRequestsRef.current.has(confirmation.requestId)
+    );
+  }, []);
+
   const {
     status: liveStatus,
     connect,
@@ -312,9 +478,15 @@ export default function App() {
     sendConfirm,
   } = useLiveSession({
     onAudio: (base64Pcm16) => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
       schedulePcm24kChunk(base64Pcm16ToFloat32(base64Pcm16));
     },
     onInputTranscript: ({ text, finished }) => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
       liveUserTranscriptRef.current += text;
       if (finished && liveUserTranscriptRef.current.trim()) {
         const finalUserText = liveUserTranscriptRef.current.trim();
@@ -336,7 +508,10 @@ export default function App() {
         }
       }
     },
-    onOutputTranscript: ({ text, finished }) => {
+    onOutputTranscript: ({ text, finished, tool }) => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
       liveModelTranscriptRef.current += text;
       if (finished && liveModelTranscriptRef.current.trim()) {
         const finalModelText = liveModelTranscriptRef.current.trim();
@@ -354,12 +529,27 @@ export default function App() {
           },
         ]);
       }
+      if (!text && tool) {
+        // An approved tool may speak nothing; keep a visible result line so
+        // the outcome cannot vanish from the transcript.
+        appendNotice(`${tool} finished.`);
+      }
     },
     onInterrupted: () => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
       stopOutputPlayback();
       setAvatarMode("listening");
     },
     onConfirmation: (confirmation) => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
+      if (!canPromptFor(confirmation)) {
+        appendNotice("That action was cancelled before it needed approval.");
+        return;
+      }
       // The server has already spoken the prompt; surface the same answer path.
       setConfirmationError(null);
       setPendingConfirmation({ confirmation, source: "live" });
@@ -368,6 +558,9 @@ export default function App() {
       setDrawer("chat");
     },
     onTurnComplete: () => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
       // Canonical frames may omit transcript "finished"; flush both buffers so
       // the turn still lands in the drawer exactly once.
       if (liveUserTranscriptRef.current.trim()) {
@@ -407,13 +600,29 @@ export default function App() {
       }
     },
     onError: (error) => {
-      if (
-        error.code === "unauthenticated" ||
-        error.code === "device_mismatch"
-      ) {
+      if (error.code === "live_not_configured") {
+        // Configuration, not identity: explain the dead avatar and keep the
+        // session. No refresh, because the cookie session is still valid.
+        setAvatarMode("idle");
+        setErrorDetail({
+          message:
+            error.message.trim() ||
+            "Live voice is not configured. Ask the household operator to add the Gemini API key.",
+          code: error.code,
+          requestId: error.requestId,
+        });
+        return;
+      }
+      if (isLiveAuthErrorCode(error.code)) {
+        // Fail closed: invalidate the socket's epoch first so no late frame can
+        // repopulate state, then re-check the cookie session. If it is dead,
+        // useAuthSession clears identity and the lock screen replaces this
+        // transcript.
+        sessionEpochRef.current += 1;
         void refreshAuth();
         return;
       }
+      // Transport errors never lock; they only surface a notice.
       setErrorDetail({
         message: error.message,
         code: error.code,
@@ -423,8 +632,8 @@ export default function App() {
     onStatus: handleLiveStatus,
   });
 
-  // Cleanly tear down microphone capture and the Live WebSocket connection
-  const stopLiveSession = useCallback(() => {
+  // Release microphone capture and the input AudioContext, if any.
+  const releaseInputCapture = useCallback(() => {
     if (processorRef.current) {
       try {
         processorRef.current.disconnect();
@@ -432,20 +641,29 @@ export default function App() {
       processorRef.current = null;
     }
     if (inputAudioCtxRef.current) {
-      try {
-        inputAudioCtxRef.current.close();
-      } catch {}
+      const ctx = inputAudioCtxRef.current;
       inputAudioCtxRef.current = null;
+      try {
+        void ctx.close().catch(() => {});
+      } catch {}
     }
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((track) => track.stop());
       micStreamRef.current = null;
     }
+  }, []);
+
+  // Cleanly tear down microphone capture and the Live WebSocket connection
+  const stopLiveSession = useCallback(() => {
+    // Invalidates any in-flight getUserMedia continuation: a permission prompt
+    // that resolves after Stop must not leave the microphone hot.
+    captureEpochRef.current += 1;
+    releaseInputCapture();
     disconnect();
     stopOutputPlayback();
     micRmsRef.current = 0;
     setAvatarMode("idle");
-  }, [disconnect, stopOutputPlayback]);
+  }, [disconnect, releaseInputCapture, stopOutputPlayback]);
 
   // A server close or error tears down mic + playback through the normal stop path.
   useEffect(() => {
@@ -459,17 +677,28 @@ export default function App() {
 
   // Explicit lock: mic, input AudioContext, output AudioContext, and socket all stop.
   const handleLock = useCallback(() => {
+    // Invalidate every pending continuation before tearing anything down.
+    sessionEpochRef.current += 1;
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
     stopLiveSession();
     closeOutputAudioSystem();
     setDrawer("none");
     setMessages([]);
     setTextInput("");
+    setIsSendingText(false);
     setErrorDetail(null);
     setPendingConfirmation(null);
     setConfirmationPending(false);
     setConfirmationError(null);
     setAvatarMode("idle");
+    setPlaybackBlocked(false);
+    liveUserTranscriptRef.current = "";
+    liveModelTranscriptRef.current = "";
     historyLoadedRef.current = null;
+    historyPendingRef.current = null;
+    resolvedRequestsRef.current.clear();
+    confirmingRef.current = false;
     void lockAuth();
   }, [closeOutputAudioSystem, lockAuth, stopLiveSession]);
 
@@ -488,7 +717,13 @@ export default function App() {
     setPendingConfirmation(null);
     setConfirmationPending(false);
     setConfirmationError(null);
+    setAvatarMode("idle");
+    setPlaybackBlocked(false);
+    liveUserTranscriptRef.current = "";
+    liveModelTranscriptRef.current = "";
     historyLoadedRef.current = null;
+    historyPendingRef.current = null;
+    resolvedRequestsRef.current.clear();
   }, [closeOutputAudioSystem, isAuthorized, stopLiveSession]);
 
   // Authorized sessions restore the last 15 days when the drawer first opens.
@@ -508,10 +743,13 @@ export default function App() {
       authSession.userId === ""
         ? `guest:${authSession.deviceId}:${authSession.expiresAt}`
         : `${authSession.userId}:${authSession.deviceId}:${authSession.expiresAt}`;
-    if (historyLoadedRef.current === sessionKey) {
+    if (
+      historyLoadedRef.current === sessionKey ||
+      historyPendingRef.current === sessionKey
+    ) {
       return;
     }
-    historyLoadedRef.current = sessionKey;
+    historyPendingRef.current = sessionKey;
 
     let cancelled = false;
     void (async () => {
@@ -520,28 +758,42 @@ export default function App() {
         if (cancelled) {
           return;
         }
+        const conversationId = history.conversationId;
         setMessages((prev) => {
-          const seen = new Set(prev.map((message) => message.id));
+          // De-dupe by the turn's server identity when available, so a refresh
+          // that re-fetches the same conversation cannot append it twice.
+          const seen = new Set(
+            prev.map((message) => messageDedupeKey(message, conversationId))
+          );
           const restored: Message[] = [];
           for (const item of history.messages) {
             const id = `hist-${item.id}`;
-            if (seen.has(id)) {
+            const requestId = item.requestId?.trim() || "";
+            const key = turnDedupeKey(id, requestId, conversationId);
+            if (seen.has(key)) {
               continue;
             }
-            seen.add(id);
+            seen.add(key);
             restored.push({
               id,
               role: item.role,
               content: item.content,
               timestamp: formatHistoryTimestamp(item.createdAt),
+              conversationId,
+              ...(requestId ? { requestId } : {}),
             });
           }
           return [...restored, ...prev];
         });
+        // Mark loaded only after the fetch resolved, so a failed load is
+        // retried on the next open instead of pinning an empty drawer.
+        historyLoadedRef.current = sessionKey;
       } catch (err: unknown) {
         if (cancelled) {
           return;
         }
+        // A failed load must be retryable on the next unlock/open.
+        historyLoadedRef.current = null;
         if (err instanceof SessionExpiredError) {
           void refreshAuth();
           return;
@@ -555,6 +807,10 @@ export default function App() {
           return;
         }
         setErrorDetail({ message: "Could not load saved history." });
+      } finally {
+        if (historyPendingRef.current === sessionKey) {
+          historyPendingRef.current = null;
+        }
       }
     })();
 
@@ -565,17 +821,22 @@ export default function App() {
 
   // Start real-time microphone capture + Live WebSocket streaming
   const startLiveSession = useCallback(async () => {
-    if (!isAuthorized) {
+    // Synchronous latch: two fast clicks must not open two getUserMedia
+    // streams, where the second would orphan the first and keep the mic warm.
+    if (startingRef.current || !isAuthorizedRef.current) {
       return;
     }
+    startingRef.current = true;
+    const epoch = sessionEpochRef.current;
     setErrorDetail(null);
     setManualFrameOverride(null);
     setConnectionStatus("connecting");
     setAvatarMode("thinking");
 
     try {
-      // Initialize output AudioContext inside user gesture
-      getOutputAudioSystem();
+      // Never leave a previous capture running while opening a new one.
+      releaseInputCapture();
+      const captureEpoch = captureEpochRef.current;
 
       const micStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -586,6 +847,27 @@ export default function App() {
           sampleRate: 16000,
         },
       });
+
+      // A lock, expiry, Stop, or identity change during the permission prompt
+      // must not leave the OS microphone hot behind the PIN screen.
+      if (
+        epoch !== sessionEpochRef.current ||
+        captureEpoch !== captureEpochRef.current ||
+        !isAuthorizedRef.current
+      ) {
+        micStream.getTracks().forEach((track) => track.stop());
+        // The output context must not outlive an aborted start.
+        closeOutputAudioSystem();
+        setConnectionStatus("disconnected");
+        setAvatarMode("idle");
+        return;
+      }
+
+      // Open playback only after the permission and identity gates passed, so
+      // an aborted start never leaves a 24 kHz context warm behind the lock.
+      getOutputAudioSystem();
+      liveEpochRef.current = sessionEpochRef.current;
+
       micStreamRef.current = micStream;
 
       const AudioCtx =
@@ -615,6 +897,10 @@ export default function App() {
 
       connect({ deviceId: getDeviceId(), mode: liveMode });
     } catch (err: unknown) {
+      if (epoch !== sessionEpochRef.current) {
+        // A lock owns the teardown; never report or re-play into a new session.
+        return;
+      }
       console.error("Microphone or Live session error:", err);
       setErrorDetail({
         message:
@@ -623,8 +909,19 @@ export default function App() {
             : "Microphone access is required for Live voice mode.",
       });
       stopLiveSession();
+      closeOutputAudioSystem();
+    } finally {
+      startingRef.current = false;
     }
-  }, [connect, getOutputAudioSystem, isAuthorized, liveMode, sendAudio, stopLiveSession]);
+  }, [
+    closeOutputAudioSystem,
+    connect,
+    getOutputAudioSystem,
+    liveMode,
+    releaseInputCapture,
+    sendAudio,
+    stopLiveSession,
+  ]);
 
   const handleToggleMic = () => {
     if (
@@ -646,6 +943,8 @@ export default function App() {
     setErrorDetail(null);
     setManualFrameOverride(null);
     getOutputAudioSystem();
+
+    const epoch = sessionEpochRef.current;
 
     const userMessage: Message = {
       id: "u-" + Date.now(),
@@ -673,13 +972,23 @@ export default function App() {
     setAvatarMode("thinking");
 
     const controller = new AbortController();
+    chatAbortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
 
     try {
-      const data = await sendChatMessage(nextMessages, {
+      // Tail window only: history restore can fill 50 entries on its own, and
+      // the server rejects any turn above 50 messages.
+      const outbound = nextMessages.slice(-CHAT_CONTEXT_LIMIT);
+      const data = await sendChatMessage(outbound, {
         withAudio: true,
         signal: controller.signal,
       });
+
+      // A lock or identity change while the turn was in flight owns the UI;
+      // the previous user's reply must never be written or spoken.
+      if (epoch !== sessionEpochRef.current) {
+        return;
+      }
 
       const assistantMsg: Message = {
         id: "a-" + Date.now(),
@@ -689,6 +998,7 @@ export default function App() {
           hour: "2-digit",
           minute: "2-digit",
         }),
+        ...(data.requestId ? { requestId: data.requestId } : {}),
       };
 
       setMessages((prev) => {
@@ -700,13 +1010,15 @@ export default function App() {
       });
 
       const nextConfirmation = findConfirmation(data.toolResults ?? []);
-      if (nextConfirmation) {
+      if (nextConfirmation && canPromptFor(nextConfirmation)) {
         setConfirmationError(null);
         setPendingConfirmation({
           confirmation: nextConfirmation,
           source: "rest",
         });
         setDrawer("chat");
+      } else if (nextConfirmation) {
+        appendNotice("That action was cancelled before it needed approval.");
       }
 
       if (data.audioWavBase64) {
@@ -715,6 +1027,10 @@ export default function App() {
         setAvatarMode("idle");
       }
     } catch (err: unknown) {
+      if (epoch !== sessionEpochRef.current) {
+        // Locked mid-flight: the abort is expected and must stay silent.
+        return;
+      }
       if (isAbortError(err)) {
         setErrorDetail({
           code: "timeout",
@@ -735,31 +1051,39 @@ export default function App() {
       );
     } finally {
       clearTimeout(timeoutId);
-      setIsSendingText(false);
+      if (chatAbortRef.current === controller) {
+        chatAbortRef.current = null;
+      }
+      if (epoch === sessionEpochRef.current) {
+        setIsSendingText(false);
+      }
     }
   };
 
   // Answer a confirmation exactly once; a timeout or re-render never approves.
   const handleConfirmAction = useCallback(
     async (approve: boolean) => {
-      if (!pendingConfirmation || confirmationPending) {
+      // Synchronous latch: two clicks in the same tick must not send two POSTs.
+      if (!pendingConfirmation || confirmingRef.current) {
         return;
       }
       const { confirmation, source } = pendingConfirmation;
+      confirmingRef.current = true;
+      // Any answer retires this request id; a late server frame for it is stale.
+      resolvedRequestsRef.current.add(confirmation.requestId);
       setConfirmationError(null);
       setConfirmationPending(true);
 
-      if (source === "live") {
-        sendConfirm(confirmation.requestId, approve);
-        if (!approve) {
-          appendToolResult(localCancellation(confirmation));
-        }
-        setPendingConfirmation(null);
-        setConfirmationPending(false);
-        return;
-      }
-
       try {
+        if (source === "live") {
+          sendConfirm(confirmation.requestId, approve);
+          if (!approve) {
+            appendToolResult(localCancellation(confirmation));
+          }
+          setPendingConfirmation(null);
+          return;
+        }
+
         const result = await confirmTool(confirmation.requestId, approve);
         appendToolResult(result);
         if (result.confirmation) {
@@ -787,12 +1111,12 @@ export default function App() {
           setPendingConfirmation(null);
         }
       } finally {
+        confirmingRef.current = false;
         setConfirmationPending(false);
       }
     },
     [
       appendToolResult,
-      confirmationPending,
       pendingConfirmation,
       refreshAuth,
       sendConfirm,
@@ -902,19 +1226,31 @@ export default function App() {
             </button>
           </div>
         )}
+        {playbackBlocked && (
+          <button
+            type="button"
+            onClick={enablePlayback}
+            className="px-4 py-2 border border-neutral-900 bg-white font-mono text-xs text-neutral-900 hover:bg-neutral-100 cursor-pointer"
+            aria-live="polite"
+          >
+            Tap the avatar to enable playback.
+          </button>
+        )}
       </div>
 
       {/* CENTRAL AVATAR STAGE — Pure white seamless canvas */}
-      <AvatarStage
-        avatarMode={avatarMode}
-        connectionStatus={connectionStatus}
-        manualFrameOverride={manualFrameOverride}
-        outputAnalyserRef={outputAnalyserRef}
-        micRmsRef={micRmsRef}
-        isMicActive={isMicActive}
-        onToggleMic={handleToggleMic}
-        onFrameChange={setCurrentFrame}
-      />
+      <div onPointerDown={enablePlayback}>
+        <AvatarStage
+          avatarMode={avatarMode}
+          connectionStatus={connectionStatus}
+          manualFrameOverride={manualFrameOverride}
+          outputAnalyserRef={outputAnalyserRef}
+          micRmsRef={micRmsRef}
+          isMicActive={isMicActive}
+          onToggleMic={handleToggleMic}
+          onFrameChange={setCurrentFrame}
+        />
+      </div>
 
       {/* BOTTOM MINIMAL CONTROLS — Just Mic & Chat Toggle */}
       <footer className="w-full max-w-md px-6 pb-8 pt-2 flex items-center justify-center gap-4 z-20">
@@ -985,7 +1321,11 @@ export default function App() {
       )}
       {/* Household usage in the same drawer slot; guests have no button. */}
       {drawer === "usage" && (
-        <TelemetryPanel open onClose={() => setDrawer("none")} />
+        <TelemetryPanel
+          open
+          onClose={() => setDrawer("none")}
+          onSessionExpired={() => void refreshAuth()}
+        />
       )}
     </div>
   );

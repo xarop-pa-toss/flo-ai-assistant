@@ -14,3 +14,20 @@ body {
   padding: 0;
   overflow-x: hidden;
 }
+
+/*
+ * Respect the operator's motion preference. Programmatic smooth scrolling and
+ * the composer's pulse indicator are decorative, so both are disabled.
+ * The avatar's 145 ms hand-drawn flipbook is intentionally exempt: it is the
+ * product's identity and carries state, not adornment.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body {
+    scroll-behavior: auto !important;
+  }
+
+  .animate-pulse {
+    animation: none !important;
+  }
+}

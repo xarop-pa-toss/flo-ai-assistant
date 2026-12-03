@@ -13,6 +13,14 @@ import {
 } from "../types";
 import { getDeviceId, SessionExpiredError } from "../auth/session";
 
+/**
+ * Hard timeout for a single typed /api/chat round trip. The server allows 30s
+ * for the model turn and 30s for TTS, so a shorter client budget would abort
+ * turns the server has already persisted. Shared with App.tsx so the two
+ * cannot diverge.
+ */
+export const CHAT_TIMEOUT_MS = 75_000;
+
 export interface SendChatOptions {
   withAudio?: boolean;
   signal?: AbortSignal;
@@ -402,14 +410,6 @@ async function postToolRequest(
     });
   }
   return result;
-}
-
-/** Invoke a tool directly through the typed Go registry. */
-export async function invokeTool(
-  tool: string,
-  input: Record<string, unknown>
-): Promise<ToolResult> {
-  return postToolRequest("/api/tools", { tool, input });
 }
 
 /** Approve or decline a destructive tool request awaiting confirmation. */

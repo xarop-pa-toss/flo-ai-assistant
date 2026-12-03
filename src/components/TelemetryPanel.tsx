@@ -13,6 +13,7 @@ import {
 export interface TelemetryPanelProps {
   open: boolean;
   onClose: () => void;
+  onSessionExpired?: () => void;
 }
 
 type WindowDays = 1 | 7 | 15;
@@ -26,6 +27,25 @@ interface PanelFailure {
 
 function formatLatency(p50: number, p95: number): string {
   return `${p50} / ${p95} ms`;
+}
+
+/**
+ * Locale-independent operator timestamp: "YYYY-MM-DD HH:MM" in local time.
+ * Falls back to the raw value when it cannot be parsed.
+ */
+function formatOperatorTimestamp(value: string): string {
+  if (!value) {
+    return value;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return (
+    `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ` +
+    `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
+  );
 }
 
 function captionClass(): string {
@@ -185,12 +205,21 @@ function ErrorsTable({ rows }: { rows: TelemetryErrorRow[] }) {
  * Household usage drawer in the same monochrome slot as the chat drawer. The
  * first open fetches lazily; each window is cached so switching back is quiet.
  */
-export function TelemetryPanel({ open, onClose }: TelemetryPanelProps) {
+export function TelemetryPanel({
+  open,
+  onClose,
+  onSessionExpired,
+}: TelemetryPanelProps) {
   const [days, setDays] = useState<WindowDays>(7);
   const [summary, setSummary] = useState<TelemetrySummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<PanelFailure | null>(null);
   const cacheRef = useRef<Map<WindowDays, TelemetrySummary>>(new Map());
+  const onSessionExpiredRef = useRef(onSessionExpired);
+
+  useEffect(() => {
+    onSessionExpiredRef.current = onSessionExpired;
+  }, [onSessionExpired]);
 
   useEffect(() => {
     if (!open) {
@@ -225,6 +254,9 @@ export function TelemetryPanel({ open, onClose }: TelemetryPanelProps) {
           setFailure({ code: err.code, message: err.message });
         } else if (err instanceof SessionExpiredError) {
           setFailure({ code: err.code, message: err.message });
+          // Ask the app to re-check the cookie session instead of stranding
+          // the operator on a stale usage screen.
+          onSessionExpiredRef.current?.();
         } else {
           setFailure({
             message: err instanceof Error ? err.message : "telemetry failed",
@@ -315,7 +347,8 @@ export function TelemetryPanel({ open, onClose }: TelemetryPanelProps) {
                 {summary.householdEvents} · guest {summary.guestEvents}
               </p>
               <p className="font-mono text-[10px] text-neutral-500 break-words">
-                window {summary.windowDays}d from {summary.windowStart}
+                window {summary.windowDays}d from{" "}
+                {formatOperatorTimestamp(summary.windowStart)}
               </p>
             </section>
 
@@ -340,7 +373,7 @@ export function TelemetryPanel({ open, onClose }: TelemetryPanelProps) {
             </section>
 
             <p className="font-mono text-[10px] text-neutral-500 break-words">
-              generated {summary.generatedAt}
+              generated {formatOperatorTimestamp(summary.generatedAt)}
             </p>
           </>
         )}

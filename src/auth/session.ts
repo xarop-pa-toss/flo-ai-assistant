@@ -38,6 +38,8 @@ export interface HistoryMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  /** Present when the server can tie a stored turn to its request id. */
+  requestId?: string;
 }
 
 export interface HistoryResult {
@@ -49,9 +51,26 @@ const DEVICE_ID_STORAGE_KEY = "flo.deviceId";
 const DEFAULT_TTL_MINUTES = 60;
 const HISTORY_LIMIT = 50;
 
+/** In-memory fallback when Web Storage is blocked (private mode). */
+let memoryDeviceId: string | null = null;
+
+function createDeviceId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `dev-${Date.now().toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+}
+
 /**
  * Stable per-browser device id. Persisted so a session survives reloads; the
- * server binds each session to this value.
+ * server binds each session to this value. When storage is unavailable the id
+ * is random per page load, so a stale server binding fails closed (re-auth)
+ * instead of letting every blocked-storage browser share one id.
  */
 export function getDeviceId(): string {
   try {
@@ -59,15 +78,14 @@ export function getDeviceId(): string {
     if (existing) {
       return existing;
     }
-    const created =
-      typeof crypto !== "undefined" &&
-      typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const created = createDeviceId();
     localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
     return created;
   } catch {
-    return "device-unavailable";
+    if (!memoryDeviceId) {
+      memoryDeviceId = createDeviceId();
+    }
+    return memoryDeviceId;
   }
 }
 
@@ -304,11 +322,13 @@ function parseHistory(payload: unknown): HistoryResult {
     if (!id || content === undefined || !role) {
       continue;
     }
+    const requestId = asString(record.requestId)?.trim();
     messages.push({
       id,
       role,
       content,
       createdAt: asString(record.createdAt) ?? "",
+      ...(requestId ? { requestId } : {}),
     });
   }
   return {
