@@ -91,6 +91,7 @@ src/index.css           # Tailwind theme + global monochrome styling
 public/assets/aistudio/ # Six Flo flipbook PNG frames
 src/assets/images/      # Original Flo avatar source image
 docs/design/            # Approved requirements.md and architecture.md workpapers
+docs/design/phase6-recognition-spike.md  # Phase 6 spike protocol + consent contract (design only)
 dist/                   # Vite build output served by Go (gitignored)
 Dockerfile              # Draft multi-stage Go + Vite image (show before commit)
 .dockerignore           # Draft build context filter (show before commit)
