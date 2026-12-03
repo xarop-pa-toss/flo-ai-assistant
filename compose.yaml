@@ -1,7 +1,7 @@
-# DRAFT — show to operator before commit.
-# The existing Caddy on another LXC owns *.home ingress:
+# The existing Caddy on another LXC owns *.home ingress; no Caddy service is
+# defined here:
 #   reverse_proxy flo.home -> ${FLO_BIND_IP}:3000
-# No Caddy service is defined here.
+# FLO_DATA_KEY must be present in .env; the app refuses to start without it.
 
 services:
   flo:
@@ -9,6 +9,7 @@ services:
     image: flo-ai-assistant:local
     container_name: flo
     restart: unless-stopped
+    stop_grace_period: 20s
     env_file: .env
     environment:
       FLO_ADDR: :3000
@@ -26,6 +27,11 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   flo-data:

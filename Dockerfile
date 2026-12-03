@@ -1,4 +1,3 @@
-# DRAFT — show to operator before commit.
 # Frontend build only; no Node runtime in the final image.
 
 FROM oven/bun:1.2-alpine AS frontend

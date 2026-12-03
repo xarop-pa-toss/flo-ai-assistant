@@ -11,10 +11,10 @@ import (
 )
 
 const (
-	DefaultAddr       = ":3000"
-	DefaultDBPath     = "./data/flo.sqlite"
-	DefaultWebDir     = "./dist"
-	DefaultAuthTTL    = time.Hour
+	DefaultAddr        = ":3000"
+	DefaultDBPath      = "./data/flo.sqlite"
+	DefaultWebDir      = "./dist"
+	DefaultAuthTTL     = time.Hour
 	DefaultChatModel   = "gemini-3.5-flash-lite"
 	DefaultGuestModel  = "gemini-3.5-flash-lite"
 	DefaultSearchModel = "gemini-3.5-flash-lite"
