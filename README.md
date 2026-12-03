@@ -11,7 +11,8 @@ Flo is becoming a private, multi-user household appliance: recognition suggests 
 - **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
 - **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.
 - **Server-side secrets:** Gemini API key never enters the browser bundle.
-- **Planned:** per-user accounts, guest mode, 1h configurable authorization, local SQLite telemetry, 15-day resumable history, and REST tool adapters.
+- **Identity:** monochrome PIN lock screen with per-person sessions, guest mode (no private history, nothing persisted), cookie- and device-bound sessions with a configurable TTL, and 15-day resumable history.
+- **Planned:** local SQLite telemetry and REST tool adapters.
 
 ## Requirements
 
@@ -66,7 +67,12 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_ADDR` | No | Listen address, default `:3000` |
 | `FLO_DB_PATH` | No | SQLite file path, default `./data/flo.sqlite` |
 | `FLO_WEB_DIR` | No | Built frontend directory, default `./dist` |
-| `FLO_AUTH_TTL` | No | PIN/phone authorization window, default `1h` |
+| `FLO_AUTH_TTL` | No | Session lifetime for the `flo_session` cookie, default `1h` |
+| `FLO_SECURE_COOKIES` | No | Mark `flo_session` Secure even without direct TLS (default false; auto for TLS / `X-Forwarded-Proto: https`) |
+| `FLO_BOOTSTRAP_OWNER_PIN` | First run | 4-12 digit owner PIN, hashed with argon2id; used only while `users` is empty |
+| `FLO_BOOTSTRAP_OWNER_NAME` | No | Display name for the bootstrapped owner, default `Owner` |
+| `FLO_BOOTSTRAP_WIFE_PIN` | First run | 4-12 digit wife PIN, hashed with argon2id; used only while `users` is empty |
+| `FLO_BOOTSTRAP_WIFE_NAME` | No | Display name for the bootstrapped wife, default `Wife` |
 | `FLO_CHAT_MODEL` | No | Model id for signed-in household members, default `gemini-2.5-flash-lite` |
 | `FLO_GUEST_MODEL` | No | Lower-cost model id for guests, default `gemini-2.5-flash-lite` |
 | `FLO_TTS_MODEL` | No | Text-to-speech model id, default `gemini-2.5-flash-preview-tts` |
@@ -76,6 +82,8 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
 | `DISABLE_HMR` | No | Disable Vite HMR and file watching during agent edits |
 | `FLO_BACKEND_URL` | No | Dev-proxy target for Vite, default `http://127.0.0.1:3000` |
+
+A monochrome lock screen gates the app: pick a household member and enter their PIN, or continue as guest. Session ids live only in an HttpOnly `SameSite=Strict` `flo_session` cookie, are bound to the device's `X-Flo-Device` header, and expire after `FLO_AUTH_TTL`.
 
 Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
 
