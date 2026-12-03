@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
 const (
@@ -31,6 +32,8 @@ type ClientFrame struct {
 	Mode      string `json:"mode,omitempty"`
 	Data      string `json:"data,omitempty"`
 	Text      string `json:"text,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	Approve   *bool  `json:"approve,omitempty"`
 }
 
 // ServerFrame is the canonical WebSocket frame sent from Go /live to the PWA.
@@ -70,10 +73,11 @@ func (r ChatRequest) AudioRequested() bool {
 
 // ChatResponse is the canonical response payload for POST /api/chat.
 type ChatResponse struct {
-	Reply          string `json:"reply"`
-	AudioWavBase64 string `json:"audioWavBase64,omitempty"`
-	RequestID      string `json:"requestId"`
-	Model          string `json:"model"`
+	Reply          string             `json:"reply"`
+	AudioWavBase64 string             `json:"audioWavBase64,omitempty"`
+	RequestID      string             `json:"requestId"`
+	Model          string             `json:"model"`
+	ToolResults    []tools.ToolResult `json:"toolResults,omitempty"`
 }
 
 // AuthValidator validates an incoming WS auth frame against session storage.

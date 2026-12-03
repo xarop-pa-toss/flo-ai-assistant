@@ -17,6 +17,8 @@ const (
 	DefaultAuthTTL    = time.Hour
 	DefaultChatModel  = "gemini-2.5-flash-lite"
 	DefaultGuestModel = "gemini-2.5-flash-lite"
+	DefaultSearchModel = "gemini-3.5-flash-lite"
+	DefaultImageModel  = "gemini-3.1-flash-lite-image"
 	DefaultTTSModel   = "gemini-2.5-flash-preview-tts"
 	// DefaultLiveModel is the only Live model family Flo supports today. Live
 	// voice requires a native-audio model, so it is also the guest default:
@@ -38,6 +40,8 @@ type Config struct {
 	AuthTTL        time.Duration
 	ChatModel      string
 	GuestModel     string
+	SearchModel    string
+	ImageModel     string
 	GuestLiveModel string
 	AllowedOrigins []string
 	TTSModel       string
@@ -73,6 +77,8 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		TTSVoice:   envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
 		TTSEnabled: DefaultTTSEnabled,
 	}
+	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
+	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
 	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
 	cfg.BootstrapOwnerName = envOrDefault(lookup, "FLO_BOOTSTRAP_OWNER_NAME", "Owner")
 	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")

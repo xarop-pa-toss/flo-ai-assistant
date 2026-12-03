@@ -1,0 +1,114 @@
+// Package search provides a Gemini-grounded web search tool.
+package search
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/adaptutil"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/geminigen"
+	"google.golang.org/genai"
+)
+
+const ToolName = "search.web"
+
+// Generator is the SDK subset used by this adapter.
+type Generator = geminigen.Generator
+
+// Input is the input for search.web.
+type Input struct {
+	Query string `json:"query"`
+}
+
+// Tool answers a query with Gemini's Google Search grounding.
+type Tool struct {
+	gen        Generator
+	model      string
+	configured bool
+}
+
+// New returns a production tool. An empty apiKey leaves the tool configured
+// false so Run returns the typed tool_not_configured error.
+func New(apiKey, model string) *Tool {
+	return &Tool{gen: geminigen.New(apiKey), model: model, configured: strings.TrimSpace(apiKey) != ""}
+}
+
+// NewWithGenerator returns a tool backed by an injected generator, for tests.
+func NewWithGenerator(gen Generator, model string) *Tool {
+	return &Tool{gen: gen, model: model, configured: gen != nil}
+}
+
+func (*Tool) Name() string { return ToolName }
+
+func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.ToolResult, error) {
+	query := strings.TrimSpace(in.Query)
+	if query == "" {
+		return adaptutil.BadInput(ToolName, "query is required"), nil
+	}
+	if !t.configured || t.gen == nil {
+		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Web search is not configured."), nil
+	}
+	resp, err := t.gen.GenerateContent(ctx, t.model,
+		[]*genai.Content{genai.NewContentFromText(query, genai.RoleUser)},
+		&genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText("Answer the user's question with a short, factual summary in one to three sentences.", genai.Role("system")),
+			Tools:             []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}},
+			Temperature:       ptrFloat(0.2),
+		},
+	)
+	if err != nil {
+		if errors.Is(err, geminigen.ErrMissingAPIKey) {
+			return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Web search is not configured."), nil
+		}
+		code, msg := gemini.ClassifyUpstreamError(err)
+		return adaptutil.Error(ToolName, code, msg, "I couldn't search the web right now."), nil
+	}
+	answer := strings.TrimSpace(resp.Text())
+	if answer == "" {
+		return adaptutil.Error(ToolName, "tool_failed", "search returned no answer", "I couldn't find an answer right now."), nil
+	}
+	return adaptutil.Result(ToolName, answer, map[string]any{
+		"answer":  answer,
+		"queries": groundingQueries(resp, false),
+	}), nil
+}
+
+func groundingQueries(resp *genai.GenerateContentResponse, maps bool) []string {
+	if resp == nil || len(resp.Candidates) == 0 || resp.Candidates[0] == nil || resp.Candidates[0].GroundingMetadata == nil {
+		return []string{}
+	}
+	meta := resp.Candidates[0].GroundingMetadata
+	queries := meta.WebSearchQueries
+	if maps && len(meta.RetrievalQueries) > 0 {
+		queries = meta.RetrievalQueries
+	}
+	if queries == nil {
+		return []string{}
+	}
+	return queries
+}
+
+func ptrFloat(v float32) *float32 { return &v }
+
+// Register adds search.web to the registry.
+func Register(r *tools.Registry, t *Tool) {
+	if r == nil || t == nil {
+		return
+	}
+	tools.Register(r, t, tools.Spec{
+		Name:         ToolName,
+		Description:  "Search the web with Gemini grounding and answer a question.",
+		GuestAllowed: true,
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"query": map[string]any{"type": "string", "description": "The question to search for."},
+			},
+			"required": []any{"query"},
+		},
+	})
+}

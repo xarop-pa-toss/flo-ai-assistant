@@ -90,10 +90,37 @@ CREATE TABLE IF NOT EXISTS retention_runs (
 	usage_events_deleted INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS todo_items (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	done INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	title TEXT NOT NULL,
+	starts_at TEXT NOT NULL,
+	ends_at TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	key TEXT NOT NULL,
+	value TEXT NOT NULL,
+	PRIMARY KEY (user_id, key)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_id, mode);
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conversations_user_last ON conversations(user_id, last_at);
+CREATE INDEX IF NOT EXISTS idx_todo_items_user_created ON todo_items(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_user_starts ON calendar_events(user_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
 `
 
 // RetentionResult reports the counts deleted during a retention sweep.

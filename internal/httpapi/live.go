@@ -21,6 +21,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
 const (
@@ -41,16 +42,20 @@ type LiveAuthValidator func(ctx context.Context, r *http.Request, frame ClientFr
 
 // UpgradeLiveHandler returns the GET /live handler using the default auth
 // timeout.
-func UpgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator) gin.HandlerFunc {
-	return UpgradeLiveHandlerWithTimeout(cfg, dialer, validate, defaultAuthTimeout)
+func UpgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, managers ...*tools.Registry) gin.HandlerFunc {
+	return UpgradeLiveHandlerWithTimeout(cfg, dialer, validate, defaultAuthTimeout, managers...)
 }
 
 // UpgradeLiveHandlerWithTimeout returns the GET /live handler. The first frame
 // must be a valid auth frame received before authTimeout; failures close the
 // socket with a typed error and never open a Gemini session.
-func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration) gin.HandlerFunc {
+func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration, managers ...*tools.Registry) gin.HandlerFunc {
 	if authTimeout <= 0 {
 		authTimeout = defaultAuthTimeout
+	}
+	var registry *tools.Registry
+	if len(managers) > 0 {
+		registry = managers[0]
 	}
 	upgrader := websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
@@ -104,7 +109,7 @@ func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, 
 		}
 		conn.SetReadLimit(authenticatedReadLimit)
 
-		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer)
+		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry)
 	}
 }
 
@@ -126,15 +131,17 @@ type liveWrite struct {
 }
 
 type liveBridge struct {
-	ctx     context.Context
-	conn    *websocket.Conn
-	session gemini.LiveSession
-	writes  chan liveWrite
+	ctx      context.Context
+	conn     *websocket.Conn
+	session  gemini.LiveSession
+	writes   chan liveWrite
+	registry *tools.Registry
+	actor    auth.AuthSession
 }
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
 // frames in both directions until either side closes.
-func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer) {
+func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -185,10 +192,12 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	defer func() { _ = session.Close() }()
 
 	bridge := &liveBridge{
-		ctx:     ctx,
-		conn:    conn,
-		session: session,
-		writes:  make(chan liveWrite, liveWriteBuffer),
+		ctx:      ctx,
+		conn:     conn,
+		session:  session,
+		writes:   make(chan liveWrite, liveWriteBuffer),
+		registry: registry,
+		actor:    actor,
 	}
 	writerDone := make(chan struct{})
 
@@ -317,6 +326,71 @@ func (b *liveBridge) trySend(frame ServerFrame) {
 	}
 }
 
+// confirm approves or cancels one pending destructive call. The pending call is
+// bound to the authenticated actor, so another user or device cannot act on it.
+func (b *liveBridge) confirm(frame ClientFrame) {
+	if b.registry == nil || b.registry.Manager() == nil {
+		b.trySend(ServerFrame{
+			Type:      "error",
+			RequestID: frame.RequestID,
+			Code:      "tools_unavailable",
+			Message:   "tool runtime is not configured",
+		})
+		return
+	}
+	if strings.TrimSpace(frame.RequestID) == "" {
+		b.sendBadFrame("confirm frame requires requestId")
+		return
+	}
+	if frame.Approve == nil {
+		b.sendBadFrame("confirm frame requires approve")
+		return
+	}
+
+	var (
+		result tools.ToolResult
+		err    error
+	)
+	if *frame.Approve {
+		result, err = b.registry.Manager().Approve(frame.RequestID, b.actor)
+	} else {
+		result = b.registry.Manager().Cancel(frame.RequestID, b.actor)
+	}
+	if err != nil {
+		b.trySend(ServerFrame{
+			Type:      "error",
+			RequestID: frame.RequestID,
+			Code:      "tool_failed",
+			Message:   "the confirmed action could not be executed",
+		})
+		return
+	}
+	if result.Error != nil {
+		b.trySend(ServerFrame{
+			Type:      "error",
+			RequestID: result.RequestID,
+			Code:      result.Error.Code,
+			Message:   result.Error.Message,
+		})
+		return
+	}
+	if !*frame.Approve {
+		b.trySend(ServerFrame{
+			Type:      "confirmation",
+			RequestID: result.RequestID,
+			Tool:      result.Tool,
+			Text:      result.Spoken,
+		})
+		return
+	}
+	b.trySend(ServerFrame{
+		Type:      "output_transcript",
+		RequestID: result.RequestID,
+		Tool:      result.Tool,
+		Text:      result.Spoken,
+	})
+}
+
 func (b *liveBridge) sendBadFrame(message string) {
 	b.trySend(ServerFrame{
 		Type:      "error",
@@ -367,6 +441,8 @@ func (b *liveBridge) readClient() error {
 			if err := b.session.Send(b.ctx, "end", nil, ""); err != nil {
 				return err
 			}
+		case "confirm":
+			b.confirm(frame)
 		case "auth":
 			b.sendBadFrame("auth frame is only valid as the first message")
 		default:

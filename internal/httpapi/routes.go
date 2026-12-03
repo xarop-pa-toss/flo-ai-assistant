@@ -11,6 +11,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
 )
 
 // NewRouter assembles the HTTP transport routes for Flo with the real Gemini client.
@@ -40,6 +41,13 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.Auth == nil && deps.Store != nil {
 		deps.Auth = NewAuthHandlersWithConversations(cfg, deps.Store, deps.Conversations)
 	}
+	if deps.Tools == nil && deps.Store != nil {
+		deps.Tools = adapters.NewRegistry(adapters.Config{
+			GeminiAPIKey: cfg.GeminiAPIKey,
+			SearchModel:  cfg.SearchModel,
+			ImageModel:   cfg.ImageModel,
+		}, deps.Store)
+	}
 
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
@@ -61,8 +69,16 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.POST("/api/auth/lock", deps.Auth.Lock)
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
+		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools))
+		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools))
 	} else {
 		r.POST("/api/chat", func(c *gin.Context) {
+			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+		})
+		r.POST("/api/tools", func(c *gin.Context) {
+			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+		})
+		r.POST("/api/tools/confirm", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
 		})
 	}
@@ -71,7 +87,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if liveAuth == nil && deps.Auth != nil {
 		liveAuth = deps.Auth.LiveAuth
 	}
-	r.GET("/live", UpgradeLiveHandler(cfg, deps.LiveDialer, liveAuth))
+	r.GET("/live", UpgradeLiveHandler(cfg, deps.LiveDialer, liveAuth, deps.Tools))
 
 	apiNotFound := func(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{

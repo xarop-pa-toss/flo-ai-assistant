@@ -1,0 +1,240 @@
+package tools_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
+)
+
+type echoInput struct {
+	Title string `json:"title"`
+}
+
+type echoTool struct{}
+
+func (echoTool) Name() string { return "test.echo" }
+
+func (echoTool) Run(_ context.Context, in echoInput, _ auth.AuthSession) (tools.ToolResult, error) {
+	return tools.ToolResult{Spoken: "echo " + in.Title, Detail: json.RawMessage(`{"ok":true}`)}, nil
+}
+
+type writeTool struct{ count *int32 }
+
+func (writeTool) Name() string { return "test.write" }
+
+func (w writeTool) Run(_ context.Context, _ struct{}, _ auth.AuthSession) (tools.ToolResult, error) {
+	atomic.AddInt32(w.count, 1)
+	return tools.ToolResult{Spoken: "wrote", Detail: json.RawMessage(`{}`)}, nil
+}
+
+var schema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"title": map[string]any{"type": "string"},
+	},
+	"required": []any{"title"},
+}
+
+func newRegistry(t *testing.T, count *int32) *tools.Registry {
+	t.Helper()
+	r := tools.NewRegistry()
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.echo", Schema: schema})
+	tools.Register(r, writeTool{count: count}, tools.Spec{
+		Name:        "test.write",
+		Destructive: true,
+		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.member", Schema: schema})
+	return r
+}
+
+func ownerActor() auth.AuthSession {
+	return auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+}
+
+func TestInvokeTypedFailuresNeverPanic(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	ctx := context.Background()
+
+	cases := []struct {
+		name     string
+		tool     string
+		input    string
+		actor    auth.AuthSession
+		wantCode string
+	}{
+		{"unknown", "does.not.exist", `{}`, ownerActor(), "unknown_tool"},
+		{"bad json", "test.echo", `{`, ownerActor(), "bad_input"},
+		{"wrong type", "test.echo", `{"title":7}`, ownerActor(), "bad_input"},
+		{"missing required", "test.echo", `{}`, ownerActor(), "bad_input"},
+		{"guest denied", "test.member", `{"title":"x"}`, auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}, "guest_tool_denied"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := r.Invoke(ctx, tc.tool, json.RawMessage(tc.input), tc.actor)
+			if err != nil {
+				t.Fatalf("Invoke returned transport error: %v", err)
+			}
+			if result.Error == nil || result.Error.Code != tc.wantCode {
+				t.Fatalf("error = %+v, want code %q", result.Error, tc.wantCode)
+			}
+			if !strings.HasPrefix(result.RequestID, "req_") || len(result.RequestID) != 20 {
+				t.Fatalf("requestId = %q, want req_ + 16 hex", result.RequestID)
+			}
+			if result.Tool != tc.tool {
+				t.Fatalf("tool = %q, want %q", result.Tool, tc.tool)
+			}
+		})
+	}
+}
+
+func TestEverySuccessfulResultHasRequestIDAndTool(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	result, err := r.Invoke(context.Background(), "test.echo", json.RawMessage(`{"title":"milk"}`), ownerActor())
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if result.RequestID == "" || result.Tool == "" {
+		t.Fatalf("result missing identity: %+v", result)
+	}
+}
+
+func TestDestructiveInvokeRequiresConfirmationAndBindsActor(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	ctx := context.Background()
+	owner := ownerActor()
+
+	result, err := r.Invoke(ctx, "test.write", json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if result.Confirmation == nil {
+		t.Fatal("destructive tool ran without confirmation")
+	}
+	if atomic.LoadInt32(&count) != 0 {
+		t.Fatal("destructive tool executed before approval")
+	}
+	requestID := result.Confirmation.RequestID
+
+	wife := auth.AuthSession{UserID: "u_wife", Role: auth.RoleWife, DeviceID: "dev_wife"}
+	wifeResult, err := r.Manager().Approve(requestID, wife)
+	if err != nil {
+		t.Fatalf("wife approve: %v", err)
+	}
+	if wifeResult.Error == nil || wifeResult.Error.Code != "confirmation_not_found" {
+		t.Fatalf("wife approve error = %+v, want confirmation_not_found", wifeResult.Error)
+	}
+	if atomic.LoadInt32(&count) != 0 {
+		t.Fatal("wife's approval executed the owner's pending write")
+	}
+
+	otherDevice := owner
+	otherDevice.DeviceID = "dev_other"
+	deviceResult, err := r.Manager().Approve(requestID, otherDevice)
+	if err != nil {
+		t.Fatalf("other device approve: %v", err)
+	}
+	if deviceResult.Error == nil || deviceResult.Error.Code != "confirmation_not_found" {
+		t.Fatalf("other device error = %+v, want confirmation_not_found", deviceResult.Error)
+	}
+
+	approved, err := r.Manager().Approve(requestID, owner)
+	if err != nil {
+		t.Fatalf("owner approve: %v", err)
+	}
+	if approved.Error != nil {
+		t.Fatalf("owner approve error = %+v", approved.Error)
+	}
+	if atomic.LoadInt32(&count) != 1 {
+		t.Fatalf("count = %d, want 1 after approval", count)
+	}
+	if approved.RequestID != requestID || approved.Tool != "test.write" {
+		t.Fatalf("approved result identity = %+v", approved)
+	}
+
+	// A confirmed call is single-use.
+	again, err := r.Manager().Approve(requestID, owner)
+	if err != nil {
+		t.Fatalf("second approve: %v", err)
+	}
+	if again.Error == nil || again.Error.Code != "confirmation_not_found" {
+		t.Fatalf("second approve error = %+v, want confirmation_not_found", again.Error)
+	}
+	if atomic.LoadInt32(&count) != 1 {
+		t.Fatalf("count = %d, want 1 after replayed approval", count)
+	}
+}
+
+func TestCancelPerformsZeroWrites(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	ctx := context.Background()
+	owner := ownerActor()
+
+	pending, err := r.Invoke(ctx, "test.write", json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	cancelled := r.Manager().Cancel(pending.Confirmation.RequestID, owner)
+	if cancelled.Error != nil {
+		t.Fatalf("cancel error = %+v", cancelled.Error)
+	}
+	after, err := r.Manager().Approve(pending.Confirmation.RequestID, owner)
+	if err != nil {
+		t.Fatalf("approve after cancel: %v", err)
+	}
+	if after.Error == nil || after.Error.Code != "confirmation_not_found" {
+		t.Fatalf("approve after cancel error = %+v, want confirmation_not_found", after.Error)
+	}
+	if atomic.LoadInt32(&count) != 0 {
+		t.Fatalf("count = %d, want 0 writes after cancel", count)
+	}
+}
+
+func TestCancelByAnotherActorDoesNotDropPendingCall(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	owner := ownerActor()
+	pending, err := r.Invoke(context.Background(), "test.write", json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	wife := auth.AuthSession{UserID: "u_wife", Role: auth.RoleWife, DeviceID: "dev_wife"}
+	wifeCancel := r.Manager().Cancel(pending.Confirmation.RequestID, wife)
+	if wifeCancel.Error == nil || wifeCancel.Error.Code != "confirmation_not_found" {
+		t.Fatalf("wife cancel error = %+v, want confirmation_not_found", wifeCancel.Error)
+	}
+	if _, ok := r.Manager().Pending(pending.Confirmation.RequestID); !ok {
+		t.Fatal("wife's cancel removed the owner's pending call")
+	}
+}
+
+func TestDeclarationsRespectGuestPolicy(t *testing.T) {
+	r := tools.NewRegistry()
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.member", Schema: schema})
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.guest", GuestAllowed: true, Schema: schema})
+
+	names := func(actor auth.AuthSession) []string {
+		var out []string
+		for _, decl := range r.Declarations(actor) {
+			out = append(out, decl.Name)
+		}
+		return out
+	}
+	member := names(ownerActor())
+	if len(member) != 2 {
+		t.Fatalf("member declarations = %v, want 2", member)
+	}
+	guest := names(auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"})
+	if len(guest) != 1 || guest[0] != "test.guest" {
+		t.Fatalf("guest declarations = %v, want only test.guest", guest)
+	}
+}

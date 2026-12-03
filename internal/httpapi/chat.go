@@ -17,6 +17,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
 const (
@@ -48,6 +49,7 @@ type RouterDeps struct {
 	Store         *store.Store
 	Conversations *conversation.Store
 	Auth          *AuthHandlers
+	Tools         *tools.Registry
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.
@@ -136,7 +138,22 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		replyCtx, cancelReply := context.WithTimeout(c.Request.Context(), ChatTimeout)
 		defer cancelReply()
 
-		reply, err := client.GenerateReply(replyCtx, model, messages)
+		var toolResults []tools.ToolResult
+		var reply string
+		var err error
+		usedTools := false
+		if deps.Tools != nil {
+			if caller, ok := client.(gemini.FunctionCaller); ok {
+				decls := deps.Tools.Declarations(actor)
+				if len(decls) > 0 {
+					usedTools = true
+					reply, toolResults, err = runToolChat(replyCtx, caller, model, messages, decls, deps.Tools, actor)
+				}
+			}
+		}
+		if !usedTools {
+			reply, err = client.GenerateReply(replyCtx, model, messages)
+		}
 		if err != nil {
 			if errors.Is(err, gemini.ErrMissingAPIKey) {
 				log.Printf("chat api key missing requestId=%s model=%s", requestID, model)
@@ -185,6 +202,7 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			AudioWavBase64: audioWavBase64,
 			RequestID:      requestID,
 			Model:          model,
+			ToolResults:    toolResults,
 		})
 	}
 }
