@@ -185,6 +185,36 @@ func TestLoadInvalidDataKey(t *testing.T) {
 	}
 }
 
+func TestLoadDataKeyErrorMessagesNameTheFix(t *testing.T) {
+	generate := "generate one with: head -c32 /dev/urandom | base64"
+
+	t.Run("not base64", func(t *testing.T) {
+		_, err := LoadFrom(makeLookup(map[string]string{"FLO_DATA_KEY": "not!valid!base64"}))
+		if err == nil {
+			t.Fatal("expected error for malformed FLO_DATA_KEY, got nil")
+		}
+		want := "FLO_DATA_KEY must be standard base64; " + generate
+		if err.Error() != want {
+			t.Fatalf("error = %q, want %q", err.Error(), want)
+		}
+	})
+
+	t.Run("26 bytes", func(t *testing.T) {
+		key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x41}, 26))
+		_, err := LoadFrom(makeLookup(map[string]string{"FLO_DATA_KEY": key}))
+		if err == nil {
+			t.Fatal("expected error for 26-byte FLO_DATA_KEY, got nil")
+		}
+		want := "FLO_DATA_KEY must decode to exactly 32 bytes (got 26); " + generate
+		if err.Error() != want {
+			t.Fatalf("error = %q, want %q", err.Error(), want)
+		}
+		if strings.Contains(err.Error(), key) {
+			t.Fatalf("error message leaked FLO_DATA_KEY value: %v", err)
+		}
+	})
+}
+
 func TestLoadInvalidTTLAndBool(t *testing.T) {
 	keyB64, _ := validKeyBase64()
 

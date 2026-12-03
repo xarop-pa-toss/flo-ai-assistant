@@ -15,11 +15,11 @@ const (
 	DefaultDBPath     = "./data/flo.sqlite"
 	DefaultWebDir     = "./dist"
 	DefaultAuthTTL    = time.Hour
-	DefaultChatModel  = "gemini-2.5-flash-lite"
-	DefaultGuestModel = "gemini-2.5-flash-lite"
+	DefaultChatModel   = "gemini-2.5-flash-lite"
+	DefaultGuestModel  = "gemini-2.5-flash-lite"
 	DefaultSearchModel = "gemini-3.5-flash-lite"
 	DefaultImageModel  = "gemini-3.1-flash-lite-image"
-	DefaultTTSModel   = "gemini-2.5-flash-preview-tts"
+	DefaultTTSModel    = "gemini-2.5-flash-preview-tts"
 	// DefaultLiveModel is the only Live model family Flo supports today. Live
 	// voice requires a native-audio model, so it is also the guest default:
 	// guests are constrained by prompt and tool scoping, not by a cheaper
@@ -128,10 +128,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 
 	decoded, err := base64.StdEncoding.DecodeString(rawDataKey)
 	if err != nil {
-		return Config{}, errors.New("FLO_DATA_KEY must be valid standard base64")
+		return Config{}, errors.New("FLO_DATA_KEY must be standard base64; generate one with: head -c32 /dev/urandom | base64")
 	}
 	if len(decoded) != DataKeyLength {
-		return Config{}, fmt.Errorf("FLO_DATA_KEY must decode to %d bytes, got %d", DataKeyLength, len(decoded))
+		return Config{}, fmt.Errorf("FLO_DATA_KEY must decode to exactly %d bytes (got %d); generate one with: head -c32 /dev/urandom | base64", DataKeyLength, len(decoded))
 	}
 	cfg.DataKey = decoded
 
@@ -155,8 +155,8 @@ func (c Config) String() string {
 		return "unset"
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

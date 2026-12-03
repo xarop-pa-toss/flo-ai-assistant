@@ -16,13 +16,47 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
 )
 
 func main() {
+	envFile := strings.TrimSpace(os.Getenv("FLO_ENV_FILE"))
+	if envFile == "" {
+		envFile = ".env"
+	}
+	if err := loadDotEnv(envFile); err != nil {
+		log.Printf("warning: could not load %s: %v", envFile, err)
+	}
+
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against FLO_ADDR and exit")
+	configCheck := flag.Bool("config-check", false, "load config, print it with secrets redacted, and exit")
+	probeModels := flag.Bool("probe-models", false, "probe every configured Gemini model and exit non-zero if any fails")
 	flag.Parse()
+
+	if *probeModels {
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+			os.Exit(1)
+		}
+		if !runModelProbes(cfg) {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
+	if *configCheck {
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(cfg.String())
+		os.Exit(0)
+	}
 
 	if *healthcheck {
 		addr := strings.TrimSpace(os.Getenv("FLO_ADDR"))
@@ -63,7 +97,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{Store: repo})
+	registry := adapters.NewRegistry(adapters.Config{
+		GeminiAPIKey: cfg.GeminiAPIKey,
+		SearchModel:  cfg.SearchModel,
+		ImageModel:   cfg.ImageModel,
+	}, repo)
+	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{Store: repo, Tools: registry})
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           router,
@@ -96,6 +135,112 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+// modelProbe is one row of the -probe-models table.
+type modelProbe struct {
+	name  string
+	model string
+	kind  gemini.ProbeKind
+	live  bool
+}
+
+// runModelProbes verifies each configured model accepts the call shape the app
+// uses. It prints one row per model, never the API key, and reports false if
+// any probe failed.
+func runModelProbes(cfg config.Config) bool {
+	if strings.TrimSpace(cfg.GeminiAPIKey) == "" {
+		fmt.Fprintln(os.Stderr, "probe error: GEMINI_API_KEY is not set")
+		return false
+	}
+
+	probes := []modelProbe{
+		{name: "chat", model: cfg.ChatModel, kind: gemini.ProbeText},
+		{name: "guest", model: cfg.GuestModel, kind: gemini.ProbeText},
+		{name: "search", model: cfg.SearchModel, kind: gemini.ProbeText},
+		{name: "image", model: cfg.ImageModel, kind: gemini.ProbeImage},
+		{name: "tts", model: cfg.TTSModel, kind: gemini.ProbeTTS},
+		{name: "live", model: cfg.LiveModel, live: true},
+	}
+
+	client := gemini.NewClient(cfg.GeminiAPIKey)
+	ok := true
+	for _, probe := range probes {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		var err error
+		if probe.live {
+			err = probeLiveModel(ctx, cfg, probe.model)
+		} else {
+			err = client.Probe(ctx, probe.model, probe.kind)
+		}
+		cancel()
+		elapsed := time.Since(start).Milliseconds()
+
+		if err == nil {
+			fmt.Printf("%-8s %-34s OK (%dms)\n", probe.name, probe.model, elapsed)
+			continue
+		}
+		code, msg := gemini.ClassifyUpstreamError(err)
+		fmt.Printf("%-8s %-34s FAIL %s: %s\n", probe.name, probe.model, code, msg)
+		ok = false
+	}
+	return ok
+}
+
+// probeLiveModel performs a cheap Live handshake and closes it immediately.
+func probeLiveModel(ctx context.Context, cfg config.Config, model string) error {
+	dialer := gemini.NewFloLiveDialer(cfg.GeminiAPIKey)
+	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice})
+	if err != nil {
+		return err
+	}
+	return session.Close()
+}
+
+// loadDotEnv applies KEY=VALUE pairs from path to the process environment.
+// Variables that are already set are never overwritten, so real container or
+// shell environment values always win. A missing file is not an error.
+// Malformed lines are skipped with a warning that never prints the value.
+func loadDotEnv(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+
+	for i, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		trimmed = strings.TrimPrefix(trimmed, "export ")
+
+		key, value, ok := strings.Cut(trimmed, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" || strings.ContainsAny(key, " \t") {
+			log.Printf("warning: %s:%d: ignoring malformed line", path, i+1)
+			continue
+		}
+
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 {
+			first, last := value[0], value[len(value)-1]
+			if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+				value = value[1 : len(value)-1]
+			}
+		}
+
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		if err := os.Setenv(key, value); err != nil {
+			return fmt.Errorf("set %s: %w", key, err)
+		}
+	}
+	return nil
 }
 
 func healthcheckURL(addr string) (string, error) {

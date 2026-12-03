@@ -171,6 +171,79 @@ func (c *Client) SynthesizeWAV(ctx context.Context, model, voice, text string) (
 	return EnsureWAV(blob.Data, blob.MIMEType)
 }
 
+// ProbeKind selects the smallest valid generateContent call a probe makes.
+type ProbeKind string
+
+const (
+	ProbeText  ProbeKind = "text"
+	ProbeTTS   ProbeKind = "tts"
+	ProbeImage ProbeKind = "image"
+)
+
+// Probe verifies that model accepts the call shape used by kind. It returns
+// the SDK error unchanged so callers can classify it with ClassifyUpstreamError.
+func (c *Client) Probe(ctx context.Context, model string, kind ProbeKind) error {
+	sdk, err := c.sdkClient(ctx)
+	if err != nil {
+		return err
+	}
+
+	var contents []*genai.Content
+	cfg := &genai.GenerateContentConfig{}
+	switch kind {
+	case ProbeText:
+		contents = []*genai.Content{genai.NewContentFromText("ping", genai.RoleUser)}
+		cfg.MaxOutputTokens = 1
+	case ProbeTTS:
+		contents = []*genai.Content{genai.NewContentFromText("Hi", genai.RoleUser)}
+		cfg.ResponseModalities = []string{"AUDIO"}
+		cfg.SpeechConfig = &genai.SpeechConfig{
+			VoiceConfig: &genai.VoiceConfig{
+				PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: "Kore"},
+			},
+		}
+	case ProbeImage:
+		contents = []*genai.Content{genai.NewContentFromText("a single black dot on white", genai.RoleUser)}
+		cfg.ResponseModalities = []string{"TEXT", "IMAGE"}
+	default:
+		return fmt.Errorf("unknown probe kind %q", kind)
+	}
+
+	resp, err := sdk.Models.GenerateContent(ctx, model, contents, cfg)
+	if err != nil {
+		return err
+	}
+
+	switch kind {
+	case ProbeTTS:
+		if firstInlineAudioBlob(resp) == nil {
+			return errors.New("tts probe returned no inline audio")
+		}
+	case ProbeImage:
+		if firstInlineImageBlob(resp) == nil {
+			return errors.New("image probe returned no inline image")
+		}
+	}
+	return nil
+}
+
+func firstInlineImageBlob(resp *genai.GenerateContentResponse) *genai.Blob {
+	if resp == nil {
+		return nil
+	}
+	for _, cand := range resp.Candidates {
+		if cand == nil || cand.Content == nil {
+			continue
+		}
+		for _, part := range cand.Content.Parts {
+			if part != nil && part.InlineData != nil && strings.HasPrefix(strings.ToLower(part.InlineData.MIMEType), "image/") {
+				return part.InlineData
+			}
+		}
+	}
+	return nil
+}
+
 func firstInlineAudioBlob(resp *genai.GenerateContentResponse) *genai.Blob {
 	if resp == nil {
 		return nil
