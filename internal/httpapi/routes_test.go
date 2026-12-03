@@ -56,6 +56,55 @@ func TestHealthzAndAPINotFound(t *testing.T) {
 	}
 }
 
+func TestHealthzDegradedWhenStoreUnavailable(t *testing.T) {
+	webDir := testutil.NewTempWebDir(t, map[string]string{"index.html": "<html></html>"})
+	cfg := testutil.TestConfig(webDir)
+	// A directory cannot be opened as SQLite, so the router degrades exactly as
+	// it would when the appliance's volume is missing or corrupt.
+	cfg.DBPath = t.TempDir()
+
+	rec := httptest.NewRecorder()
+	httpapi.NewRouter(cfg).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /healthz status = %d, want 503 (body %s)", rec.Code, rec.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode degraded health JSON: %v", err)
+	}
+	if body["status"] != "degraded" {
+		t.Fatalf("health status = %q, want degraded", body["status"])
+	}
+}
+
+func TestAPIResponsesNoStoreAndMirrorRequestID(t *testing.T) {
+	webDir := testutil.NewTempWebDir(t, map[string]string{"index.html": "<html></html>"})
+	router := httpapi.NewRouter(testutil.TestConfig(webDir))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/unknown", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	var body struct {
+		Error struct {
+			RequestID string `json:"requestId"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode 404: %v", err)
+	}
+	if body.Error.RequestID == "" {
+		t.Fatal("404 body requestId is empty")
+	}
+	if got := rec.Header().Get("X-Request-Id"); got != body.Error.RequestID {
+		t.Fatalf("X-Request-Id = %q, want %q", got, body.Error.RequestID)
+	}
+}
+
 func TestStaticAssetsAndSPAFallback(t *testing.T) {
 	webDir := testutil.NewTempWebDir(t, map[string]string{
 		"index.html":        "<html><body>flo-spa</body></html>",

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 )
 
 func TestHealthcheckURL(t *testing.T) {
@@ -63,5 +65,25 @@ func TestRunHealthcheckWithoutDataKey(t *testing.T) {
 	failAddr := strings.TrimPrefix(failSrv.URL, "http://")
 	if err := runHealthcheck(failAddr); err == nil {
 		t.Fatalf("runHealthcheck(%q) expected error for 503", failAddr)
+	}
+}
+
+func TestSecurityWarningsForInsecureCookies(t *testing.T) {
+	if warnings := securityWarnings(config.Config{SecureCookies: true}); len(warnings) != 0 {
+		t.Fatalf("warnings with secure cookies = %v, want none", warnings)
+	}
+	warnings := securityWarnings(config.Config{SecureCookies: false})
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "FLO_SECURE_COOKIES=false") {
+		t.Fatalf("warnings = %v, want one FLO_SECURE_COOKIES warning", warnings)
+	}
+}
+
+func TestNewHTTPServerTimeouts(t *testing.T) {
+	srv := newHTTPServer(":0", http.NewServeMux())
+	if srv.ReadHeaderTimeout == 0 || srv.IdleTimeout == 0 {
+		t.Fatalf("timeouts = read-header %s idle %s, want both set", srv.ReadHeaderTimeout, srv.IdleTimeout)
+	}
+	if srv.MaxHeaderBytes <= 0 {
+		t.Fatalf("MaxHeaderBytes = %d, want a positive cap", srv.MaxHeaderBytes)
 	}
 }

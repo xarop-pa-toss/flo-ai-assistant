@@ -35,7 +35,23 @@ const (
 	// livePingInterval keeps idle sockets alive and elicits the pongs that
 	// refresh liveReadDeadline.
 	livePingInterval = 30 * time.Second
+	// liveSessionRevalidate bounds how long a live socket may outlive the
+	// session it was opened with.
+	liveSessionRevalidate = 60 * time.Second
+	// liveConfirmDrain bounds how long shutdown waits for an in-flight
+	// confirmation to deliver its result before the writer is cancelled.
+	liveConfirmDrain = 5 * time.Second
 )
+
+// liveValidatorTimeout bounds a session re-validation so a hung validator
+// cannot hang a confirmation or the shutdown wait. A variable so tests can
+// shorten it.
+var liveValidatorTimeout = 5 * time.Second
+
+// LiveSessionValidator re-checks the session a live socket was opened with.
+// It must fail when the session no longer exists, has expired, or no longer
+// matches the socket's device.
+type LiveSessionValidator func(ctx context.Context) (auth.AuthSession, error)
 
 // LiveAuthValidator authenticates the first /live frame and returns the actor
 // bound to the socket. The HTTP request is supplied so a validator can fall
@@ -121,7 +137,9 @@ func upgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate Li
 		}
 		conn.SetReadLimit(authenticatedReadLimit)
 
-		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder)
+		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder, func(ctx context.Context) (auth.AuthSession, error) {
+			return validate(ctx, c.Request, frame)
+		})
 	}
 }
 
@@ -151,6 +169,16 @@ type liveBridge struct {
 	actor    auth.AuthSession
 	model    string
 	recorder *telemetry.Recorder
+	// validate re-checks the socket's session on confirm and periodically.
+	validate   LiveSessionValidator
+	expired    chan struct{}
+	expireOnce sync.Once
+	confirming atomic.Bool
+	confirmWG  sync.WaitGroup
+	// confirmMu orders confirmWG.Add against the shutdown Wait: closing is
+	// set under it before Wait begins, so no Add can race Wait.
+	confirmMu sync.Mutex
+	closing   atomic.Bool
 	// lastInputNano is the unix-nano timestamp of the most recent client
 	// audio/text/end frame, used as the per-turn latency start.
 	lastInputNano atomic.Int64
@@ -158,7 +186,7 @@ type liveBridge struct {
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
 // frames in both directions until either side closes.
-func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder) {
+func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder, validate LiveSessionValidator) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -218,6 +246,8 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		actor:    actor,
 		model:    model,
 		recorder: recorder,
+		validate: validate,
+		expired:  make(chan struct{}),
 	}
 	writerDone := make(chan struct{})
 
@@ -250,6 +280,27 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		}
 	}()
 
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if bridge.validate == nil {
+			return
+		}
+		ticker := time.NewTicker(liveSessionRevalidate)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := bridge.validateSession(ctx); err != nil {
+					bridge.expireSession()
+					return
+				}
+			}
+		}
+	}()
+
 	errCh := make(chan error, 2)
 	wg.Add(1)
 	go func() {
@@ -263,6 +314,7 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	}()
 
 	var bridgeErr error
+	var finalFrame *ServerFrame
 	select {
 	case <-parent.Done():
 	case err := <-errCh:
@@ -271,9 +323,26 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		if err != nil && !errors.Is(err, errLiveClientClosed) && !errors.Is(err, gemini.ErrLiveClosed) {
 			bridgeErr = err
 		}
+	case <-bridge.expired:
+		final := ServerFrame{
+			Type:      "error",
+			RequestID: newRequestID(),
+			Code:      "session_expired",
+			Message:   "session expired; sign in again",
+		}
+		finalFrame = &final
 	}
 
-	if bridgeErr != nil {
+	if finalFrame != nil {
+		select {
+		case bridge.writes <- liveWrite{frame: *finalFrame, final: true}:
+			select {
+			case <-writerDone:
+			case <-time.After(3 * time.Second):
+			}
+		case <-time.After(2 * time.Second):
+		}
+	} else if bridgeErr != nil {
 		// Log at most once per session; never forward Gemini detail to the PWA.
 		log.Printf("live bridge error session=%s model=%s: %s", connected.SessionID, model, redactSecrets(bridgeErr.Error(), cfg))
 		code, msg := gemini.ClassifyUpstreamError(bridgeErr)
@@ -293,9 +362,33 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		}
 	}
 
+	// Refuse new confirmations before waiting: an Add after Wait has begun
+	// panics, and the read goroutine can still be delivering frames here.
+	bridge.beginClosing()
+	// Wait for an in-flight confirmation while the writer and socket are still
+	// alive so a confirmation that completed during shutdown can still deliver
+	// its result frame. The wait is bounded so a stuck tool cannot hold the
+	// socket open.
+	confirmDone := make(chan struct{})
+	go func() {
+		bridge.confirmWG.Wait()
+		close(confirmDone)
+	}()
+	select {
+	case <-confirmDone:
+	case <-time.After(liveConfirmDrain):
+	}
+
 	cancel()
 	_ = session.Close()
+	// Keep the socket open until the writer has flushed frames queued by a
+	// confirmation that finished during shutdown (writeLoop drains on cancel).
+	select {
+	case <-writerDone:
+	case <-time.After(liveWriteTimeout):
+	}
 	_ = conn.Close()
+	bridge.confirmWG.Wait()
 	wg.Wait()
 }
 
@@ -303,25 +396,50 @@ func (b *liveBridge) writeLoop() {
 	for {
 		select {
 		case write := <-b.writes:
-			_ = b.conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
-			if err := b.conn.WriteJSON(write.frame); err != nil {
+			if !b.writeFrame(write) {
 				return
 			}
 			if write.final {
 				return
 			}
 		case <-b.ctx.Done():
+			b.drainWrites()
 			return
 		}
 	}
 }
 
+// drainWrites flushes frames already queued when the bridge context was
+// cancelled, so a confirmation that finished during shutdown still delivers its
+// result frame before the socket closes. Nothing can be queued after the
+// cancel: every send path either observes ctx.Done or drops the frame.
+func (b *liveBridge) drainWrites() {
+	for i := 0; i < liveWriteBuffer; i++ {
+		select {
+		case write := <-b.writes:
+			if !b.writeFrame(write) || write.final {
+				return
+			}
+		default:
+			return
+		}
+	}
+}
+
+// writeFrame writes one frame and reports whether the writer may continue.
+func (b *liveBridge) writeFrame(write liveWrite) bool {
+	_ = b.conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
+	return b.conn.WriteJSON(write.frame) == nil
+}
+
 // isControlFrame reports frames whose loss would strand the UI (turn_complete,
 // interrupted) or hide a failure (error). These must not be dropped under
-// backpressure; audio and transcripts may be.
+// backpressure; audio and transcripts may be. "confirmation" is listed because
+// it is reserved (see ServerFrame) and must never be dropped if a future live
+// tool-call path starts emitting it.
 func isControlFrame(kind string) bool {
 	switch kind {
-	case "interrupted", "turn_complete", "error", "connected", "confirmation":
+	case "interrupted", "turn_complete", "error", "connected", "confirmation", "confirmation_cancelled":
 		return true
 	default:
 		return false
@@ -349,7 +467,7 @@ func (b *liveBridge) trySend(frame ServerFrame) {
 
 // confirm approves or cancels one pending destructive call. The pending call is
 // bound to the authenticated actor, so another user or device cannot act on it.
-func (b *liveBridge) confirm(frame ClientFrame) {
+func (b *liveBridge) confirm(frame ClientFrame, actor auth.AuthSession) {
 	if b.registry == nil || b.registry.Manager() == nil {
 		b.trySend(ServerFrame{
 			Type:      "error",
@@ -373,9 +491,9 @@ func (b *liveBridge) confirm(frame ClientFrame) {
 		err    error
 	)
 	if *frame.Approve {
-		result, err = b.registry.Manager().Approve(frame.RequestID, b.actor)
+		result, err = b.registry.Manager().Approve(frame.RequestID, actor)
 	} else {
-		result = b.registry.Manager().Cancel(frame.RequestID, b.actor)
+		result = b.registry.Manager().Cancel(frame.RequestID, actor)
 	}
 	if err != nil {
 		b.trySend(ServerFrame{
@@ -397,7 +515,7 @@ func (b *liveBridge) confirm(frame ClientFrame) {
 	}
 	if !*frame.Approve {
 		b.trySend(ServerFrame{
-			Type:      "confirmation",
+			Type:      "confirmation_cancelled",
 			RequestID: result.RequestID,
 			Tool:      result.Tool,
 			Text:      result.Spoken,
@@ -419,6 +537,71 @@ func (b *liveBridge) sendBadFrame(message string) {
 		Code:      "bad_frame",
 		Message:   message,
 	})
+}
+
+// expireSession asks runLiveBridge to emit a terminal session_expired frame
+// and close the socket. It is idempotent.
+func (b *liveBridge) expireSession() {
+	b.expireOnce.Do(func() { close(b.expired) })
+}
+
+// startConfirm re-validates the session and executes the confirmation in a
+// goroutine, one at a time per bridge, so the read loop keeps accepting audio
+// frames and the absolute read deadline cannot fire mid-approval.
+func (b *liveBridge) startConfirm(frame ClientFrame) {
+	if !b.confirming.CompareAndSwap(false, true) {
+		b.sendBadFrame("a confirmation is already in progress")
+		return
+	}
+	if !b.addConfirm() {
+		b.confirming.Store(false)
+		b.sendBadFrame("session is closing")
+		return
+	}
+	go func() {
+		defer b.confirmWG.Done()
+		defer b.confirming.Store(false)
+		actor := b.actor
+		if b.validate != nil {
+			fresh, err := b.validateSession(b.ctx)
+			if err != nil {
+				b.expireSession()
+				return
+			}
+			actor = fresh
+		}
+		b.confirm(frame, actor)
+	}()
+}
+
+// addConfirm registers a confirmation goroutine unless shutdown has begun.
+// The mutex makes the closing check and the Add atomic with respect to
+// beginClosing, which is what keeps Add from racing Wait.
+func (b *liveBridge) addConfirm() bool {
+	b.confirmMu.Lock()
+	defer b.confirmMu.Unlock()
+	if b.closing.Load() {
+		return false
+	}
+	b.confirmWG.Add(1)
+	return true
+}
+
+// beginClosing stops new confirmations from registering. It must be called
+// before confirmWG.Wait.
+func (b *liveBridge) beginClosing() {
+	b.confirmMu.Lock()
+	b.closing.Store(true)
+	b.confirmMu.Unlock()
+}
+
+// validateSession re-checks the socket's session under a bounded context so a
+// hung validator surfaces as a validator error (session_expired) rather than
+// blocking a confirmation or the shutdown wait.
+func (b *liveBridge) validateSession(ctx context.Context) (auth.AuthSession, error) {
+	bounded, cancel := context.WithTimeout(ctx, liveValidatorTimeout)
+	defer cancel()
+	return b.validate(bounded)
 }
 
 func (b *liveBridge) readClient() error {
@@ -466,7 +649,7 @@ func (b *liveBridge) readClient() error {
 			}
 			b.lastInputNano.Store(time.Now().UnixNano())
 		case "confirm":
-			b.confirm(frame)
+			b.startConfirm(frame)
 		case "auth":
 			b.sendBadFrame("auth frame is only valid as the first message")
 		default:

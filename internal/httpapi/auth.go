@@ -25,10 +25,39 @@ const (
 	pinWindow        = 10 * time.Minute
 	pinMaxFailures   = 5
 	pinIPWindow      = 10 * time.Minute
-	pinIPMaxFailures = 5
-	maxHistoryLimit  = 200
-	defaultHistory   = 50
+	// The IP bucket is a secondary, much looser guard. It must not let one
+	// LAN client lock every household member out, so it only trips after four
+	// times the per-user budget of failures against existing account ids.
+	pinIPMaxFailures = 4 * pinMaxFailures
+	// Unknown user ids get a third, global bucket that is three times looser
+	// than the per-IP one. It bounds id enumeration without ever charging a
+	// real member's per-user or per-IP budget.
+	pinUnknownMaxFailures = 3 * pinIPMaxFailures
+	pinUnknownWindow      = 10 * time.Minute
+	maxHistoryLimit       = 200
+	defaultHistory        = 50
 )
+
+// decoyPINHash is verified for unknown user ids so an enumeration attempt
+// costs the same argon2id work as a wrong PIN against a real account. The PIN
+// behind it is random and never accepted.
+var decoyPINHash = newDecoyPINHash()
+
+func newDecoyPINHash() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return ""
+	}
+	pin := make([]byte, len(b))
+	for i, v := range b {
+		pin[i] = '0' + v%10
+	}
+	hash, err := auth.HashPIN(string(pin))
+	if err != nil {
+		return ""
+	}
+	return hash
+}
 
 // AuthHandlers owns the Phase 5 identity endpoints and the live auth validator.
 type AuthHandlers struct {
@@ -171,17 +200,29 @@ func (h *AuthHandlers) PIN(c *gin.Context) {
 		return
 	}
 
+	// Unknown user ids are charged to their own global bucket so arbitrary
+	// ids cannot grow the per-user map without bound, and so neither a real
+	// member's per-user budget nor the household's shared per-IP budget is
+	// spent by an enumeration attempt.
 	u, err := h.Store.UserByID(c.Request.Context(), req.UserID)
 	if err != nil {
-		// Unknown user ids are counted only against the IP budget so arbitrary
-		// ids cannot grow the per-user map without bound.
-		h.limiter.recordFailure(req.UserID, false, clientIP, now)
+		if retry := h.limiter.unknownRetryAfter(now); retry > 0 {
+			c.Header("Retry-After", strconv.Itoa(int(retry.Seconds()+0.999)))
+			writeAPIError(c, http.StatusTooManyRequests, "too_many_attempts", "too many PIN attempts; try again later")
+			return
+		}
+		h.limiter.recordUnknownFailure(now)
+		// Spend the same argon2id work as a wrong PIN against a real account
+		// so response timing does not reveal whether the id exists.
+		if decoyPINHash != "" {
+			_, _ = auth.VerifyPIN(decoyPINHash, req.PIN)
+		}
 		writeAPIError(c, http.StatusUnauthorized, "invalid_pin", "PIN is incorrect")
 		return
 	}
 	ok, verifyErr := auth.VerifyPIN(u.PINHash, req.PIN)
 	if verifyErr != nil || !ok {
-		h.limiter.recordFailure(req.UserID, true, clientIP, now)
+		h.limiter.recordFailure(req.UserID, clientIP, now)
 		writeAPIError(c, http.StatusUnauthorized, "invalid_pin", "PIN is incorrect")
 		return
 	}
@@ -468,26 +509,32 @@ func newSessionID() (string, error) {
 	return "sess_" + hex.EncodeToString(b[:]), nil
 }
 
-// pinLimiter tracks failed PIN attempts in memory per user id and per client
-// IP. Entries older than their window are evicted lazily on every access.
+// pinLimiter tracks failed PIN attempts in memory per user id, per client
+// IP, and globally for unknown user ids. Entries older than their window are
+// evicted lazily on every access.
 type pinLimiter struct {
-	mu       sync.Mutex
-	max      int
-	window   time.Duration
-	ipMax    int
-	ipWindow time.Duration
-	users    map[string][]time.Time
-	ips      map[string][]time.Time
+	mu            sync.Mutex
+	max           int
+	window        time.Duration
+	ipMax         int
+	ipWindow      time.Duration
+	unknownMax    int
+	unknownWindow time.Duration
+	users         map[string][]time.Time
+	ips           map[string][]time.Time
+	unknown       []time.Time
 }
 
 func newPINLimiter(max int, window time.Duration) *pinLimiter {
 	return &pinLimiter{
-		max:      max,
-		window:   window,
-		ipMax:    pinIPMaxFailures,
-		ipWindow: pinIPWindow,
-		users:    make(map[string][]time.Time),
-		ips:      make(map[string][]time.Time),
+		max:           max,
+		window:        window,
+		ipMax:         pinIPMaxFailures,
+		ipWindow:      pinIPWindow,
+		unknownMax:    pinUnknownMaxFailures,
+		unknownWindow: pinUnknownWindow,
+		users:         make(map[string][]time.Time),
+		ips:           make(map[string][]time.Time),
 	}
 }
 
@@ -508,18 +555,38 @@ func (l *pinLimiter) retryAfter(userID, ip string, now time.Time) time.Duration 
 	return wait
 }
 
-// recordFailure records a failed attempt. Unknown user ids are counted only
-// against the IP bucket, so arbitrary ids cannot grow the user map.
-func (l *pinLimiter) recordFailure(userID string, userExists bool, ip string, now time.Time) {
+// recordFailure records a failed attempt against an existing user id. Only
+// these attempts charge the IP bucket; unknown ids use recordUnknownFailure so
+// a flood of fake ids cannot penalise every household member sharing the
+// proxy's IP.
+func (l *pinLimiter) recordFailure(userID, ip string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.evictLocked(now)
-	if userExists && userID != "" {
-		l.users[userID] = append(pruneAttempts(l.users[userID], l.window, now), now)
+	if userID == "" {
+		return
 	}
+	l.users[userID] = append(pruneAttempts(l.users[userID], l.window, now), now)
 	if ip != "" {
 		l.ips[ip] = append(pruneAttempts(l.ips[ip], l.ipWindow, now), now)
 	}
+}
+
+// unknownRetryAfter reports how long unknown-id attempts must wait. It is only
+// consulted after a user id fails to resolve, so no real member is affected.
+func (l *pinLimiter) unknownRetryAfter(now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.evictLocked(now)
+	return waitFor(l.unknown, l.unknownMax, l.unknownWindow, now)
+}
+
+// recordUnknownFailure charges the global unknown-id bucket.
+func (l *pinLimiter) recordUnknownFailure(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.evictLocked(now)
+	l.unknown = append(pruneAttempts(l.unknown, l.unknownWindow, now), now)
 }
 
 func (l *pinLimiter) reset(userID string) {
@@ -546,6 +613,7 @@ func (l *pinLimiter) evictLocked(now time.Time) {
 		}
 		l.ips[key] = recent
 	}
+	l.unknown = pruneAttempts(l.unknown, l.unknownWindow, now)
 }
 
 func pruneAttempts(times []time.Time, window time.Duration, now time.Time) []time.Time {

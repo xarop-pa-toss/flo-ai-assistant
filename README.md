@@ -95,6 +95,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
+| `FLO_TRUSTED_PROXIES` | No | Comma-separated IPs/CIDRs whose forwarding headers are trusted for client-IP attribution (default empty: trust no proxy). Behind the Caddy LXC set the address Caddy connects from, e.g. `172.17.0.1` (Docker bridge gateway) or `127.0.0.1,::1` when Caddy is on the same host; without it every request reports the Caddy IP and the per-IP PIN bucket is household-global, and startup logs a warning when `FLO_SECURE_COOKIES=true` |
 | `FLO_ENV_FILE` | No | Path of the dotenv file loaded at startup, default `.env` in the working directory |
 | `DISABLE_HMR` | No | Disable Vite HMR and file watching during agent edits |
 | `FLO_BACKEND_URL` | No | Dev-proxy target for Vite, default `http://127.0.0.1:3000` |

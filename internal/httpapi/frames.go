@@ -37,6 +37,17 @@ type ClientFrame struct {
 }
 
 // ServerFrame is the canonical WebSocket frame sent from Go /live to the PWA.
+//
+// Frame types: connected, audio, input_transcript, output_transcript,
+// interrupted, turn_complete, error, and confirmation_cancelled (an
+// acknowledgement for a cancelled action, never a prompt).
+//
+// "confirmation" (with a non-empty Prompt) is RESERVED FOR FUTURE USE: no Go
+// code emits it today. The /live bridge has no tool-call path of its own; tool
+// calls go through POST /api/tools, whose result carries a `confirmation`
+// object. The frame stays in the wire contract so a future live tool-call path
+// can prompt without a protocol change, and isControlFrame already treats it
+// as undroppable. Do not remove it from the PWA's switch.
 type ServerFrame struct {
 	Type      string `json:"type"`
 	SessionID string `json:"sessionId,omitempty"`

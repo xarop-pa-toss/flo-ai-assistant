@@ -91,6 +91,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
+	for _, warning := range securityWarnings(cfg) {
+		log.Print(warning)
+	}
 
 	db, err := store.Open(context.Background(), cfg.DBPath)
 	if err != nil {
@@ -124,11 +127,7 @@ func main() {
 		Tools:     registry,
 		Telemetry: recorder,
 	})
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           router,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := newHTTPServer(cfg.Addr, router)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -428,5 +427,25 @@ func runRetentionScheduler(ctx context.Context, sweeper *telemetry.Sweeper, inte
 		case <-ticker.C:
 			sweep()
 		}
+	}
+}
+
+// securityWarnings reports configuration that is safe for local development but
+// unsafe for the household deployment.
+func securityWarnings(cfg config.Config) []string {
+	if cfg.SecureCookies {
+		return nil
+	}
+	return []string{"security warning: FLO_SECURE_COOKIES=false; session cookies are sent without the Secure attribute. Enable it when the app is served over HTTPS through Caddy"}
+}
+
+// newHTTPServer builds the production server with every exposed timeout set.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 }

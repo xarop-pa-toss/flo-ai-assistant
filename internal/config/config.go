@@ -44,6 +44,10 @@ type Config struct {
 	ImageModel     string
 	GuestLiveModel string
 	AllowedOrigins []string
+	// TrustedProxies lists the CIDRs/IPs whose forwarding headers may be
+	// trusted for client-IP attribution (FLO_TRUSTED_PROXIES). Empty means no
+	// proxy is trusted, so RemoteAddr is used verbatim.
+	TrustedProxies []string
 	TTSModel       string
 	LiveModel      string
 	TTSVoice       string
@@ -84,6 +88,9 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
 		cfg.AllowedOrigins = parseAllowedOrigins(raw)
+	}
+	if raw, ok := lookup("FLO_TRUSTED_PROXIES"); ok {
+		cfg.TrustedProxies = parseTrustedProxies(raw)
 	}
 	if raw, ok := lookup("FLO_BOOTSTRAP_OWNER_PIN"); ok {
 		cfg.BootstrapOwnerPIN = strings.TrimSpace(raw)
@@ -155,8 +162,8 @@ func (c Config) String() string {
 		return "unset"
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 
@@ -169,6 +176,24 @@ func parseAllowedOrigins(raw string) []string {
 	for _, part := range parts {
 		entry := strings.TrimSpace(part)
 		entry = strings.TrimSuffix(entry, "/")
+		if entry == "" {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// parseTrustedProxies splits FLO_TRUSTED_PROXIES into trimmed, non-empty
+// CIDR/IP entries. An empty or all-blank value trusts no proxy.
+func parseTrustedProxies(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		entry := strings.TrimSpace(part)
 		if entry == "" {
 			continue
 		}

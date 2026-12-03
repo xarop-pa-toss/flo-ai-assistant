@@ -211,6 +211,111 @@ func TestPINWrongAndRateLimit(t *testing.T) {
 	}
 }
 
+func TestPINLockoutDoesNotLockOtherMembersBehindOneIP(t *testing.T) {
+	env := newAuthTestEnv(t)
+	for i := 0; i < 5; i++ {
+		rec := env.request(http.MethodPost, "/api/auth/pin", map[string]string{
+			"userId": "u_owner", "pin": "0000", "deviceId": "dev-owner", "mode": auth.ModeDialogue,
+		}, nil, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("owner attempt %d status = %d, body = %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+
+	// The failing member is now locked out, but the shared proxy IP must not
+	// lock the rest of the household out of their own PINs.
+	cookie, body := env.login("u_wife", "7392", "dev-wife", auth.ModeDialogue)
+	if cookie == nil || body.Session.UserID != "u_wife" {
+		t.Fatalf("wife login = %+v, want a session for u_wife", body)
+	}
+}
+
+func TestPINUnknownUserAttemptsDoNotChargeIPBucket(t *testing.T) {
+	env := newAuthTestEnv(t)
+	for i := 0; i < 10; i++ {
+		rec := env.request(http.MethodPost, "/api/auth/pin", map[string]string{
+			"userId": "u_does_not_exist", "pin": "0000", "deviceId": "dev-x", "mode": auth.ModeDialogue,
+		}, nil, "")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unknown attempt %d status = %d, body = %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+
+	if _, body := env.login("u_owner", "4821", "dev-owner", auth.ModeDialogue); body.Session.UserID != "u_owner" {
+		t.Fatalf("owner login = %+v, want u_owner", body)
+	}
+}
+
+// TestPINUnknownUserHammeringTripsGlobalBucketOnly proves unknown user ids are
+// charged to a shared decoy bucket: enumeration is bounded, the response stays
+// byte-identical to a wrong PIN (same 401 code/message) so known-vs-unknown is
+// not an oracle, and no real member is locked out by the enumeration.
+func TestPINUnknownUserHammeringTripsGlobalBucketOnly(t *testing.T) {
+	env := newAuthTestEnv(t)
+
+	attempts := 0
+	for attempts = 0; attempts < 200; attempts++ {
+		rec := env.request(http.MethodPost, "/api/auth/pin", map[string]string{
+			"userId": "u_enum_probe", "pin": "0000", "deviceId": "dev-x", "mode": auth.ModeDialogue,
+		}, nil, "")
+		if rec.Code == http.StatusTooManyRequests {
+			if body := decodeAPIError(t, rec); body.Error.Code != "too_many_attempts" {
+				t.Fatalf("unknown-id rate limit code = %q, want too_many_attempts", body.Error.Code)
+			}
+			break
+		}
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unknown attempt %d status = %d, body = %s", attempts+1, rec.Code, rec.Body.String())
+		}
+		body := decodeAPIError(t, rec)
+		if body.Error.Code != "invalid_pin" || body.Error.Message != "PIN is incorrect" {
+			t.Fatalf("unknown attempt %d error = %+v, want the wrong-PIN response", attempts+1, body.Error)
+		}
+	}
+	if attempts >= 200 {
+		t.Fatal("unknown-id attempts were never rate limited")
+	}
+	if attempts > 90 {
+		t.Fatalf("unknown-id bucket tripped after %d attempts, want a loose but bounded budget", attempts)
+	}
+
+	// Enumeration must not spend a real member's budget: a wrong PIN there still
+	// reports a plain invalid_pin rather than the global bucket's 429.
+	rec := env.request(http.MethodPost, "/api/auth/pin", map[string]string{
+		"userId": "u_owner", "pin": "0000", "deviceId": "dev-owner", "mode": auth.ModeDialogue,
+	}, nil, "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("owner wrong PIN status = %d, want 401 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	// And the member's next correct PIN still succeeds.
+	if _, body := env.login("u_owner", "4821", "dev-owner", auth.ModeDialogue); body.Session.UserID != "u_owner" {
+		t.Fatalf("owner login = %+v, want a session for u_owner", body)
+	}
+}
+
+func TestAuthLockRequiresSessionAndDeviceBinding(t *testing.T) {
+	env := newAuthTestEnv(t)
+	rec := env.request(http.MethodPost, "/api/auth/lock", nil, nil, "dev-owner")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("lock without session status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	cookie, _ := env.login("u_owner", "4821", "dev-owner", auth.ModeDialogue)
+	rec = env.request(http.MethodPost, "/api/auth/lock", nil, cookie, "dev-other")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("lock with wrong device status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if body := decodeAPIError(t, rec); body.Error.Code != "device_mismatch" {
+		t.Fatalf("lock wrong device code = %q, want device_mismatch", body.Error.Code)
+	}
+
+	rec = env.request(http.MethodPost, "/api/auth/lock", nil, cookie, "dev-owner")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("lock with bound device status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestPINLoginCookieSessionAndDeviceBinding(t *testing.T) {
 	env := newAuthTestEnv(t)
 	cookie, body := env.login("u_owner", "4821", "dev-owner", auth.ModeDialogue)
