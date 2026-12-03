@@ -18,6 +18,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
+	"google.golang.org/genai"
 )
 
 func mockLiveServer(t *testing.T, cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, timeout time.Duration) *httptest.Server {
@@ -337,7 +338,7 @@ func TestLiveTranscriptionsReachClient(t *testing.T) {
 	}
 }
 
-func TestLiveBridgeErrorUsesSpokenFallback(t *testing.T) {
+func TestLiveBridgeErrorUsesTypedMessage(t *testing.T) {
 	dialer := &testutil.ScriptedLiveDialer{}
 	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), dialer, ownerAuth, time.Second)
 	conn := dialMockLive(t, server)
@@ -347,15 +348,30 @@ func TestLiveBridgeErrorUsesSpokenFallback(t *testing.T) {
 	session := waitForSession(t, dialer)
 
 	session.Fail(errors.New("gemini socket exploded: secret detail"))
-	frame := expectLiveError(t, conn, "live_error")
-	if frame.Message != gemini.FallbackSpokenLine {
-		t.Fatalf("message = %q, want fallback line", frame.Message)
+	frame := expectLiveError(t, conn, gemini.CodeUpstreamError)
+	if frame.Message != gemini.MessageUpstreamError {
+		t.Fatalf("message = %q, want %q", frame.Message, gemini.MessageUpstreamError)
 	}
 	if frame.RequestID == "" {
-		t.Fatal("live_error frame missing requestId")
+		t.Fatal("error frame missing requestId")
 	}
 	if strings.Contains(frame.Message, "secret detail") {
 		t.Fatalf("bridge detail leaked: %q", frame.Message)
+	}
+}
+
+func TestLiveDialErrorUsesClassifiedCode(t *testing.T) {
+	dialer := &testutil.ScriptedLiveDialer{DialErr: genai.APIError{Code: 404, Message: "model not found"}}
+	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), dialer, ownerAuth, time.Second)
+	conn := dialMockLive(t, server)
+
+	writeLiveFrame(t, conn, liveAuthFrame(auth.ModeDialogue))
+	if frame := readLiveFrame(t, conn); frame.Type != "connected" {
+		t.Fatalf("first frame = %+v, want connected", frame)
+	}
+	frame := expectLiveError(t, conn, gemini.CodeModelRetired)
+	if frame.Message != gemini.MessageModelRetired {
+		t.Fatalf("message = %q, want %q", frame.Message, gemini.MessageModelRetired)
 	}
 }
 

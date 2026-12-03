@@ -17,7 +17,7 @@ import (
 
 const (
 	ToolName      = "images.generate"
-	DefaultModel  = "gemini-2.5-flash-image"
+	DefaultModel  = "gemini-3.1-flash-lite-image"
 	maxImageBytes = 8 << 20
 )
 

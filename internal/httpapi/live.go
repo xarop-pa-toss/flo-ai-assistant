@@ -186,7 +186,8 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 			writeWSErrorAndClose(conn, "live_not_configured", "Live voice is not configured yet. Please ask the household operator to add the Gemini API key.")
 			return
 		}
-		writeWSErrorAndClose(conn, "live_error", gemini.FallbackSpokenLine)
+		code, msg := gemini.ClassifyUpstreamError(err)
+		writeWSErrorAndClose(conn, code, msg)
 		return
 	}
 	defer func() { _ = session.Close() }()
@@ -256,11 +257,12 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	if bridgeErr != nil {
 		// Log at most once per session; never forward Gemini detail to the PWA.
 		log.Printf("live bridge error session=%s model=%s: %s", connected.SessionID, model, redactSecrets(bridgeErr.Error(), cfg))
+		code, msg := gemini.ClassifyUpstreamError(bridgeErr)
 		final := ServerFrame{
 			Type:      "error",
 			RequestID: newRequestID(),
-			Code:      "live_error",
-			Message:   gemini.FallbackSpokenLine,
+			Code:      code,
+			Message:   msg,
 		}
 		select {
 		case bridge.writes <- liveWrite{frame: final, final: true}:

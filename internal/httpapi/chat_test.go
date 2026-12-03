@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
+	"google.golang.org/genai"
 )
 
 type chatErrorPayload struct {
@@ -331,11 +333,11 @@ func TestChatUpstreamErrorReturns502WithoutLeakingSecrets(t *testing.T) {
 	if env.Error.Code != "upstream_error" {
 		t.Fatalf("code = %q, want upstream_error", env.Error.Code)
 	}
-	if env.Error.Spoken != gemini.FallbackSpokenLine {
-		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.FallbackSpokenLine)
+	if env.Error.Spoken != gemini.MessageUpstreamError {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.MessageUpstreamError)
 	}
-	if env.Error.Message != gemini.FallbackSpokenLine {
-		t.Fatalf("message = %q, want %q", env.Error.Message, gemini.FallbackSpokenLine)
+	if env.Error.Message != gemini.MessageUpstreamError {
+		t.Fatalf("message = %q, want %q", env.Error.Message, gemini.MessageUpstreamError)
 	}
 	if strings.Contains(rec.Body.String(), secret) {
 		t.Fatalf("response leaked API key: %s", rec.Body.String())
@@ -363,8 +365,8 @@ func TestChatUpstreamTimeoutReturns502(t *testing.T) {
 	if env.Error.Code != "upstream_error" {
 		t.Fatalf("code = %q, want upstream_error", env.Error.Code)
 	}
-	if env.Error.Spoken != gemini.FallbackSpokenLine {
-		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.FallbackSpokenLine)
+	if env.Error.Spoken != gemini.MessageUpstreamError {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.MessageUpstreamError)
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("timed-out upstream returned after %s, want < 2s", elapsed)
@@ -537,5 +539,95 @@ func TestChatRejectsOversizedMessageContent(t *testing.T) {
 	}
 	if fake.ChatCallCount() != 0 {
 		t.Fatal("Gemini was called for an oversized message")
+	}
+}
+
+func TestChatModelRetiredReturnsTypedCode(t *testing.T) {
+	fake := &testutil.FakeChatClient{
+		ReplyErr: fmt.Errorf("gemini: %w", genai.APIError{Code: 404, Message: "model is no longer available"}),
+	}
+	router := newChatRouter(t, fake, nil, nil)
+
+	rec := postChat(t, router, userTurnBody("false"))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (body %s)", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != gemini.CodeModelRetired {
+		t.Fatalf("code = %q, want %q", env.Error.Code, gemini.CodeModelRetired)
+	}
+	if env.Error.Message != gemini.MessageModelRetired {
+		t.Fatalf("message = %q, want %q", env.Error.Message, gemini.MessageModelRetired)
+	}
+	if env.Error.Spoken != gemini.MessageModelRetired {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.MessageModelRetired)
+	}
+}
+
+func TestClassifyUpstreamError(t *testing.T) {
+	cases := []struct {
+		name    string
+		err     error
+		want    string
+		wantMsg string
+	}{
+		{
+			name:    "http 404",
+			err:     genai.APIError{Code: 404, Message: "model not found"},
+			want:    gemini.CodeModelRetired,
+			wantMsg: gemini.MessageModelRetired,
+		},
+		{
+			name:    "no longer available string",
+			err:     errors.New("models/gemini-2.5-flash-lite is no longer available to new users"),
+			want:    gemini.CodeModelRetired,
+			wantMsg: gemini.MessageModelRetired,
+		},
+		{
+			name:    "http 402",
+			err:     genai.APIError{Code: 402, Message: "prepayment credits are depleted"},
+			want:    gemini.CodeQuotaExceeded,
+			wantMsg: gemini.MessageQuotaExceeded,
+		},
+		{
+			name:    "prepayment credits string",
+			err:     errors.New("Prepayment credits are depleted for this project"),
+			want:    gemini.CodeQuotaExceeded,
+			wantMsg: gemini.MessageQuotaExceeded,
+		},
+		{
+			name:    "http 429",
+			err:     genai.APIError{Code: 429, Message: "resource exhausted"},
+			want:    gemini.CodeRateLimited,
+			wantMsg: gemini.MessageRateLimited,
+		},
+		{
+			name:    "generic",
+			err:     errors.New("boom"),
+			want:    gemini.CodeUpstreamError,
+			wantMsg: gemini.MessageUpstreamError,
+		},
+		{
+			name:    "wrapped 404",
+			err:     fmt.Errorf("connect gemini live: %w", genai.APIError{Code: 404, Message: "not found"}),
+			want:    gemini.CodeModelRetired,
+			wantMsg: gemini.MessageModelRetired,
+		},
+		{
+			name: "nil",
+			err:  nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, msg := gemini.ClassifyUpstreamError(tc.err)
+			if code != tc.want {
+				t.Fatalf("code = %q, want %q", code, tc.want)
+			}
+			if msg != tc.wantMsg {
+				t.Fatalf("message = %q, want %q", msg, tc.wantMsg)
+			}
+		})
 	}
 }

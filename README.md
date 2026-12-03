@@ -28,6 +28,7 @@ Frontend:
 ```sh
 bun install
 cp .env.example .env          # set GEMINI_API_KEY for local use
+go run ./cmd/flo -probe-models   # verify the pinned Gemini models still exist
 bun run build                # Vite bundle -> dist/
 bun run lint                 # tsc --noEmit
 ```
@@ -36,8 +37,15 @@ Backend:
 
 ```sh
 go run ./cmd/flo             # http://localhost:3000
+go run ./cmd/flo -probe-models   # probe every configured Gemini model
+go run ./cmd/flo -config-check   # print effective config with secrets redacted
+go run ./cmd/flo -healthcheck    # probe the running server's /healthz
 go test ./...
 ```
+
+The backend loads `.env` automatically at startup (from the working directory, or from `FLO_ENV_FILE` if set), so `cp .env.example .env` is enough for local runs. Variables already present in the process environment are never overwritten, so real container/shell env always wins. A missing `.env` is not an error. `-config-check` loads and validates the same config the server will use, prints it with secrets shown as `[REDACTED]`, and exits 0 (or 1 with the config error), which proves `GEMINI_API_KEY`/`FLO_DATA_KEY` were picked up without starting the server.
+
+Immediately after setting `GEMINI_API_KEY`, run `-probe-models`. It loads the same config and probes `FLO_CHAT_MODEL`, `FLO_GUEST_MODEL`, and `FLO_SEARCH_MODEL` with a text call, `FLO_IMAGE_MODEL` with an image call, `FLO_TTS_MODEL` with a TTS call, and `FLO_LIVE_MODEL` with a Live handshake, printing `name model OK (412ms)` or `FAIL <code>: <message>` per row and exiting non-zero if any probe fails. A `model_retired` error means the pinned model id was withdrawn upstream; update the matching `FLO_*_MODEL` variable.
 
 `bun run dev` starts the Vite dev server and proxies `/api` and `/live` to the Go backend (default `http://127.0.0.1:3000`, override with `FLO_BACKEND_URL`). Run `go run ./cmd/flo` in a second terminal.
 
@@ -53,6 +61,8 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `bun run build` | Build Vite static assets into `dist/` |
 | `bun run dev` | Vite dev server; proxies `/api` + `/live` to the Go backend |
 | `go run ./cmd/flo` | Run the Go backend |
+| `go run ./cmd/flo -config-check` | Validate config, print it with secrets redacted, exit 0/1 |
+| `go run ./cmd/flo -probe-models` | Probe every configured Gemini model, exit 0/1 |
 | `go test ./...` | Run Go tests |
 | `go build ./cmd/flo` | Build the Go binary |
 | `docker compose up --build -d` | Build/start the containerized app (draft) |
@@ -63,7 +73,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 |----------|----------|---------|
 | `GEMINI_API_KEY` | Yes | Server-side Gemini API key (text, TTS, Live) |
 | `APP_URL` | In AI Studio | Public URL for self-referential links / callbacks |
-| `FLO_DATA_KEY` | Yes | 32-byte base64 AES-GCM key for encrypted SQLite blobs; generate with `openssl rand -base64 32` and back it up with `/data` |
+| `FLO_DATA_KEY` | Yes | 32-byte base64 AES-GCM key for encrypted SQLite blobs; generate with `head -c32 /dev/urandom \| base64` (or `openssl rand -base64 32`) and back it up with `/data` |
 | `FLO_ADDR` | No | Listen address, default `:3000` |
 | `FLO_DB_PATH` | No | SQLite file path, default `./data/flo.sqlite` |
 | `FLO_WEB_DIR` | No | Built frontend directory, default `./dist` |
@@ -73,13 +83,16 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_BOOTSTRAP_OWNER_NAME` | No | Display name for the bootstrapped owner, default `Owner` |
 | `FLO_BOOTSTRAP_WIFE_PIN` | First run | 4-12 digit wife PIN, hashed with argon2id; used only while `users` is empty |
 | `FLO_BOOTSTRAP_WIFE_NAME` | No | Display name for the bootstrapped wife, default `Wife` |
-| `FLO_CHAT_MODEL` | No | Model id for signed-in household members, default `gemini-2.5-flash-lite` |
-| `FLO_GUEST_MODEL` | No | Lower-cost model id for guests, default `gemini-2.5-flash-lite` |
-| `FLO_TTS_MODEL` | No | Text-to-speech model id, default `gemini-2.5-flash-preview-tts` |
-| `FLO_LIVE_MODEL` | No | Native-audio Live model id (used by Phase 4), default `gemini-2.5-flash-native-audio-preview-09-2025` |
+| `FLO_CHAT_MODEL` | No | Model id for signed-in household members, default `gemini-3.5-flash-lite` |
+| `FLO_GUEST_MODEL` | No | Lower-cost model id for guests, default `gemini-3.5-flash-lite` |
+| `FLO_TTS_MODEL` | No | Text-to-speech model id, default `gemini-3.8-flash-lite-tts` |
+| `FLO_SEARCH_MODEL` | No | Gemini-grounded search model id, default `gemini-3.5-flash-lite` |
+| `FLO_IMAGE_MODEL` | No | Gemini image generation model id, default `gemini-3.1-flash-lite-image` |
+| `FLO_LIVE_MODEL` | No | Native-audio Live model id, default `gemini-3.8-live` |
 | `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Kore` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
+| `FLO_ENV_FILE` | No | Path of the dotenv file loaded at startup, default `.env` in the working directory |
 | `DISABLE_HMR` | No | Disable Vite HMR and file watching during agent edits |
 | `FLO_BACKEND_URL` | No | Dev-proxy target for Vite, default `http://127.0.0.1:3000` |
 

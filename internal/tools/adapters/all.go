@@ -14,7 +14,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/todo"
 )
 
-const fallbackModel = "gemini-2.5-flash-lite"
+const fallbackModel = "gemini-3.5-flash-lite"
 
 // Config is the subset of server configuration the adapters need.
 type Config struct {

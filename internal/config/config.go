@@ -15,17 +15,17 @@ const (
 	DefaultDBPath     = "./data/flo.sqlite"
 	DefaultWebDir     = "./dist"
 	DefaultAuthTTL    = time.Hour
-	DefaultChatModel   = "gemini-2.5-flash-lite"
-	DefaultGuestModel  = "gemini-2.5-flash-lite"
+	DefaultChatModel   = "gemini-3.5-flash-lite"
+	DefaultGuestModel  = "gemini-3.5-flash-lite"
 	DefaultSearchModel = "gemini-3.5-flash-lite"
 	DefaultImageModel  = "gemini-3.1-flash-lite-image"
-	DefaultTTSModel    = "gemini-2.5-flash-preview-tts"
+	DefaultTTSModel    = "gemini-3.8-flash-lite-tts"
 	// DefaultLiveModel is the only Live model family Flo supports today. Live
 	// voice requires a native-audio model, so it is also the guest default:
 	// guests are constrained by prompt and tool scoping, not by a cheaper
 	// (and non-audio-capable) model id. Operators can still override it with
 	// FLO_GUEST_LIVE_MODEL.
-	DefaultLiveModel      = "gemini-2.5-flash-native-audio-preview-09-2025"
+	DefaultLiveModel      = "gemini-3.8-live"
 	DefaultGuestLiveModel = DefaultLiveModel
 	DefaultTTSVoice       = "Kore"
 	DefaultTTSEnabled     = true

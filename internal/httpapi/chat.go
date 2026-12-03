@@ -162,7 +162,8 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				return
 			}
 			log.Printf("chat upstream error requestId=%s model=%s: %s", requestID, model, redactSecrets(err.Error(), cfg))
-			writeChatError(c, requestID, http.StatusBadGateway, "upstream_error", gemini.FallbackSpokenLine)
+			code, msg := gemini.ClassifyUpstreamError(err)
+			writeChatError(c, requestID, http.StatusBadGateway, code, msg)
 			return
 		}
 
