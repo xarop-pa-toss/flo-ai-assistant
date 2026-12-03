@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/images"
 	"google.golang.org/genai"
@@ -139,5 +140,52 @@ func TestImagesGenerateTable(t *testing.T) {
 				t.Fatal("successful image result has no spoken summary")
 			}
 		})
+	}
+}
+
+func TestImagesSpokenLinesFollowTurnLanguage(t *testing.T) {
+	actor := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
+	enCtx := lingo.WithLang(context.Background(), lingo.EN)
+
+	// Unconfigured.
+	r := tools.NewRegistry()
+	images.Register(r, images.New("", "test-model"))
+	pt, err := r.Invoke(context.Background(), images.ToolName, json.RawMessage(`{"prompt":"um gato"}`), actor)
+	if err != nil {
+		t.Fatalf("pt invoke: %v", err)
+	}
+	if pt.Error == nil || pt.Error.Code != "tool_not_configured" {
+		t.Fatalf("pt error = %+v, want tool_not_configured", pt.Error)
+	}
+	if want := "A geração de imagens não está configurada."; pt.Spoken != want {
+		t.Fatalf("pt spoken = %q, want %q", pt.Spoken, want)
+	}
+	en, err := r.Invoke(enCtx, images.ToolName, json.RawMessage(`{"prompt":"a cat"}`), actor)
+	if err != nil {
+		t.Fatalf("en invoke: %v", err)
+	}
+	if want := "Image generation is not configured."; en.Spoken != want {
+		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
+	}
+
+	// Success line.
+	ok := tools.NewRegistry()
+	images.Register(ok, images.NewWithGenerator(&fakeGenerator{resp: imageResponse("image/png", []byte("png"))}, "test-model"))
+	ptOK, err := ok.Invoke(context.Background(), images.ToolName, json.RawMessage(`{"prompt":"um gato"}`), actor)
+	if err != nil {
+		t.Fatalf("pt success invoke: %v", err)
+	}
+	if ptOK.Error != nil {
+		t.Fatalf("pt success error = %+v", ptOK.Error)
+	}
+	if want := "Aqui está a imagem que pediste."; ptOK.Spoken != want {
+		t.Fatalf("pt success spoken = %q, want %q", ptOK.Spoken, want)
+	}
+	enOK, err := ok.Invoke(enCtx, images.ToolName, json.RawMessage(`{"prompt":"a cat"}`), actor)
+	if err != nil {
+		t.Fatalf("en success invoke: %v", err)
+	}
+	if want := "Here is the image you asked for."; enOK.Spoken != want {
+		t.Fatalf("en success spoken = %q, want %q", enOK.Spoken, want)
 	}
 }

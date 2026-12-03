@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"google.golang.org/genai"
 )
 
@@ -258,8 +260,8 @@ func TestClientGenerateReplyAndSynthesizeWAVViaMockHTTP(t *testing.T) {
 		t.Fatalf("assistant role mapped to %v, want model", second["role"])
 	}
 
-	// Blank reply falls back to FallbackSpokenLine.
-	fallback, err := client.GenerateReply(context.Background(), "empty-model", []gemini.Message{
+	// Blank reply falls back to the language-aware FallbackSpokenLine.
+	fallback, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "empty-model", []gemini.Message{
 		{Role: "user", Content: "Hi"},
 	})
 	if err != nil {
@@ -267,6 +269,16 @@ func TestClientGenerateReplyAndSynthesizeWAVViaMockHTTP(t *testing.T) {
 	}
 	if fallback != gemini.FallbackSpokenLine {
 		t.Fatalf("fallback = %q, want %q", fallback, gemini.FallbackSpokenLine)
+	}
+	// A Portuguese turn keeps the pt-PT fallback line.
+	fallback, err = client.GenerateReply(context.Background(), "empty-model", []gemini.Message{
+		{Role: "user", Content: "Olá"},
+	})
+	if err != nil {
+		t.Fatalf("GenerateReply pt fallback error: %v", err)
+	}
+	if fallback != gemini.FallbackSpokenLinePT {
+		t.Fatalf("pt fallback = %q, want %q", fallback, gemini.FallbackSpokenLinePT)
 	}
 
 	// SynthesizeWAV strips markdown and wraps PCM16 into RIFF/WAVE.
@@ -286,5 +298,432 @@ func TestClientGenerateReplyAndSynthesizeWAVViaMockHTTP(t *testing.T) {
 	firstPart, _ := firstParts[0].(map[string]any)
 	if firstPart["text"] != "Hello world!" {
 		t.Fatalf("TTS text = %v, want %q", firstPart["text"], "Hello world!")
+	}
+}
+
+func TestFloSystemInstructionLanguageRules(t *testing.T) {
+	// Pinned so a future edit cannot silently drop the household language
+	// policy: pt-PT default, mirror the user, never mix languages.
+	wants := []string{
+		"You are Flo, a warm, friendly, and minimalist personal AI companion.",
+		"Default language: European Portuguese (pt-PT)",
+		"never Brazilian Portuguese",
+		"reply in the language of the user's last message",
+		"English only when that message is clearly English",
+		"Never mix languages inside one reply.",
+	}
+	for _, want := range wants {
+		if !strings.Contains(gemini.FloSystemInstruction, want) {
+			t.Errorf("FloSystemInstruction lost %q", want)
+		}
+	}
+}
+
+func TestFallbackSpokenLineFor(t *testing.T) {
+	// The English constant is quoted verbatim by docs/design/DESIGN.md §6.2.
+	if gemini.FallbackSpokenLine != "I'm here and listening. How can I help simplify things for you today?" {
+		t.Fatalf("English fallback changed: %q", gemini.FallbackSpokenLine)
+	}
+	if gemini.FallbackSpokenLinePT != "Estou aqui e a ouvir. Como posso simplificar o teu dia?" {
+		t.Fatalf("Portuguese fallback changed: %q", gemini.FallbackSpokenLinePT)
+	}
+	if got := gemini.FallbackSpokenLineFor(lingo.PT); got != gemini.FallbackSpokenLinePT {
+		t.Errorf("FallbackSpokenLineFor(PT) = %q", got)
+	}
+	if got := gemini.FallbackSpokenLineFor(lingo.EN); got != gemini.FallbackSpokenLine {
+		t.Errorf("FallbackSpokenLineFor(EN) = %q", got)
+	}
+	if got := gemini.FallbackSpokenLineFor(lingo.Lang("de")); got != gemini.FallbackSpokenLinePT {
+		t.Errorf("FallbackSpokenLineFor(unknown) = %q, want the pt-PT line", got)
+	}
+}
+
+// ttsLanguageCodeServer records every TTS request body and returns PCM audio.
+func ttsLanguageCodeServer(t *testing.T, requests *[]map[string]any) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		*requests = append(*requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{
+				"content": map[string]any{
+					"role": "model",
+					"parts": []map[string]any{{
+						"inlineData": map[string]any{
+							"mimeType": "audio/L16;codec=pcm;rate=24000",
+							"data":     base64.StdEncoding.EncodeToString([]byte{0x01, 0x02}),
+						},
+					}},
+				},
+			}},
+		})
+	}))
+}
+
+func speechLanguageCode(t *testing.T, req map[string]any) string {
+	t.Helper()
+	cfg, ok := req["generationConfig"].(map[string]any)
+	if !ok {
+		t.Fatalf("request has no generationConfig: %v", req)
+	}
+	speech, ok := cfg["speechConfig"].(map[string]any)
+	if !ok {
+		t.Fatalf("request has no speechConfig: %v", cfg)
+	}
+	code, _ := speech["languageCode"].(string)
+	return code
+}
+
+func TestSynthesizeWAVUsesTurnLanguage(t *testing.T) {
+	var requests []map[string]any
+	srv := ttsLanguageCodeServer(t, &requests)
+	defer srv.Close()
+
+	client := gemini.NewClientWithConfig(genai.ClientConfig{
+		APIKey:     "test-api-key",
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: srv.Client(),
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL: srv.URL,
+		},
+	})
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"default", context.Background(), lingo.SpeechPT},
+		{"english", lingo.WithLang(context.Background(), lingo.EN), lingo.SpeechEN},
+		{"configured", lingo.WithSpeechLanguage(context.Background(), "pt-BR"), "pt-BR"},
+	}
+	for _, tc := range cases {
+		if _, err := client.SynthesizeWAV(tc.ctx, "gemini-tts", "Kore", "Olá!"); err != nil {
+			t.Fatalf("%s: SynthesizeWAV error: %v", tc.name, err)
+		}
+		if got := speechLanguageCode(t, requests[len(requests)-1]); got != tc.want {
+			t.Errorf("%s: languageCode = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSynthesizeWAVDropsRejectedLanguageCode(t *testing.T) {
+	var requests []map[string]any
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		requests = append(requests, req)
+		if calls == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error": map[string]any{
+					"code":    400,
+					"message": "unsupported language code for this model",
+					"status":  "INVALID_ARGUMENT",
+				},
+			})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{
+				"content": map[string]any{
+					"role": "model",
+					"parts": []map[string]any{{
+						"inlineData": map[string]any{
+							"mimeType": "audio/L16;codec=pcm;rate=24000",
+							"data":     base64.StdEncoding.EncodeToString([]byte{0x03, 0x04}),
+						},
+					}},
+				},
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	client := gemini.NewClientWithConfig(genai.ClientConfig{
+		APIKey:     "test-api-key",
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: srv.Client(),
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL: srv.URL,
+		},
+	})
+
+	wav, err := client.SynthesizeWAV(context.Background(), "gemini-tts", "Kore", "Olá!")
+	if err != nil {
+		t.Fatalf("SynthesizeWAV error: %v", err)
+	}
+	if !gemini.IsWAV(wav) {
+		t.Fatalf("expected valid WAV output")
+	}
+	if len(requests) != 2 {
+		t.Fatalf("expected one retry, got %d call(s)", len(requests))
+	}
+	if got := speechLanguageCode(t, requests[0]); got != lingo.SpeechPT {
+		t.Errorf("first attempt languageCode = %q, want %q", got, lingo.SpeechPT)
+	}
+	if got := speechLanguageCode(t, requests[1]); got != "" {
+		t.Errorf("retry kept languageCode = %q, want it omitted", got)
+	}
+}
+
+func TestProbeTTSDropsRejectedLanguageCode(t *testing.T) {
+	var requests []map[string]any
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		requests = append(requests, req)
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error": map[string]any{
+					"code":    400,
+					"message": "unsupported language code for this model",
+					"status":  "INVALID_ARGUMENT",
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{
+				"content": map[string]any{
+					"role": "model",
+					"parts": []map[string]any{{
+						"inlineData": map[string]any{
+							"mimeType": "audio/L16;codec=pcm;rate=24000",
+							"data":     base64.StdEncoding.EncodeToString([]byte{0x05, 0x06}),
+						},
+					}},
+				},
+			}},
+		})
+	}))
+	defer srv.Close()
+
+	client := gemini.NewClientWithConfig(genai.ClientConfig{
+		APIKey:      "test-api-key",
+		Backend:     genai.BackendGeminiAPI,
+		HTTPClient:  srv.Client(),
+		HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL},
+	})
+
+	if err := client.Probe(context.Background(), "gemini-tts", gemini.ProbeTTS); err != nil {
+		t.Fatalf("Probe(tts) error: %v", err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("expected one retry, got %d call(s)", len(requests))
+	}
+	if got := speechLanguageCode(t, requests[0]); got != lingo.SpeechPT {
+		t.Errorf("first attempt languageCode = %q, want %q", got, lingo.SpeechPT)
+	}
+	if got := speechLanguageCode(t, requests[1]); got != "" {
+		t.Errorf("retry kept languageCode = %q, want it omitted", got)
+	}
+}
+
+// newReplyServer scripts the text replies of a mock generateContent endpoint and
+// records the system instruction of every call, so language repair can be
+// tested without network access.
+func newReplyServer(t *testing.T, replies ...string) (*httptest.Server, func() int, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls int
+	var systems []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			SystemInstruction struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"systemInstruction"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		mu.Lock()
+		if len(req.SystemInstruction.Parts) > 0 {
+			systems = append(systems, req.SystemInstruction.Parts[0].Text)
+		}
+		reply := ""
+		if calls < len(replies) {
+			reply = replies[calls]
+		}
+		calls++
+		mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{{
+				"content": map[string]any{
+					"role":  "model",
+					"parts": []map[string]any{{"text": reply}},
+				},
+			}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	callCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return calls
+	}
+	systemCalls := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), systems...)
+	}
+	return srv, callCount, systemCalls
+}
+
+func clientForReplyServer(srv *httptest.Server) *gemini.Client {
+	return gemini.NewClientWithConfig(genai.ClientConfig{
+		APIKey:     "test-api-key",
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: srv.Client(),
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL: srv.URL,
+		},
+	})
+}
+
+func TestGenerateReplyLanguageDirectiveFollowsTurn(t *testing.T) {
+	srv, calls, systems := newReplyServer(t, "Good morning!")
+	client := clientForReplyServer(srv)
+	messages := []gemini.Message{{Role: "user", Content: "good morning"}}
+
+	if _, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "m", messages); err != nil {
+		t.Fatalf("EN GenerateReply error: %v", err)
+	}
+	if _, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.PT), "m", messages); err != nil {
+		t.Fatalf("PT GenerateReply error: %v", err)
+	}
+	got := systems()
+	if len(got) != 2 {
+		t.Fatalf("system instructions captured = %d, want 2", len(got))
+	}
+	if calls() != 2 {
+		t.Fatalf("calls = %d, want 2", calls())
+	}
+	if !strings.HasPrefix(got[0], gemini.FloSystemInstruction) {
+		t.Fatalf("EN directive replaced the pinned FloSystemInstruction: %q", got[0])
+	}
+	if !strings.Contains(got[0], "Language for this reply: English.") {
+		t.Fatalf("EN system instruction missing English directive: %q", got[0])
+	}
+	if !strings.Contains(got[1], "Idioma desta resposta: português europeu.") {
+		t.Fatalf("PT system instruction missing Portuguese directive: %q", got[1])
+	}
+	if strings.Contains(got[1], "Language for this reply: English.") {
+		t.Fatalf("PT system instruction leaked the English directive: %q", got[1])
+	}
+}
+
+func TestGenerateReplyRepairsDriftedLanguageOnce(t *testing.T) {
+	srv, calls, systems := newReplyServer(t,
+		"Olá! Na tua lista tens leite e pão.",
+		"Good morning! Your list has milk and bread.",
+	)
+	client := clientForReplyServer(srv)
+
+	reply, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "m",
+		[]gemini.Message{{Role: "user", Content: "good morning, what is on my list"}})
+	if err != nil {
+		t.Fatalf("GenerateReply error: %v", err)
+	}
+	if reply != "Good morning! Your list has milk and bread." {
+		t.Fatalf("reply = %q, want the repaired English reply", reply)
+	}
+	if calls() != 2 {
+		t.Fatalf("calls = %d, want exactly 2 (one repair)", calls())
+	}
+	got := systems()
+	if !strings.Contains(got[1], "Your previous reply was in the wrong language.") {
+		t.Fatalf("repair call missing corrective directive: %q", got[1])
+	}
+}
+
+func TestGenerateReplyKeepsFirstReplyWhenRepairStillDrifts(t *testing.T) {
+	first := "Olá! Na tua lista tens leite e pão."
+	srv, calls, _ := newReplyServer(t, first, "Olá outra vez, a tua lista tem leite e pão.")
+	client := clientForReplyServer(srv)
+
+	reply, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "m",
+		[]gemini.Message{{Role: "user", Content: "what is on my list"}})
+	if err != nil {
+		t.Fatalf("GenerateReply error: %v", err)
+	}
+	if reply != first {
+		t.Fatalf("reply = %q, want the first reply %q", reply, first)
+	}
+	if calls() != 2 {
+		t.Fatalf("calls = %d, want exactly 2 (never a third)", calls())
+	}
+}
+
+func TestGenerateReplyDoesNotRepairMatchingLanguage(t *testing.T) {
+	srv, calls, _ := newReplyServer(t, "Good morning! Your list has milk.")
+	client := clientForReplyServer(srv)
+
+	if _, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "m",
+		[]gemini.Message{{Role: "user", Content: "what is on my list"}}); err != nil {
+		t.Fatalf("GenerateReply error: %v", err)
+	}
+	if calls() != 1 {
+		t.Fatalf("calls = %d, want 1 for a matching reply", calls())
+	}
+}
+
+func TestGenerateReplyDoesNotRepairAmbiguousShortReply(t *testing.T) {
+	srv, calls, _ := newReplyServer(t, "Ok.", "Ok.")
+	client := clientForReplyServer(srv)
+
+	reply, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.EN), "m",
+		[]gemini.Message{{Role: "user", Content: "thanks"}})
+	if err != nil {
+		t.Fatalf("GenerateReply error: %v", err)
+	}
+	if reply != "Ok." {
+		t.Fatalf("reply = %q, want %q", reply, "Ok.")
+	}
+	if calls() != 1 {
+		t.Fatalf("calls = %d, want 1: an evidence-free reply is a match", calls())
+	}
+}
+
+func TestGenerateReplyRepairsEnglishDriftOnPortugueseTurn(t *testing.T) {
+	srv, calls, _ := newReplyServer(t,
+		"Sure, I added bread to your list now.",
+		"Está feito: adicionei pão à tua lista.",
+	)
+	client := clientForReplyServer(srv)
+
+	reply, err := client.GenerateReply(lingo.WithLang(context.Background(), lingo.PT), "m",
+		[]gemini.Message{{Role: "user", Content: "adiciona pão à lista"}})
+	if err != nil {
+		t.Fatalf("GenerateReply error: %v", err)
+	}
+	if reply != "Está feito: adicionei pão à tua lista." {
+		t.Fatalf("reply = %q, want the repaired Portuguese reply", reply)
+	}
+	if calls() != 2 {
+		t.Fatalf("calls = %d, want 2", calls())
 	}
 }

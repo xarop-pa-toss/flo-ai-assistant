@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/calendar"
@@ -174,4 +175,77 @@ func TestCalendarDeleteRejectsMalformedID(t *testing.T) {
 	if approved.Error == nil || approved.Error.Code != "bad_input" {
 		t.Fatalf("approved error = %+v, want bad_input", approved.Error)
 	}
+}
+
+func TestCalendarSpokenLinesAreBilingual(t *testing.T) {
+	repo, r := fixture(t)
+	owner := actor("u_owner", auth.RoleOwner, "dev_owner")
+	enCtx := lingo.WithLang(context.Background(), lingo.EN)
+	addInput := json.RawMessage(`{"title":"Dentista","startsAt":"2030-07-02T09:00:00Z","endsAt":"2030-07-02T10:00:00Z"}`)
+
+	ptAdd, err := r.Invoke(context.Background(), calendar.ToolAdd, addInput, owner)
+	if err != nil {
+		t.Fatalf("pt add: %v", err)
+	}
+	if want := `Adicionei "Dentista" ao teu calendário.`; ptAdd.Spoken != want {
+		t.Fatalf("pt add spoken = %q, want %q", ptAdd.Spoken, want)
+	}
+	enAdd, err := r.Invoke(enCtx, calendar.ToolAdd, addInput, owner)
+	if err != nil {
+		t.Fatalf("en add: %v", err)
+	}
+	if want := `Added "Dentista" to your calendar.`; enAdd.Spoken != want {
+		t.Fatalf("en add spoken = %q, want %q", enAdd.Spoken, want)
+	}
+
+	ptList, err := r.Invoke(context.Background(), calendar.ToolList, json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("pt list: %v", err)
+	}
+	if want := "Tens 2 eventos no calendário."; ptList.Spoken != want {
+		t.Fatalf("pt list spoken = %q, want %q", ptList.Spoken, want)
+	}
+	enList, err := r.Invoke(enCtx, calendar.ToolList, json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("en list: %v", err)
+	}
+	if want := "You have 2 calendar events."; enList.Spoken != want {
+		t.Fatalf("en list spoken = %q, want %q", enList.Spoken, want)
+	}
+
+	var listed listDetail
+	if err := json.Unmarshal(ptList.Detail, &listed); err != nil {
+		t.Fatalf("decode calendar detail: %v", err)
+	}
+	events := listed.Events
+	if len(events) == 0 {
+		t.Fatalf("pt list returned no events")
+	}
+	delInput, _ := json.Marshal(map[string]string{"id": events[0].ID})
+	ptDelete, err := r.Invoke(context.Background(), calendar.ToolDelete, delInput, owner)
+	if err != nil {
+		t.Fatalf("pt delete: %v", err)
+	}
+	if ptDelete.Confirmation == nil {
+		t.Fatalf("pt delete was not gated behind confirmation")
+	}
+	if want := "Apagar o evento " + events[0].ID + " do calendário?"; ptDelete.Confirmation.Prompt != want {
+		t.Fatalf("pt confirm prompt = %q, want %q", ptDelete.Confirmation.Prompt, want)
+	}
+	enDelete, err := r.Invoke(enCtx, calendar.ToolDelete, delInput, owner)
+	if err != nil {
+		t.Fatalf("en delete: %v", err)
+	}
+	if want := "Delete calendar event " + events[0].ID + "?"; enDelete.Confirmation.Prompt != want {
+		t.Fatalf("en confirm prompt = %q, want %q", enDelete.Confirmation.Prompt, want)
+	}
+
+	approved, err := r.Manager().Approve(ptDelete.Confirmation.RequestID, owner)
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if want := `Apaguei "Dentista" do teu calendário.`; approved.Spoken != want {
+		t.Fatalf("pt delete spoken = %q, want %q", approved.Spoken, want)
+	}
+	_ = repo
 }

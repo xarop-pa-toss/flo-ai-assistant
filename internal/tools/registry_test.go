@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
@@ -298,5 +299,65 @@ func TestInvokeGuestLimitedToGuestAllowedNonDestructiveTools(t *testing.T) {
 	}
 	if result, err := r.Invoke(context.Background(), "test.guest", json.RawMessage(`{"title":"x"}`), guest); err != nil || result.Error != nil || result.Spoken != "echo x" {
 		t.Fatalf("guest allowed = %+v, err %v, want execution", result, err)
+	}
+}
+
+func TestRegistrySpokenLinesAreBilingual(t *testing.T) {
+	r := tools.NewRegistry()
+	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+
+	pt, err := r.Invoke(context.Background(), "nope.missing", json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("pt invoke: %v", err)
+	}
+	if pt.Error == nil || pt.Error.Code != "unknown_tool" {
+		t.Fatalf("pt error = %+v, want unknown_tool", pt.Error)
+	}
+	if want := "Ainda não sei fazer isso."; pt.Spoken != want {
+		t.Fatalf("pt spoken = %q, want %q", pt.Spoken, want)
+	}
+
+	en, err := r.Invoke(lingo.WithLang(context.Background(), lingo.EN), "nope.missing", json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("en invoke: %v", err)
+	}
+	if want := "I don't know how to do that yet."; en.Spoken != want {
+		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
+	}
+}
+
+// The fallback confirmation must speak a human label, never the wire tool id;
+// the id stays in the structured confirmation payload.
+func TestGenericConfirmationPromptUsesHumanLabel(t *testing.T) {
+	r := tools.NewRegistry()
+	tools.Register(r, writeTool{count: new(int32)}, tools.Spec{
+		Name:        "search.web",
+		Destructive: true,
+		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+
+	pt, err := r.Invoke(lingo.WithLang(context.Background(), lingo.PT), "search.web", json.RawMessage(`{}`), ownerActor())
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if pt.Confirmation == nil {
+		t.Fatal("destructive tool ran without confirmation")
+	}
+	if want := "Queres que eu use a pesquisa web?"; pt.Spoken != want {
+		t.Fatalf("pt spoken = %q, want %q", pt.Spoken, want)
+	}
+	if strings.Contains(pt.Spoken, "search.web") {
+		t.Fatalf("pt spoken leaked the wire id: %q", pt.Spoken)
+	}
+	if pt.Confirmation.Tool != "search.web" {
+		t.Fatalf("confirmation tool = %q, want the wire id", pt.Confirmation.Tool)
+	}
+
+	en, err := r.Invoke(lingo.WithLang(context.Background(), lingo.EN), "search.web", json.RawMessage(`{}`), ownerActor())
+	if err != nil {
+		t.Fatalf("Invoke EN: %v", err)
+	}
+	if want := "Go ahead with a web search?"; en.Spoken != want {
+		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
 	}
 }

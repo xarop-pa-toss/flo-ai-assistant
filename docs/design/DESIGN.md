@@ -349,6 +349,37 @@ sequenceDiagram
 
 Fallback spoken line: `"I'm here and listening. How can I help simplify things for you today?"`
 
+**Language rule (R-26).** Flo writes and speaks the language of the user's last
+message and defaults to European Portuguese (pt-PT) when that message is
+ambiguous or the conversation starts fresh. When she replies in Portuguese she
+uses European Portuguese — tu-form, no `você`, no Brazilian gerund
+constructions — and she never mixes languages inside one reply. The fallback
+line is localized: a Portuguese turn hears
+`"Estou aqui e a ouvir. Como posso simplificar o teu dia?"`, while
+`"I'm here and listening. How can I help simplify things for you today?"` stays
+the byte-identical English string. `FLO_TTS_LANGUAGE` (default `pt-PT`) sets
+`SpeechConfig.LanguageCode` for `/api/chat` TTS and the Live session, and the
+turn language travels on `context.Context` so tool results and confirmation
+prompts answer in the same language as the request.
+
+**Per-turn language directive (R-26).** The static language rule alone loses to
+Portuguese data in tool results, so each `/api/chat` turn composes the effective
+system instruction as the byte-identical `FloSystemInstruction` plus a directive
+naming the turn's language (`Language for this reply: English. …` /
+`Idioma desta resposta: português europeu. …`); the function-calling loop uses
+the same composed instruction. A single deterministic repair retry backs it:
+when `lingo.Detect` disagrees with the turn language — evidence-free replies
+such as `Ok.` count as a match — Flo asks once more with a corrective directive
+and keeps the retry only if it matches, otherwise returning the first reply. A
+turn therefore costs at most two reply calls, and the "never mixed" rule no
+longer depends on model obedience alone.
+
+**Known limitation: Live pins its speech language.** A Live session fixes the
+TTS language for its whole lifetime from `FLO_TTS_LANGUAGE` at handshake time,
+while typed `/api/chat` turns mirror the language per turn. An English turn
+inside a Live session therefore still uses the configured voice language; the
+session is not re-architected for per-turn language yet.
+
 ### 6.3 Authorization state
 
 ```mermaid

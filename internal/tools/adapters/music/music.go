@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/adaptutil"
@@ -44,22 +45,26 @@ type SetGain struct {
 func (*SetGain) Name() string { return ToolSetGain }
 
 func (t *SetGain) Run(ctx context.Context, in SetGainInput, actor auth.AuthSession) (tools.ToolResult, error) {
+	lang := lingo.FromContext(ctx)
 	gain, err := clampGain(in.Gain)
 	if err != nil {
-		return adaptutil.BadInput(ToolSetGain, err.Error()), nil
+		return adaptutil.BadInput(lang, ToolSetGain, err.Error()), nil
 	}
 	if strings.TrimSpace(actor.UserID) != "" && actor.Role != auth.RoleGuest && t.Store != nil {
 		if err := t.Store.SetSetting(ctx, actor.UserID, gainKey, strconv.FormatFloat(gain, 'f', -1, 64)); err != nil {
-			return adaptutil.Internal(ToolSetGain, "could not save music volume"), nil
+			return adaptutil.Internal(lang, ToolSetGain, "could not save music volume"), nil
 		}
 	}
 	t.setCurrent(gain)
-	return adaptutil.Result(ToolSetGain, "Music volume set to "+strconv.Itoa(int(math.Round(gain*100)))+" percent.", map[string]any{"gain": gain}), nil
+	percent := strconv.Itoa(int(math.Round(gain * 100)))
+	return adaptutil.Result(ToolSetGain,
+		lingo.T(lang, "Volume da música em "+percent+" por cento.", "Music volume set to "+percent+" percent."),
+		map[string]any{"gain": gain}), nil
 }
 
 // needsConfirmation treats a large gain jump in either direction as
 // destructive. The prompt names the old and new percentages.
-func (t *SetGain) needsConfirmation(_ context.Context, raw json.RawMessage, _ auth.AuthSession) (bool, string) {
+func (t *SetGain) needsConfirmation(ctx context.Context, raw json.RawMessage, _ auth.AuthSession) (bool, string) {
 	var in SetGainInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return false, ""
@@ -72,7 +77,17 @@ func (t *SetGain) needsConfirmation(_ context.Context, raw json.RawMessage, _ au
 	if math.Abs(gain-old) < largeGainJump {
 		return false, ""
 	}
-	return true, fmt.Sprintf("Set music volume from %d%% to %d%%?", int(math.Round(old*100)), int(math.Round(gain*100)))
+	lang := lingo.FromContext(ctx)
+	oldPercent, newPercent := int(math.Round(old*100)), int(math.Round(gain*100))
+	// PT distinguishes raising from lowering the volume; EN keeps one prompt.
+	if newPercent >= oldPercent {
+		return true, lingo.T(lang,
+			fmt.Sprintf("Aumentar o volume da música de %d%% para %d%%?", oldPercent, newPercent),
+			fmt.Sprintf("Set music volume from %d%% to %d%%?", oldPercent, newPercent))
+	}
+	return true, lingo.T(lang,
+		fmt.Sprintf("Baixar o volume da música de %d%% para %d%%?", oldPercent, newPercent),
+		fmt.Sprintf("Set music volume from %d%% to %d%%?", oldPercent, newPercent))
 }
 
 func (t *SetGain) roomGain() float64 {

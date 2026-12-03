@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/music"
@@ -154,5 +155,60 @@ func TestSetGainMemberLargeJumpRequiresConfirmation(t *testing.T) {
 	}
 	if result.Confirmation == nil || result.Confirmation.Prompt == "" {
 		t.Fatalf("confirmation = %+v, want a prompt for a large member gain jump", result.Confirmation)
+	}
+}
+
+func TestMusicSpokenLinesAreBilingual(t *testing.T) {
+	_, r := fixture(t)
+	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+	enCtx := lingo.WithLang(context.Background(), lingo.EN)
+
+	// A small nudge runs directly and speaks the confirmed volume.
+	ptRun, err := r.Invoke(context.Background(), music.ToolSetGain, json.RawMessage(`{"gain":0.55}`), owner)
+	if err != nil {
+		t.Fatalf("pt set_gain: %v", err)
+	}
+	if want := "Volume da música em 55 por cento."; ptRun.Spoken != want {
+		t.Fatalf("pt spoken = %q, want %q", ptRun.Spoken, want)
+	}
+	enRun, err := r.Invoke(enCtx, music.ToolSetGain, json.RawMessage(`{"gain":0.6}`), owner)
+	if err != nil {
+		t.Fatalf("en set_gain: %v", err)
+	}
+	if want := "Music volume set to 60 percent."; enRun.Spoken != want {
+		t.Fatalf("en spoken = %q, want %q", enRun.Spoken, want)
+	}
+
+	// A large jump is destructive and the prompt names both percentages.
+	ptConfirm, err := r.Invoke(context.Background(), music.ToolSetGain, json.RawMessage(`{"gain":1}`), owner)
+	if err != nil {
+		t.Fatalf("pt loud set_gain: %v", err)
+	}
+	if ptConfirm.Confirmation == nil {
+		t.Fatalf("pt loud set_gain was not gated behind confirmation")
+	}
+	if want := "Aumentar o volume da música de 60% para 100%?"; ptConfirm.Confirmation.Prompt != want {
+		t.Fatalf("pt confirm prompt = %q, want %q", ptConfirm.Confirmation.Prompt, want)
+	}
+	enConfirm, err := r.Invoke(enCtx, music.ToolSetGain, json.RawMessage(`{"gain":0}`), owner)
+	if err != nil {
+		t.Fatalf("en quiet set_gain: %v", err)
+	}
+	if enConfirm.Confirmation == nil {
+		t.Fatalf("en quiet set_gain was not gated behind confirmation")
+	}
+	if want := "Set music volume from 60% to 0%?"; enConfirm.Confirmation.Prompt != want {
+		t.Fatalf("en confirm prompt = %q, want %q", enConfirm.Confirmation.Prompt, want)
+	}
+	// Lowering the volume keeps the same numeric prompt in pt-PT.
+	ptDown, err := r.Invoke(context.Background(), music.ToolSetGain, json.RawMessage(`{"gain":0}`), owner)
+	if err != nil {
+		t.Fatalf("pt quiet set_gain: %v", err)
+	}
+	if ptDown.Confirmation == nil {
+		t.Fatalf("pt quiet set_gain was not gated behind confirmation")
+	}
+	if want := "Baixar o volume da música de 60% para 0%?"; ptDown.Confirmation.Prompt != want {
+		t.Fatalf("pt down prompt = %q, want %q", ptDown.Confirmation.Prompt, want)
 	}
 }

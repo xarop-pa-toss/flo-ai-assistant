@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"google.golang.org/genai"
 )
 
@@ -27,7 +28,7 @@ type Spec struct {
 	Destructive       bool
 	GuestAllowed      bool
 	Schema            map[string]any
-	ConfirmPrompt     func(json.RawMessage) string
+	ConfirmPrompt     func(context.Context, json.RawMessage) string
 	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
 }
 
@@ -146,30 +147,37 @@ func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclara
 // reserved for transport or internal execution problems.
 func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage, actor auth.AuthSession) (ToolResult, error) {
 	requestID := newRequestID()
+	lang := lingo.FromContext(ctx)
 	if r == nil {
-		return errorResult(requestID, name, "unknown_tool", "unknown tool: "+name, "I don't know how to do that yet."), nil
+		return errorResult(requestID, name, "unknown_tool", "unknown tool: "+name,
+			lingo.T(lang, "Ainda não sei fazer isso.", "I don't know how to do that yet.")), nil
 	}
 
 	r.mu.RLock()
 	tool, ok := r.tools[name]
 	r.mu.RUnlock()
 	if !ok {
-		return errorResult(requestID, name, "unknown_tool", "unknown tool: "+name, "I don't know how to do that yet."), nil
+		return errorResult(requestID, name, "unknown_tool", "unknown tool: "+name,
+			lingo.T(lang, "Ainda não sei fazer isso.", "I don't know how to do that yet.")), nil
 	}
 	if actor.Role == auth.RoleGuest && (!tool.spec.GuestAllowed || tool.spec.Destructive) {
-		return errorResult(requestID, name, "guest_tool_denied", "guest is not allowed to use "+name, "That is only available to household members."), nil
+		return errorResult(requestID, name, "guest_tool_denied", "guest is not allowed to use "+name,
+			lingo.T(lang, "Isso só está disponível para os membros da casa.", "That is only available to household members.")), nil
 	}
 	if !allowsSpec(tool.spec, actor) {
-		return errorResult(requestID, name, "unauthorized", "actor role is not allowed to use "+name, "That is not available for this session."), nil
+		return errorResult(requestID, name, "unauthorized", "actor role is not allowed to use "+name,
+			lingo.T(lang, "Isso não está disponível nesta sessão.", "That is not available for this session.")), nil
 	}
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
 	}
 	if err := validateSchema(tool.spec.Schema, raw); err != nil {
-		return errorResult(requestID, name, "bad_input", err.Error(), "I couldn't understand the details for that."), nil
+		return errorResult(requestID, name, "bad_input", err.Error(),
+			lingo.T(lang, "Não consegui perceber os detalhes disso.", "I couldn't understand the details for that.")), nil
 	}
 	if err := validateJSONObject(raw); err != nil {
-		return errorResult(requestID, name, "bad_input", err.Error(), "I couldn't understand the details for that."), nil
+		return errorResult(requestID, name, "bad_input", err.Error(),
+			lingo.T(lang, "Não consegui perceber os detalhes disso.", "I couldn't understand the details for that.")), nil
 	}
 
 	needsConfirmation := tool.spec.Destructive
@@ -183,14 +191,15 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 	}
 	if needsConfirmation {
 		if r.manager == nil {
-			return errorResult(requestID, name, "confirmation_unavailable", "confirmation manager unavailable", "I can't confirm that right now."), nil
+			return errorResult(requestID, name, "confirmation_unavailable", "confirmation manager unavailable",
+				lingo.T(lang, "Não consigo confirmar isso agora.", "I can't confirm that right now.")), nil
 		}
 		prompt := dynamicPrompt
 		if prompt == "" && tool.spec.ConfirmPrompt != nil {
-			prompt = strings.TrimSpace(tool.spec.ConfirmPrompt(raw))
+			prompt = strings.TrimSpace(tool.spec.ConfirmPrompt(ctx, raw))
 		}
 		if prompt == "" {
-			prompt = "Run " + name + "?"
+			prompt = genericConfirmPrompt(lang, name)
 		}
 		call := PendingCall{
 			RequestID:     requestID,
@@ -199,12 +208,14 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 			ActorUserID:   confirmationActorID(actor),
 			ActorDeviceID: actor.DeviceID,
 			Input:         append(json.RawMessage(nil), raw...),
+			Lang:          lang,
 			run: func(ctx context.Context, actor auth.AuthSession) (ToolResult, error) {
 				return r.execute(ctx, tool, requestID, raw, actor)
 			},
 		}
 		if !r.manager.Add(call) {
-			return errorResult(requestID, name, "confirmation_unavailable", "confirmation store is full", "I can't confirm that right now."), nil
+			return errorResult(requestID, name, "confirmation_unavailable", "confirmation store is full",
+				lingo.T(lang, "Não consigo confirmar isso agora.", "I can't confirm that right now.")), nil
 		}
 		return ToolResult{
 			RequestID: requestID,
@@ -225,7 +236,8 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 func (r *Registry) execute(ctx context.Context, tool registeredTool, requestID string, raw json.RawMessage, actor auth.AuthSession) (result ToolResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result = errorResult(requestID, tool.spec.Name, "internal_error", "tool panicked", "Something went wrong while I was doing that.")
+			result = errorResult(requestID, tool.spec.Name, "internal_error", "tool panicked",
+				lingo.T(lingo.FromContext(ctx), "Algo correu mal enquanto fazia isso.", "Something went wrong while I was doing that."))
 			err = nil
 		}
 	}()
@@ -322,4 +334,37 @@ func newRequestID() string {
 	}
 	n := atomic.AddUint64(&fallbackRequestCounter, 1)
 	return fmt.Sprintf("req_%016x", n)
+}
+
+// toolLabel is the human-facing name of a tool in one language. The wire id
+// stays in the structured payload, audit record, and telemetry; only this label
+// is spoken or shown in the generic confirmation prose.
+type toolLabel struct{ pt, en string }
+
+// toolLabels names the registered tools for the generic confirmation prompt.
+// A tool with a custom ConfirmPrompt or NeedsConfirmation prompt never reaches
+// it, so the entries cover the default and give an unknown tool a safe phrase.
+var toolLabels = map[string]toolLabel{
+	"todo.add":        {"um item da lista", "a to-do item"},
+	"todo.list":       {"a tua lista", "your list"},
+	"todo.complete":   {"um item da lista", "a to-do item"},
+	"todo.delete":     {"um item da lista", "a to-do item"},
+	"calendar.add":    {"o teu calendário", "your calendar"},
+	"calendar.list":   {"o teu calendário", "your calendar"},
+	"calendar.delete": {"um evento do calendário", "a calendar event"},
+	"music.set_gain":  {"o volume da música", "the music volume"},
+	"search.web":      {"a pesquisa web", "a web search"},
+	"maps.search":     {"a pesquisa de mapas", "a maps search"},
+	"images.generate": {"a geração de imagens", "an image"},
+}
+
+// genericConfirmPrompt renders the fallback confirmation for a tool that did
+// not supply one. It names the action in human terms instead of interpolating
+// the wire id ("Queres que eu use search.web?" reads like a debug message).
+func genericConfirmPrompt(lang lingo.Lang, name string) string {
+	label, ok := toolLabels[name]
+	if !ok {
+		label = toolLabel{pt: "isso", en: "that"}
+	}
+	return lingo.T(lang, "Queres que eu use "+label.pt+"?", "Go ahead with "+label.en+"?")
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/adaptutil"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/geminigen"
@@ -56,12 +57,14 @@ func NewWithGenerator(gen Generator, model string) *Tool {
 func (*Tool) Name() string { return ToolName }
 
 func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.ToolResult, error) {
+	lang := lingo.FromContext(ctx)
 	prompt, problem := adaptutil.ClampString(in.Prompt, adaptutil.MaxInputRunes)
 	if problem != "" {
-		return adaptutil.BadInput(ToolName, "prompt "+problem), nil
+		return adaptutil.BadInput(lang, ToolName, "prompt "+problem), nil
 	}
 	if !t.configured || t.gen == nil {
-		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Image generation is not configured."), nil
+		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured",
+			lingo.T(lang, "A geração de imagens não está configurada.", "Image generation is not configured.")), nil
 	}
 	resp, err := t.gen.GenerateContent(ctx, t.model,
 		[]*genai.Content{genai.NewContentFromText(prompt, genai.RoleUser)},
@@ -72,22 +75,28 @@ func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.Too
 	)
 	if err != nil {
 		if errors.Is(err, geminigen.ErrMissingAPIKey) {
-			return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Image generation is not configured."), nil
+			return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured",
+				lingo.T(lang, "A geração de imagens não está configurada.", "Image generation is not configured.")), nil
 		}
 		code, msg := gemini.ClassifyUpstreamError(err)
-		return adaptutil.Error(ToolName, code, msg, "I couldn't make that image right now."), nil
+		return adaptutil.Error(ToolName, code, msg,
+			lingo.T(lang, "Não consegui criar essa imagem agora.", "I couldn't make that image right now.")), nil
 	}
 	blob := firstImage(resp)
 	if blob == nil || len(blob.Data) == 0 {
-		return adaptutil.Error(ToolName, "tool_failed", "image response contained no inline image", "I couldn't make that image right now."), nil
+		return adaptutil.Error(ToolName, "tool_failed", "image response contained no inline image",
+			lingo.T(lang, "Não consegui criar essa imagem agora.", "I couldn't make that image right now.")), nil
 	}
 	if len(blob.Data) > maxImageBytes {
-		return adaptutil.Error(ToolName, "result_too_large", "image exceeds 8 MiB", "That image is too large to show."), nil
+		return adaptutil.Error(ToolName, "result_too_large", "image exceeds 8 MiB",
+			lingo.T(lang, "Essa imagem é demasiado grande para mostrar.", "That image is too large to show.")), nil
 	}
-	return adaptutil.Result(ToolName, "Here is the image you asked for.", map[string]any{
-		"mimeType":   blob.MIMEType,
-		"dataBase64": base64.StdEncoding.EncodeToString(blob.Data),
-	}), nil
+	return adaptutil.Result(ToolName,
+		lingo.T(lang, "Aqui está a imagem que pediste.", "Here is the image you asked for."),
+		map[string]any{
+			"mimeType":   blob.MIMEType,
+			"dataBase64": base64.StdEncoding.EncodeToString(blob.Data),
+		}), nil
 }
 
 func firstImage(resp *genai.GenerateContentResponse) *genai.Blob {

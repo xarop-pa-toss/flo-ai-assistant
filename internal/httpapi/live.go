@@ -224,7 +224,7 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		}
 	}
 
-	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice})
+	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice, Language: cfg.TTSLanguage})
 	if err != nil {
 		log.Printf("live dial error model=%s: %s", model, redactSecrets(err.Error(), cfg))
 		if errors.Is(err, gemini.ErrLiveNotConfigured) {

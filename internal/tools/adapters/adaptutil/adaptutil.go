@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
@@ -84,18 +85,22 @@ func Error(tool, code, message, spoken string) tools.ToolResult {
 	}
 }
 
-// BadInput is the standard typed validation failure.
-func BadInput(tool, message string) tools.ToolResult {
-	return Error(tool, "bad_input", message, "I couldn't understand the details for that.")
+// BadInput is the standard typed validation failure. The spoken line follows
+// the turn language carried on ctx by the caller.
+func BadInput(lang lingo.Lang, tool, message string) tools.ToolResult {
+	return Error(tool, "bad_input", message,
+		lingo.T(lang, "Não consegui perceber os detalhes disso.", "I couldn't understand the details for that."))
 }
 
 // NotFound is the standard typed missing-row failure.
-func NotFound(tool, what string) tools.ToolResult {
-	return Error(tool, "not_found", what+" was not found", "I couldn't find that.")
+func NotFound(lang lingo.Lang, tool, what string) tools.ToolResult {
+	return Error(tool, "not_found", what+" was not found",
+		lingo.T(lang, "Não encontrei isso.", "I couldn't find that."))
 }
 
 // Internal is the standard typed store/internal failure. The message must not
 // contain credentials or raw user data.
-func Internal(tool, message string) tools.ToolResult {
-	return Error(tool, "internal_error", message, "Something went wrong while I was doing that.")
+func Internal(lang lingo.Lang, tool, message string) tools.ToolResult {
+	return Error(tool, "internal_error", message,
+		lingo.T(lang, "Algo correu mal enquanto fazia isso.", "Something went wrong while I was doing that."))
 }

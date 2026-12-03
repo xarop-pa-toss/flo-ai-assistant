@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/geminigen"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/maps"
@@ -126,5 +127,30 @@ func TestMapsSearchTable(t *testing.T) {
 				t.Fatalf("queries = %v, want %v", detail.Queries, tc.wantQ)
 			}
 		})
+	}
+}
+
+func TestMapsSpokenLineFollowsTurnLanguage(t *testing.T) {
+	actor := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
+	r := tools.NewRegistry()
+	maps.Register(r, maps.New("", "test-model"))
+
+	pt, err := r.Invoke(context.Background(), maps.ToolName, json.RawMessage(`{"query":"farmácia"}`), actor)
+	if err != nil {
+		t.Fatalf("pt invoke: %v", err)
+	}
+	if pt.Error == nil || pt.Error.Code != "tool_not_configured" {
+		t.Fatalf("pt error = %+v, want tool_not_configured", pt.Error)
+	}
+	if want := "A pesquisa de mapas não está configurada."; pt.Spoken != want {
+		t.Fatalf("pt spoken = %q, want %q", pt.Spoken, want)
+	}
+
+	en, err := r.Invoke(lingo.WithLang(context.Background(), lingo.EN), maps.ToolName, json.RawMessage(`{"query":"pharmacy"}`), actor)
+	if err != nil {
+		t.Fatalf("en invoke: %v", err)
+	}
+	if want := "Maps search is not configured."; en.Spoken != want {
+		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
 	}
 }

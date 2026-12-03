@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 )
 
 const (
@@ -31,8 +32,12 @@ type PendingCall struct {
 	ActorUserID   string
 	ActorDeviceID string
 	Input         json.RawMessage
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
+	// Lang is the turn language captured when the call was queued, so the
+	// approval/cancel acknowledgement and the executed tool speak the same
+	// language as the request that queued them.
+	Lang      lingo.Lang
+	CreatedAt time.Time
+	ExpiresAt time.Time
 
 	run func(ctx context.Context, actor auth.AuthSession) (ToolResult, error)
 }
@@ -156,7 +161,7 @@ func (m *Manager) Approve(requestID string, actor auth.AuthSession) (ToolResult,
 	delete(m.pending, requestID)
 	m.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), confirmationRunTimeout)
+	ctx, cancel := context.WithTimeout(lingo.WithLang(context.Background(), call.Lang), confirmationRunTimeout)
 	defer cancel()
 	result, err := call.run(ctx, actor)
 	if err != nil {
@@ -183,7 +188,7 @@ func (m *Manager) Cancel(requestID string, actor auth.AuthSession) ToolResult {
 	return ToolResult{
 		RequestID: call.RequestID,
 		Tool:      call.Tool,
-		Spoken:    "Okay, I won't do that.",
+		Spoken:    lingo.T(call.Lang, "Está bem, não vou fazer isso.", "Okay, I won't do that."),
 		Detail:    json.RawMessage("{}"),
 	}
 }
@@ -267,7 +272,7 @@ func boundTo(call PendingCall, actor auth.AuthSession) bool {
 func confirmationNotFound(requestID string) ToolResult {
 	return ToolResult{
 		RequestID: requestID,
-		Spoken:    "That confirmation is no longer available.",
+		Spoken:    lingo.T(lingo.PT, "Essa confirmação já não está disponível.", "That confirmation is no longer available."),
 		Detail:    json.RawMessage("{}"),
 		Error: &ToolError{
 			Code:    "confirmation_not_found",

@@ -28,8 +28,11 @@ const (
 	DefaultLiveModel      = "gemini-3.8-live"
 	DefaultGuestLiveModel = DefaultLiveModel
 	DefaultTTSVoice       = "Kore"
-	DefaultTTSEnabled     = true
-	DataKeyLength         = 32
+	// DefaultTTSLanguage is the BCP-47 language of the primary household
+	// language: European Portuguese. FLO_TTS_LANGUAGE overrides it.
+	DefaultTTSLanguage = "pt-PT"
+	DefaultTTSEnabled  = true
+	DataKeyLength      = 32
 )
 
 // Config holds validated runtime configuration for the Flo backend.
@@ -51,6 +54,7 @@ type Config struct {
 	TTSModel       string
 	LiveModel      string
 	TTSVoice       string
+	TTSLanguage    string
 	TTSEnabled     bool
 	GeminiAPIKey   string
 	DataKey        []byte
@@ -70,16 +74,17 @@ func Load() (Config, error) {
 // LoadFrom reads and validates configuration using the supplied env lookup function.
 func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
-		Addr:       envOrDefault(lookup, "FLO_ADDR", DefaultAddr),
-		DBPath:     envOrDefault(lookup, "FLO_DB_PATH", DefaultDBPath),
-		WebDir:     envOrDefault(lookup, "FLO_WEB_DIR", DefaultWebDir),
-		AuthTTL:    DefaultAuthTTL,
-		ChatModel:  envOrDefault(lookup, "FLO_CHAT_MODEL", DefaultChatModel),
-		GuestModel: envOrDefault(lookup, "FLO_GUEST_MODEL", DefaultGuestModel),
-		TTSModel:   envOrDefault(lookup, "FLO_TTS_MODEL", DefaultTTSModel),
-		LiveModel:  envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
-		TTSVoice:   envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
-		TTSEnabled: DefaultTTSEnabled,
+		Addr:        envOrDefault(lookup, "FLO_ADDR", DefaultAddr),
+		DBPath:      envOrDefault(lookup, "FLO_DB_PATH", DefaultDBPath),
+		WebDir:      envOrDefault(lookup, "FLO_WEB_DIR", DefaultWebDir),
+		AuthTTL:     DefaultAuthTTL,
+		ChatModel:   envOrDefault(lookup, "FLO_CHAT_MODEL", DefaultChatModel),
+		GuestModel:  envOrDefault(lookup, "FLO_GUEST_MODEL", DefaultGuestModel),
+		TTSModel:    envOrDefault(lookup, "FLO_TTS_MODEL", DefaultTTSModel),
+		LiveModel:   envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
+		TTSVoice:    envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
+		TTSLanguage: envOrDefault(lookup, "FLO_TTS_LANGUAGE", DefaultTTSLanguage),
+		TTSEnabled:  DefaultTTSEnabled,
 	}
 	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
@@ -162,8 +167,8 @@ func (c Config) String() string {
 		return "unset"
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

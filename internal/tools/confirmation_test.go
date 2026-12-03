@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 )
 
 func pendingCall(id, userID, deviceID string, count *int32) PendingCall {
@@ -101,5 +102,71 @@ func TestManagerCapsPendingCallsPerActor(t *testing.T) {
 	}
 	if _, ok := m.Pending(ids[0]); ok {
 		t.Fatal("oldest call for actor A was not evicted")
+	}
+}
+
+func TestCancelAcknowledgesInTheQueuedLanguage(t *testing.T) {
+	m := NewManager()
+	var count int32
+	call := pendingCall("req_pt", "u_owner", "dev_owner", &count)
+	call.Lang = lingo.PT
+	if !m.Add(call) {
+		t.Fatalf("Add rejected the pending call")
+	}
+	actor := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+	if got, want := m.Cancel("req_pt", actor).Spoken, "Está bem, não vou fazer isso."; got != want {
+		t.Fatalf("pt cancel spoken = %q, want %q", got, want)
+	}
+	if count != 0 {
+		t.Fatalf("cancelled call executed %d time(s)", count)
+	}
+
+	en := pendingCall("req_en", "u_owner", "dev_owner", &count)
+	en.Lang = lingo.EN
+	if !m.Add(en) {
+		t.Fatalf("Add rejected the pending call")
+	}
+	if got, want := m.Cancel("req_en", actor).Spoken, "Okay, I won't do that."; got != want {
+		t.Fatalf("en cancel spoken = %q, want %q", got, want)
+	}
+}
+
+func TestApproveRunsWithTheQueuedLanguage(t *testing.T) {
+	m := NewManager()
+	var seen lingo.Lang
+	call := PendingCall{
+		RequestID:     "req_lang",
+		Tool:          "test.write",
+		Prompt:        "Write?",
+		ActorUserID:   "u_owner",
+		ActorDeviceID: "dev_owner",
+		Input:         json.RawMessage(`{}`),
+		Lang:          lingo.EN,
+		run: func(ctx context.Context, _ auth.AuthSession) (ToolResult, error) {
+			seen = lingo.FromContext(ctx)
+			return ToolResult{Spoken: "wrote", Detail: json.RawMessage(`{}`)}, nil
+		},
+	}
+	if !m.Add(call) {
+		t.Fatalf("Add rejected the pending call")
+	}
+	actor := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+	if _, err := m.Approve("req_lang", actor); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	if seen != lingo.EN {
+		t.Fatalf("approved run saw language %q, want %q", seen, lingo.EN)
+	}
+}
+
+func TestConfirmationNotFoundSpeaksPortugueseByDefault(t *testing.T) {
+	m := NewManager()
+	actor := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+	result := m.Cancel("req_missing", actor)
+	if result.Error == nil || result.Error.Code != "confirmation_not_found" {
+		t.Fatalf("error = %+v, want confirmation_not_found", result.Error)
+	}
+	if want := "Essa confirmação já não está disponível."; result.Spoken != want {
+		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
 	}
 }

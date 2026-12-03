@@ -65,6 +65,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.TTSVoice != DefaultTTSVoice {
 		t.Errorf("TTSVoice = %q, want %q", cfg.TTSVoice, DefaultTTSVoice)
 	}
+	if cfg.TTSLanguage != DefaultTTSLanguage {
+		t.Errorf("TTSLanguage = %q, want %q", cfg.TTSLanguage, DefaultTTSLanguage)
+	}
+	if DefaultTTSLanguage != "pt-PT" {
+		t.Errorf("DefaultTTSLanguage = %q, want pt-PT", DefaultTTSLanguage)
+	}
 	if cfg.TTSEnabled != DefaultTTSEnabled {
 		t.Errorf("TTSEnabled = %t, want %t", cfg.TTSEnabled, DefaultTTSEnabled)
 	}
@@ -92,6 +98,7 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 		"FLO_LIVE_MODEL":       "gemini-live-custom",
 		"FLO_TTS_VOICE":        "Puck",
 		"FLO_TTS_ENABLED":      "false",
+		"FLO_TTS_LANGUAGE":     "pt-BR",
 		"FLO_ALLOWED_ORIGINS":  " http://localhost:5173/ , https://flo.home ",
 		"GEMINI_API_KEY":       geminiSecret,
 		"FLO_DATA_KEY":         keyB64,
@@ -124,6 +131,9 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	if cfg.TTSVoice != "Puck" {
 		t.Errorf("TTSVoice = %q, want Puck", cfg.TTSVoice)
 	}
+	if cfg.TTSLanguage != "pt-BR" {
+		t.Errorf("TTSLanguage = %q, want pt-BR", cfg.TTSLanguage)
+	}
 	if cfg.TTSEnabled {
 		t.Errorf("TTSEnabled = true, want false")
 	}
@@ -139,7 +149,7 @@ func TestLoadCustomValuesAndRedaction(t *testing.T) {
 	}
 
 	rendered := cfg.String()
-	for _, want := range []string{"gemini-2.5-flash", "gemini-flash-custom", "gemini-tts-custom", "gemini-live-custom", "Puck"} {
+	for _, want := range []string{"gemini-2.5-flash", "gemini-flash-custom", "gemini-tts-custom", "gemini-live-custom", "Puck", "pt-BR"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("Config.String() missing %q: %s", want, rendered)
 		}

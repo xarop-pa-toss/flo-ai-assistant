@@ -18,6 +18,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
 	"google.golang.org/genai"
@@ -627,6 +628,103 @@ func TestClassifyUpstreamError(t *testing.T) {
 			}
 			if msg != tc.wantMsg {
 				t.Fatalf("message = %q, want %q", msg, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestChatMirrorsTheTurnLanguageForErrors(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "portuguese",
+			body: `{"messages":[{"role":"user","content":"Olá Flo, podes pôr leite na lista?"},{"role":"system","content":"hi"}]}`,
+			want: "Não consegui perceber quem estava a falar. Podes tentar outra vez?",
+		},
+		{
+			name: "english",
+			body: `{"messages":[{"role":"user","content":"Hey Flo, can you add milk to the list?"},{"role":"system","content":"hi"}]}`,
+			want: "I couldn't tell who was speaking. Could you try again?",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &testutil.FakeChatClient{Reply: "unused"}
+			router := newChatRouter(t, fake, nil, nil)
+			env := decodeChatError(t, postChat(t, router, tc.body))
+			if env.Error.Code != "invalid_role" {
+				t.Fatalf("code = %q, want invalid_role", env.Error.Code)
+			}
+			if env.Error.Spoken != tc.want {
+				t.Fatalf("spoken = %q, want %q", env.Error.Spoken, tc.want)
+			}
+		})
+	}
+}
+
+// langCapturingClient records the turn language and configured speech language
+// carried on the request context.
+type langCapturingClient struct {
+	lang   lingo.Lang
+	speech string
+	calls  int
+}
+
+func (c *langCapturingClient) GenerateReply(ctx context.Context, _ string, _ []gemini.Message) (string, error) {
+	c.lang = lingo.FromContext(ctx)
+	c.speech = lingo.SpeechLanguage(ctx)
+	c.calls++
+	return "Olá!", nil
+}
+
+func (c *langCapturingClient) SynthesizeWAV(context.Context, string, string, string) ([]byte, error) {
+	return nil, nil
+}
+
+func TestChatPassesTurnAndTTSLanguage(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want lingo.Lang
+	}{
+		{
+			name: "portuguese default",
+			body: `{"messages":[{"role":"user","content":"Olá Flo, podes pôr leite na lista?"}]}`,
+			want: lingo.PT,
+		},
+		{
+			name: "english mirrors",
+			body: `{"messages":[{"role":"user","content":"Hey Flo, can you add milk to the list?"}]}`,
+			want: lingo.EN,
+		},
+		{
+			name: "ambiguous defaults to pt",
+			body: `{"messages":[{"role":"user","content":"ok"}]}`,
+			want: lingo.PT,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := &langCapturingClient{}
+			router := newChatRouter(t, capture, nil, func(cfg *config.Config) {
+				cfg.TTSLanguage = "pt-PT"
+				cfg.TTSEnabled = false
+			})
+			rec := postChat(t, router, tc.body)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (body %s)", rec.Code, rec.Body.String())
+			}
+			if capture.calls != 1 {
+				t.Fatalf("GenerateReply calls = %d, want 1", capture.calls)
+			}
+			if capture.lang != tc.want {
+				t.Fatalf("turn language = %q, want %q", capture.lang, tc.want)
+			}
+			if capture.speech != "pt-PT" {
+				t.Fatalf("speech language = %q, want pt-PT", capture.speech)
 			}
 		})
 	}

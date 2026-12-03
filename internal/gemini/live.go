@@ -32,11 +32,14 @@ var (
 	ErrLiveClosed = errors.New("live session is closed")
 )
 
-// LiveConnectConfig carries the per-session model and voice chosen by the
-// HTTP layer.
+// LiveConnectConfig carries the per-session model, voice, and speech language
+// chosen by the HTTP layer.
 type LiveConnectConfig struct {
 	Model string
 	Voice string
+	// Language is the SpeechConfig.LanguageCode for the session
+	// (FLO_TTS_LANGUAGE, pt-PT by default). Empty omits the field.
+	Language string
 }
 
 // LiveEvent is one normalized event received from a Gemini Live session.
@@ -104,21 +107,14 @@ func (d *FloLiveDialer) Dial(ctx context.Context, cfg LiveConnectConfig) (LiveSe
 		return nil, fmt.Errorf("init gemini live client: %w", ErrMissingAPIKey)
 	}
 
-	session, err := d.client.Live.Connect(ctx, cfg.Model, &genai.LiveConnectConfig{
-		ResponseModalities: []genai.Modality{genai.ModalityAudio},
-		SpeechConfig: &genai.SpeechConfig{
-			VoiceConfig: &genai.VoiceConfig{
-				PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{
-					VoiceName: cfg.Voice,
-				},
-			},
-		},
-		SystemInstruction: &genai.Content{
-			Parts: []*genai.Part{genai.NewPartFromText(FloSystemInstruction)},
-		},
-		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
-		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
-	})
+	session, err := d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
+	if err != nil && strings.TrimSpace(cfg.Language) != "" && isLanguageRejection(err) {
+		// An unrecognized language code must not cost the household the
+		// session: retry once with the field omitted.
+		warnLanguageCodeFallback(cfg.Language)
+		cfg.Language = ""
+		session, err = d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("connect gemini live: %w", err)
 	}
@@ -130,6 +126,30 @@ func (d *FloLiveDialer) Dial(ctx context.Context, cfg LiveConnectConfig) (LiveSe
 	}
 	go ls.watchContext()
 	return ls, nil
+}
+
+// liveSessionConfig builds the Live handshake for one session, including the
+// speech language code that keeps synthesized audio on the household language.
+func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
+	speech := &genai.SpeechConfig{
+		VoiceConfig: &genai.VoiceConfig{
+			PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{
+				VoiceName: cfg.Voice,
+			},
+		},
+	}
+	if code := strings.TrimSpace(cfg.Language); code != "" {
+		speech.LanguageCode = code
+	}
+	return &genai.LiveConnectConfig{
+		ResponseModalities: []genai.Modality{genai.ModalityAudio},
+		SpeechConfig:       speech,
+		SystemInstruction: &genai.Content{
+			Parts: []*genai.Part{genai.NewPartFromText(FloSystemInstruction)},
+		},
+		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
+		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
+	}
 }
 
 // floLivSession adapts *genai.Session to LiveSession and normalizes server

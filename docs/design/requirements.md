@@ -1,6 +1,6 @@
 # Flo — Requirements Workpaper (DRAFT)
 
-Status: Phase 1 requirements baseline reached (R-01…R-25, D-001…D-029); runtime decisions updated for Go backend.
+Status: Phase 1 requirements baseline reached (R-01…R-26, D-001…D-029); runtime decisions updated for Go backend.
 Source: operator answers in this design session, 2026-12-02.
 
 ## Mission
@@ -36,6 +36,7 @@ A private, self-hosted, multi-user voice/chat home appliance that can safely act
 | R-23 | Full recognition consent UI: explicit enroll per person, visible capture indicator, per-person template delete, guest fallback. | No recognition capture without an enrolled, indicated session; deletion removes stored template and history reference. |
 | R-24 | Frontend remains TypeScript/React/Vite; backend is implemented in Go. | Production image contains the Go binary and built static assets, with no Node runtime serving requests. |
 | R-25 | Endpoint-by-endpoint migration from the existing Express prototype. | `/api/chat` and `/live` are moved to Go and proven before `server.ts` is deleted; UI behavior stays compatible. |
+| R-26 | Flo speaks the language of the last user turn, European Portuguese by default, never Brazilian Portuguese when speaking Portuguese; UI captions are European Portuguese. | A Portuguese turn gets pt-PT text and speech; an English turn is mirrored; a reply never mixes languages; `FLO_TTS_LANGUAGE` matches the spoken language and the localized fallback line plays per turn. |
 
 ## Constraints and non-functional notes
 

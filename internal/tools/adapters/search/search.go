@@ -8,6 +8,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/adaptutil"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/geminigen"
@@ -45,31 +46,38 @@ func NewWithGenerator(gen Generator, model string) *Tool {
 func (*Tool) Name() string { return ToolName }
 
 func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.ToolResult, error) {
+	lang := lingo.FromContext(ctx)
 	query, problem := adaptutil.ClampString(in.Query, adaptutil.MaxInputRunes)
 	if problem != "" {
-		return adaptutil.BadInput(ToolName, "query "+problem), nil
+		return adaptutil.BadInput(lang, ToolName, "query "+problem), nil
 	}
 	if !t.configured || t.gen == nil {
-		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Web search is not configured."), nil
+		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured",
+			lingo.T(lang, "A pesquisa web não está configurada.", "Web search is not configured.")), nil
 	}
 	resp, err := t.gen.GenerateContent(ctx, t.model,
 		[]*genai.Content{genai.NewContentFromText(query, genai.RoleUser)},
 		&genai.GenerateContentConfig{
-			SystemInstruction: genai.NewContentFromText("Answer the user's question with a short, factual summary in one to three sentences.", genai.Role("system")),
-			Tools:             []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}},
-			Temperature:       ptrFloat(0.2),
+			SystemInstruction: genai.NewContentFromText(lingo.T(lang,
+				"Responde à pergunta do utilizador com um resumo curto e factual, numa a três frases.",
+				"Answer the user's question with a short, factual summary in one to three sentences."), genai.Role("system")),
+			Tools:       []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}},
+			Temperature: ptrFloat(0.2),
 		},
 	)
 	if err != nil {
 		if errors.Is(err, geminigen.ErrMissingAPIKey) {
-			return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Web search is not configured."), nil
+			return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured",
+				lingo.T(lang, "A pesquisa web não está configurada.", "Web search is not configured.")), nil
 		}
 		code, msg := gemini.ClassifyUpstreamError(err)
-		return adaptutil.Error(ToolName, code, msg, "I couldn't search the web right now."), nil
+		return adaptutil.Error(ToolName, code, msg,
+			lingo.T(lang, "Não consegui pesquisar na web agora.", "I couldn't search the web right now.")), nil
 	}
 	answer := strings.TrimSpace(resp.Text())
 	if answer == "" {
-		return adaptutil.Error(ToolName, "tool_failed", "search returned no answer", "I couldn't find an answer right now."), nil
+		return adaptutil.Error(ToolName, "tool_failed", "search returned no answer",
+			lingo.T(lang, "Não encontrei uma resposta agora.", "I couldn't find an answer right now.")), nil
 	}
 	return adaptutil.Result(ToolName, answer, map[string]any{
 		"answer":  answer,

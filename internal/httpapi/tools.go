@@ -3,14 +3,39 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
 
 const maxToolBodyBytes = 1 << 20
+
+// requestLang resolves the language of one REST tool call from the
+// Accept-Language header: a primary tag whose language prefix is "en" mirrors
+// English (so "en", "en-GB" and "en-US" all match), while any other tag, an
+// empty header, or a malformed one falls back to European Portuguese, the same
+// default the chat path uses.
+func requestLang(c *gin.Context) lingo.Lang {
+	if c == nil {
+		return lingo.PT
+	}
+	tag := c.GetHeader("Accept-Language")
+	if i := strings.IndexByte(tag, ','); i >= 0 {
+		tag = tag[:i]
+	}
+	if i := strings.IndexByte(tag, ';'); i >= 0 {
+		tag = tag[:i]
+	}
+	tag = strings.TrimSpace(tag)
+	if len(tag) >= 2 && strings.EqualFold(tag[:2], "en") {
+		return lingo.EN
+	}
+	return lingo.PT
+}
 
 type toolInvokeRequest struct {
 	Tool  string          `json:"tool"`
@@ -46,7 +71,10 @@ func NewToolsHandler(registry *tools.Registry, recorders ...*telemetry.Recorder)
 			return
 		}
 		start := time.Now()
-		result, err := registry.Invoke(c.Request.Context(), body.Tool, body.Input, actor)
+		// REST callers have no decoded turn, so the language comes from the
+		// request header: an English client must not queue a PT confirmation.
+		ctx := lingo.WithLang(c.Request.Context(), requestLang(c))
+		result, err := registry.Invoke(ctx, body.Tool, body.Input, actor)
 		recordToolEvent(recorder, actor, body.Tool, result, err, time.Since(start))
 		if err != nil {
 			writeAPIError(c, http.StatusInternalServerError, "tool_failed", "the tool could not be invoked")

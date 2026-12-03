@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/todo"
@@ -181,4 +182,95 @@ func TestTodoDeleteConfirmationCancelWritesNothing(t *testing.T) {
 	if approved.Error == nil || approved.Error.Code != "confirmation_not_found" {
 		t.Fatalf("approve after cancel error = %+v", approved.Error)
 	}
+}
+
+func TestTodoSpokenLinesAreBilingual(t *testing.T) {
+	repo, r := fixture(t)
+	owner := actor("u_owner", auth.RoleOwner, "dev_owner")
+	enCtx := lingo.WithLang(context.Background(), lingo.EN)
+	addInput := json.RawMessage(`{"title":"Leite"}`)
+
+	ptAdd, err := r.Invoke(context.Background(), todo.ToolAdd, addInput, owner)
+	if err != nil {
+		t.Fatalf("pt add: %v", err)
+	}
+	if want := `Adicionei "Leite" à tua lista.`; ptAdd.Spoken != want {
+		t.Fatalf("pt add spoken = %q, want %q", ptAdd.Spoken, want)
+	}
+	enAdd, err := r.Invoke(enCtx, todo.ToolAdd, addInput, owner)
+	if err != nil {
+		t.Fatalf("en add: %v", err)
+	}
+	if want := `Added "Leite" to your list.`; enAdd.Spoken != want {
+		t.Fatalf("en add spoken = %q, want %q", enAdd.Spoken, want)
+	}
+	itemID := decodeDetail[struct {
+		Item struct {
+			ID string `json:"id"`
+		} `json:"item"`
+	}](t, ptAdd).Item.ID
+	if itemID == "" {
+		t.Fatalf("pt add returned no item id")
+	}
+
+	ptList, err := r.Invoke(context.Background(), todo.ToolList, json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("pt list: %v", err)
+	}
+	if want := "Tens 2 itens na tua lista."; ptList.Spoken != want {
+		t.Fatalf("pt list spoken = %q, want %q", ptList.Spoken, want)
+	}
+	enList, err := r.Invoke(enCtx, todo.ToolList, json.RawMessage(`{}`), owner)
+	if err != nil {
+		t.Fatalf("en list: %v", err)
+	}
+	if want := "You have 2 items on your list."; enList.Spoken != want {
+		t.Fatalf("en list spoken = %q, want %q", enList.Spoken, want)
+	}
+
+	delInput, _ := json.Marshal(map[string]string{"id": itemID})
+	ptDelete, err := r.Invoke(context.Background(), todo.ToolDelete, delInput, owner)
+	if err != nil {
+		t.Fatalf("pt delete: %v", err)
+	}
+	if ptDelete.Confirmation == nil {
+		t.Fatalf("pt delete was not gated behind confirmation")
+	}
+	if want := "Apagar o item " + itemID + " da lista?"; ptDelete.Confirmation.Prompt != want {
+		t.Fatalf("pt confirm prompt = %q, want %q", ptDelete.Confirmation.Prompt, want)
+	}
+	enDelete, err := r.Invoke(enCtx, todo.ToolDelete, delInput, owner)
+	if err != nil {
+		t.Fatalf("en delete: %v", err)
+	}
+	if want := "Delete to-do item " + itemID + "?"; enDelete.Confirmation.Prompt != want {
+		t.Fatalf("en confirm prompt = %q, want %q", enDelete.Confirmation.Prompt, want)
+	}
+
+	// The approved execution speaks the language captured when it was queued.
+	approved, err := r.Manager().Approve(ptDelete.Confirmation.RequestID, owner)
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if want := `Apaguei "Leite" da tua lista.`; approved.Spoken != want {
+		t.Fatalf("pt delete spoken = %q, want %q", approved.Spoken, want)
+	}
+
+	// Guests hear the refusal in the turn language too.
+	guest := actor("", auth.RoleGuest, "dev_guest")
+	ptGuest, err := r.Invoke(context.Background(), todo.ToolList, json.RawMessage(`{}`), guest)
+	if err != nil {
+		t.Fatalf("pt guest: %v", err)
+	}
+	if want := "Isso só está disponível para os membros da casa."; ptGuest.Spoken != want {
+		t.Fatalf("pt guest spoken = %q, want %q", ptGuest.Spoken, want)
+	}
+	enGuest, err := r.Invoke(enCtx, todo.ToolList, json.RawMessage(`{}`), guest)
+	if err != nil {
+		t.Fatalf("en guest: %v", err)
+	}
+	if want := "That is only available to household members."; enGuest.Spoken != want {
+		t.Fatalf("en guest spoken = %q, want %q", enGuest.Spoken, want)
+	}
+	_ = repo
 }

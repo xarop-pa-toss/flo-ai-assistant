@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"google.golang.org/genai"
@@ -54,10 +56,11 @@ func runToolChat(
 		contents = append(contents, genai.NewContentFromText(msg.Content, role))
 	}
 	config := &genai.GenerateContentConfig{
-		SystemInstruction: genai.NewContentFromText(gemini.FloSystemInstruction+untrustedToolInstruction, genai.Role("system")),
+		SystemInstruction: genai.NewContentFromText(gemini.SystemInstructionFor(ctx)+untrustedToolInstruction, genai.Role("system")),
 		Temperature:       floatPtr(0.7),
 		Tools:             []*genai.Tool{{FunctionDeclarations: decls}},
 	}
+	lang := lingo.FromContext(ctx)
 
 	results := make([]tools.ToolResult, 0, maxToolRounds)
 	var usage gemini.Usage
@@ -69,7 +72,15 @@ func runToolChat(
 		addGenerateContentUsage(&usage, resp)
 		calls := resp.FunctionCalls()
 		if len(calls) == 0 {
-			return strings.TrimSpace(resp.Text()), results, usage, nil
+			reply := strings.TrimSpace(resp.Text())
+			if reply != "" && gemini.ReplyLanguageMismatch(lang, reply) {
+				repaired, ok := repairToolReply(ctx, caller, model, contents, reply, lang)
+				if ok {
+					addGenerateContentUsage(&usage, repaired)
+					return strings.TrimSpace(repaired.Text()), results, usage, nil
+				}
+			}
+			return reply, results, usage, nil
 		}
 		if len(resp.Candidates) > 0 && resp.Candidates[0] != nil && resp.Candidates[0].Content != nil {
 			contents = append(contents, resp.Candidates[0].Content)
@@ -86,7 +97,7 @@ func runToolChat(
 			callStart := time.Now()
 			result, err := registry.Invoke(ctx, call.Name, args, actor)
 			if err != nil {
-				result = toolTransportFailure(call.Name)
+				result = toolTransportFailure(ctx, call.Name)
 			}
 			recordToolEvent(recorder, actor, call.Name, result, err, time.Since(callStart))
 			results = append(results, result)
@@ -117,7 +128,44 @@ func runToolChat(
 	if reply == "" {
 		reply = "I finished the tool calls, but I don't have anything to add."
 	}
+	if gemini.ReplyLanguageMismatch(lang, reply) {
+		if repaired, ok := repairToolReply(ctx, caller, model, contents, reply, lang); ok {
+			addGenerateContentUsage(&usage, repaired)
+			reply = strings.TrimSpace(repaired.Text())
+		}
+	}
 	return reply, results, usage, nil
+}
+
+// repairToolReply makes the single allowed language-repair call for the
+// function-calling path, which never goes through GenerateReply: the drifted
+// reply is replayed as a model turn and the corrective directive goes into the
+// system instruction, without tools so the retry cannot start another round.
+// It reports false when the retry failed or still drifted; the caller keeps the
+// first reply then, so a repair can never fail or lengthen the turn.
+func repairToolReply(ctx context.Context, caller gemini.FunctionCaller, model string, contents []*genai.Content, reply string, lang lingo.Lang) (*genai.GenerateContentResponse, bool) {
+	retryContents := make([]*genai.Content, 0, len(contents)+2)
+	retryContents = append(retryContents, contents...)
+	retryContents = append(retryContents,
+		genai.NewContentFromText(reply, genai.RoleModel),
+		genai.NewContentFromText(lingo.T(lang, "Responde outra vez, só em português europeu.", "Answer again, in English only."), genai.RoleUser),
+	)
+	retryCfg := &genai.GenerateContentConfig{
+		SystemInstruction: genai.NewContentFromText(gemini.CorrectionDirective(lang)+"\n\n"+gemini.SystemInstructionFor(ctx), genai.Role("system")),
+		Temperature:       floatPtr(0.7),
+	}
+	resp, err := caller.GenerateContent(ctx, model, retryContents, retryCfg)
+	if err != nil {
+		log.Printf("chat tool reply language repair lang=%s outcome=retry_failed err=%v", lang, err)
+		return nil, false
+	}
+	retried := strings.TrimSpace(resp.Text())
+	if retried == "" || gemini.ReplyLanguageMismatch(lang, retried) {
+		log.Printf("chat tool reply language repair lang=%s outcome=kept_first", lang)
+		return nil, false
+	}
+	log.Printf("chat tool reply language repair lang=%s outcome=repaired", lang)
+	return resp, true
 }
 
 // modelFacingToolPayload builds the bounded, untrusted-enveloped function
@@ -309,10 +357,11 @@ func addGenerateContentUsage(total *gemini.Usage, resp *genai.GenerateContentRes
 	total.OutputTokens += int(resp.UsageMetadata.CandidatesTokenCount)
 }
 
-func toolTransportFailure(name string) tools.ToolResult {
+func toolTransportFailure(ctx context.Context, name string) tools.ToolResult {
 	return tools.ToolResult{
-		Tool:   name,
-		Spoken: "Something went wrong while I was doing that.",
+		Tool: name,
+		Spoken: lingo.T(lingo.FromContext(ctx),
+			"Algo correu mal enquanto fazia isso.", "Something went wrong while I was doing that."),
 		Detail: json.RawMessage("{}"),
 		Error:  &tools.ToolError{Code: "tool_failed", Message: fmt.Sprintf("tool %s failed to execute", name)},
 	}

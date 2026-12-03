@@ -16,6 +16,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -29,6 +30,11 @@ const (
 	maxChatMessages     = 50
 	maxChatContentRunes = 8000
 )
+
+// upstreamSpokenPT is what the household hears when a model call fails. The
+// classified diagnostic (which names env vars and models) is operator-facing:
+// it goes to the server log with the request id and never to the UI.
+const upstreamSpokenPT = "Estou com dificuldade em ligar-me ao serviço neste momento. Tenta outra vez daqui a pouco."
 
 // ChatTimeout bounds a single Gemini text call. Exported so tests can shorten it.
 var ChatTimeout = 30 * time.Second
@@ -92,22 +98,30 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			var maxErr *http.MaxBytesError
 			if errors.As(err, &maxErr) {
 				writeChatError(c, requestID, http.StatusRequestEntityTooLarge, "body_too_large",
-					"That message was too large for me to read. Could you shorten it?")
+					lingo.T(lingo.PT, "Essa mensagem é longa demais para eu ler. Podes encurtá-la?",
+						"That message was too large for me to read. Could you shorten it?"))
 				return
 			}
+			// No turn exists yet, so this one is always pt-PT.
 			writeChatError(c, requestID, http.StatusBadRequest, "invalid_json",
-				"I couldn't read that message. Could you say it again?")
+				"Não consegui ler essa mensagem. Podes dizer outra vez?")
 			return
 		}
 
+		// The turn language is decided once, from the last user turn: Flo
+		// mirrors the language she is addressed in and defaults to pt-PT.
+		lang := lingo.Detect(lastUserText(payload.Messages))
+
 		if len(payload.Messages) == 0 {
 			writeChatError(c, requestID, http.StatusBadRequest, "empty_messages",
-				"I didn't catch any message. Could you say that again?")
+				lingo.T(lang, "Não apanhei nenhuma mensagem. Podes repetir?",
+					"I didn't catch any message. Could you say that again?"))
 			return
 		}
 		if len(payload.Messages) > maxChatMessages {
 			writeChatError(c, requestID, http.StatusBadRequest, "bad_request",
-				"That conversation is too long for one turn. Please start a shorter one.")
+				lingo.T(lang, "Essa conversa é longa demais para uma só vez. Começa uma mais curta, por favor.",
+					"That conversation is too long for one turn. Please start a shorter one."))
 			return
 		}
 
@@ -116,17 +130,20 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			role := strings.ToLower(strings.TrimSpace(msg.Role))
 			if role != "user" && role != "assistant" {
 				writeChatError(c, requestID, http.StatusBadRequest, "invalid_role",
-					"I couldn't tell who was speaking. Could you try again?")
+					lingo.T(lang, "Não consegui perceber quem estava a falar. Podes tentar outra vez?",
+						"I couldn't tell who was speaking. Could you try again?"))
 				return
 			}
 			if strings.TrimSpace(msg.Content) == "" {
 				writeChatError(c, requestID, http.StatusBadRequest, "empty_content",
-					"I didn't catch that message. Could you say it again?")
+					lingo.T(lang, "Não apanhei essa mensagem. Podes dizer outra vez?",
+						"I didn't catch that message. Could you say it again?"))
 				return
 			}
 			if utf8.RuneCountInString(msg.Content) > maxChatContentRunes {
 				writeChatError(c, requestID, http.StatusBadRequest, "bad_request",
-					"One of those messages is too long for me to read. Could you shorten it?")
+					lingo.T(lang, "Uma dessas mensagens é longa demais para eu ler. Podes encurtá-la?",
+						"One of those messages is too long for me to read. Could you shorten it?"))
 				return
 			}
 			messages = append(messages, gemini.Message{Role: role, Content: msg.Content})
@@ -138,7 +155,11 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			model = cfg.GuestModel
 		}
 
-		replyCtx, cancelReply := context.WithTimeout(c.Request.Context(), ChatTimeout)
+		// One context carries both the turn language (for tools) and the
+		// configured TTS language code (for spoken audio).
+		baseCtx := lingo.WithLang(lingo.WithSpeechLanguage(c.Request.Context(), cfg.TTSLanguage), lang)
+
+		replyCtx, cancelReply := context.WithTimeout(baseCtx, ChatTimeout)
 		defer cancelReply()
 
 		modelStart := time.Now()
@@ -171,24 +192,29 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				log.Printf("chat api key missing requestId=%s model=%s", requestID, model)
 				recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "api_key_missing")
 				writeChatError(c, requestID, http.StatusServiceUnavailable, "api_key_missing",
-					"Flo's AI backend is not configured yet. Please ask the household operator to add the Gemini API key.")
+					lingo.T(lang, "O backend de IA da Flo ainda não está configurado. Pede ao responsável da casa para adicionar a chave da API Gemini.",
+						"Flo's AI backend is not configured yet. Please ask the household operator to add the Gemini API key."))
 				return
 			}
-			log.Printf("chat upstream error requestId=%s model=%s: %s", requestID, model, redactSecrets(err.Error(), cfg))
 			code, msg := gemini.ClassifyUpstreamError(err)
+			log.Printf("chat upstream error requestId=%s model=%s code=%s: %s", requestID, model, code, redactSecrets(err.Error(), cfg))
 			recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, code)
 			status := http.StatusBadGateway
 			if code == gemini.CodeTimeout {
 				status = http.StatusGatewayTimeout
 			}
-			writeChatError(c, requestID, status, code, msg)
+			// The household hears a short sentence in the turn language, never
+			// the operator diagnostic naming env vars and models: that stays in
+			// the server log above with the request id. Codes never change;
+			// English turns keep the classified English message.
+			writeChatError(c, requestID, status, code, lingo.T(lang, upstreamSpokenPT, msg))
 			return
 		}
 		withAudio := payload.AudioRequested()
 
 		audioWavBase64 := ""
 		if withAudio && cfg.TTSEnabled {
-			ttsCtx, cancelTTS := context.WithTimeout(c.Request.Context(), TTSTimeout)
+			ttsCtx, cancelTTS := context.WithTimeout(baseCtx, TTSTimeout)
 			wav, ttsErr := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
 			cancelTTS()
 			if ttsErr != nil {
@@ -213,7 +239,8 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 					if errors.Is(err, store.ErrConversationGone) {
 						log.Printf("chat history gone requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
 						writeChatRetryableError(c, requestID, http.StatusConflict, "conversation_gone",
-							"That conversation expired before I could save it. Please try again.")
+							lingo.T(lang, "Essa conversa expirou antes de eu a conseguir guardar. Tenta outra vez.",
+								"That conversation expired before I could save it. Please try again."))
 						return
 					}
 					log.Printf("chat history persist warning requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
@@ -232,6 +259,18 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "")
 		c.JSON(http.StatusOK, response)
 	}
+}
+
+// lastUserText returns the most recent user-authored content in the payload.
+// It seeds the turn language for errors raised before the messages are
+// normalized into gemini.Message values.
+func lastUserText(msgs []ChatMessage) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if strings.EqualFold(strings.TrimSpace(msgs[i].Role), "user") {
+			return msgs[i].Content
+		}
+	}
+	return ""
 }
 
 func writeChatError(c *gin.Context, requestID string, status int, code, spoken string) {

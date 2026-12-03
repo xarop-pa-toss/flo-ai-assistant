@@ -271,3 +271,45 @@ func TestToolsRequireSession(t *testing.T) {
 		t.Fatalf("status = %d body=%v, want 401", status, payload)
 	}
 }
+
+// REST tool callers have no decoded chat turn, so Accept-Language decides the
+// spoken language instead of the pt-PT default.
+func TestToolsHTTPAcceptLanguageSelectsSpokenLanguage(t *testing.T) {
+	env := newToolsEnv(t)
+	env.session(t, "sess_owner", "u_owner", "dev_owner", false)
+
+	spoken := func(accept string) string {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"tool": "todo.list", "input": map[string]any{}})
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/tools", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Flo-Device", "dev_owner")
+		if accept != "" {
+			req.Header.Set("Accept-Language", accept)
+		}
+		req.AddCookie(&http.Cookie{Name: httpapi.SessionCookieName, Value: "sess_owner"})
+		w := httptest.NewRecorder()
+		env.router.ServeHTTP(w, req)
+		var payload map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode response %q: %v", w.Body.String(), err)
+		}
+		got, _ := resultOf(t, payload)["spoken"].(string)
+		return got
+	}
+
+	cases := []struct{ accept, want string }{
+		{"en", "You have nothing on your list."},
+		{"en-GB,en;q=0.9", "You have nothing on your list."},
+		{"pt-PT", "Não tens nada na tua lista."},
+		{"", "Não tens nada na tua lista."},
+	}
+	for _, tc := range cases {
+		if got := spoken(tc.accept); got != tc.want {
+			t.Errorf("Accept-Language %q: spoken = %q, want %q", tc.accept, got, tc.want)
+		}
+	}
+}
