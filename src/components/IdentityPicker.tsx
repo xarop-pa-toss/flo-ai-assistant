@@ -1,5 +1,6 @@
 import React from "react";
 import { AuthConfig, AuthMode } from "../auth/session";
+import { fmt, pt } from "../ui/strings";
 
 export interface IdentityPickerProps {
   config: AuthConfig | null;
@@ -12,11 +13,7 @@ export interface IdentityPickerProps {
   onGuest: () => void;
 }
 
-const MODE_HINTS: Record<AuthMode, string> = {
-  dialogue:
-    "One person at a time; Flo asks who is speaking before acting.",
-  open: "Everyone can talk; each person authorizes their own private actions.",
-};
+const MODE_HINTS: Record<AuthMode, string> = pt.identity.hints;
 
 export function IdentityPicker({
   config,
@@ -29,29 +26,29 @@ export function IdentityPicker({
   onGuest,
 }: IdentityPickerProps) {
   return (
-    <section className="space-y-4" aria-label="Choose who is signing in">
+    <section className="space-y-4" aria-label={pt.identity.aria}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-          Household
+          {pt.identity.household}
         </h2>
         {config && (
           <span className="font-mono text-[10px] text-neutral-400">
-            {config.ttlMinutes} min session
+            {fmt(pt.identity.sessionMinutes, { ttl: config.ttlMinutes })}
           </span>
         )}
       </div>
 
       {loading ? (
         <p className="font-mono text-xs text-neutral-500">
-          checking session…
+          {pt.identity.checking}
         </p>
       ) : !config ? (
         <p className="font-mono text-xs text-neutral-500">
-          Household list unavailable. Try again.
+          {pt.identity.unavailable}
         </p>
       ) : config.users.length === 0 ? (
         <p className="font-mono text-xs text-neutral-500">
-          No household members are configured.
+          {pt.identity.none}
         </p>
       ) : (
         <div className="space-y-2">
@@ -78,7 +75,7 @@ export function IdentityPicker({
                     selected ? "text-neutral-300" : "text-neutral-500"
                   }`}
                 >
-                  {user.role}
+                  {pt.identity.roles[user.role]}
                 </span>
               </button>
             );
@@ -93,20 +90,20 @@ export function IdentityPicker({
           disabled={disabled}
           className="w-full flex items-center justify-between gap-3 border border-neutral-900 bg-white px-4 py-3 text-left text-neutral-950 transition-colors hover:bg-neutral-50 cursor-pointer disabled:opacity-40 disabled:cursor-default"
         >
-          <span className="font-sans text-sm">Continue as guest</span>
+          <span className="font-sans text-sm">{pt.identity.guest}</span>
           <span className="font-mono text-[10px] text-neutral-500">
-            limited · no history
+            {pt.identity.guestHint}
           </span>
         </button>
       )}
 
       <div className="space-y-2">
         <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-          Mode
+          {pt.identity.mode}
         </span>
         <div
           role="group"
-          aria-label="Conversation mode"
+          aria-label={pt.identity.modeAria}
           className="grid grid-cols-2 gap-2"
         >
           {(["dialogue", "open"] as const).map((value) => {
@@ -124,7 +121,7 @@ export function IdentityPicker({
                     : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-950"
                 }`}
               >
-                {value}
+                {pt.identity.modes[value]}
               </button>
             );
           })}

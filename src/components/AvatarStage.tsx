@@ -4,6 +4,7 @@ import {
   AvatarMode,
   LiveConnectionStatus,
 } from "../types";
+import { fmt, pt } from "../ui/strings";
 
 export const AVATAR_FRAMES: Record<
   AvatarFrameKey,
@@ -11,27 +12,27 @@ export const AVATAR_FRAMES: Record<
 > = {
   base: {
     src: "/assets/aistudio/FLO_body_2a25ba3d.png",
-    label: "Idle / Smile",
+    label: pt.avatar.frames.base,
   },
   talk_mid: {
     src: "/assets/aistudio/flo_talk_mid.png",
-    label: "Speak (Mid)",
+    label: pt.avatar.frames.talk_mid,
   },
   talk_open: {
     src: "/assets/aistudio/flo_talk_open.png",
-    label: "Speak (Wide)",
+    label: pt.avatar.frames.talk_open,
   },
   talk_o: {
     src: "/assets/aistudio/flo_talk_o.png",
-    label: "Speak (O)",
+    label: pt.avatar.frames.talk_o,
   },
   listening: {
     src: "/assets/aistudio/flo_listening.png",
-    label: "Listening / Blink",
+    label: pt.avatar.frames.listening,
   },
   thinking: {
     src: "/assets/aistudio/flo_thinking.png",
-    label: "Thinking",
+    label: pt.avatar.frames.thinking,
   },
 };
 
@@ -175,16 +176,18 @@ export function AvatarStage({
 
   const statusText =
     manualFrameOverride !== null
-      ? `Previewing: ${AVATAR_FRAMES[manualFrameOverride].label}`
+      ? fmt(pt.avatar.status.previewing, {
+          label: AVATAR_FRAMES[manualFrameOverride].label,
+        })
       : connectionStatus === "connecting"
-      ? "Connecting..."
+      ? pt.avatar.status.connecting
       : avatarMode === "speaking"
-      ? "Speaking"
+      ? pt.avatar.status.speaking
       : avatarMode === "thinking"
-      ? "Thinking..."
+      ? pt.avatar.status.thinking
       : avatarMode === "listening"
-      ? "Listening"
-      : "Tap microphone to talk";
+      ? pt.avatar.status.listening
+      : pt.avatar.status.idle;
 
   // Subtle discrete step offset for authentic choppy stop-motion character movement
   const frameStepOffset =
@@ -215,8 +218,8 @@ export function AvatarStage({
         aria-label={
           interactive
             ? isMicActive
-              ? "Stop listening"
-              : "Start listening"
+              ? pt.avatar.stopListening
+              : pt.avatar.startListening
             : undefined
         }
         aria-hidden={interactive ? undefined : true}

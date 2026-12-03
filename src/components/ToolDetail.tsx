@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ToolResult } from "../types";
+import { fmt, pt } from "../ui/strings";
 
 export interface ToolDetailProps {
   result: ToolResult;
@@ -73,12 +74,12 @@ export function ToolDetail({ result }: ToolDetailProps) {
       : detailText;
 
   const isError = Boolean(result.error);
-  const toolName = result.tool.trim() || "tool";
+  const toolName = result.tool.trim() || pt.common.toolFallback;
 
   return (
     <article
       className="w-full select-text"
-      aria-label={`Tool result: ${toolName}`}
+      aria-label={fmt(pt.tool.resultAria, { tool: toolName })}
     >
       <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wide text-neutral-500">
         <span aria-hidden="true">{isError ? "×" : "—"}</span>
@@ -87,7 +88,7 @@ export function ToolDetail({ result }: ToolDetailProps) {
 
       <p className="mt-1 text-sm leading-relaxed text-neutral-900 break-words">
         {result.spoken.trim() ||
-          (isError ? "The tool did not complete." : "Done.")}
+          (isError ? pt.tool.incomplete : pt.tool.done)}
       </p>
 
       {result.error && (
@@ -101,8 +102,10 @@ export function ToolDetail({ result }: ToolDetailProps) {
           </p>
           <p className="mt-1 text-[10px] text-neutral-600 break-words">
             {[
-              result.error.code ? `code: ${result.error.code}` : null,
-              `req: ${result.requestId || "—"}`,
+              result.error.code
+                ? `${pt.common.codeLabel}: ${result.error.code}`
+                : null,
+              `${pt.common.requestLabel}: ${result.requestId || "—"}`,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -114,7 +117,7 @@ export function ToolDetail({ result }: ToolDetailProps) {
         <figure className="mt-2 border border-neutral-900 bg-white p-1">
           <img
             src={`data:${image.mimeType};base64,${image.dataBase64}`}
-            alt={`${toolName} image result`}
+            alt={fmt(pt.tool.imageAlt, { tool: toolName })}
             className="block w-full h-auto grayscale contrast-125"
             referrerPolicy="no-referrer"
           />
@@ -134,7 +137,7 @@ export function ToolDetail({ result }: ToolDetailProps) {
                 className="font-mono text-[10px] text-neutral-600 underline hover:text-neutral-950 cursor-pointer"
                 aria-expanded={expanded}
               >
-                {expanded ? "[ less ]" : "[ more ]"}
+                {expanded ? pt.tool.less : pt.tool.more}
               </button>
             </div>
           )}

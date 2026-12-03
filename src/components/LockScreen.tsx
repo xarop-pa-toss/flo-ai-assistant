@@ -3,6 +3,7 @@ import { AuthConfig, AuthMode } from "../auth/session";
 import { AvatarStage } from "./AvatarStage";
 import { IdentityPicker } from "./IdentityPicker";
 import { PinPad } from "./PinPad";
+import { fmt, pt } from "../ui/strings";
 
 export interface LockScreenProps {
   config: AuthConfig | null;
@@ -92,7 +93,7 @@ export function LockScreen({
             flo
           </p>
           <h1 className="mt-2 font-sans text-xl font-semibold tracking-tight">
-            Who is signing in?
+            {pt.lock.heading}
           </h1>
         </header>
 
@@ -117,8 +118,8 @@ export function LockScreen({
                 busy={pending}
                 caption={
                   selectedUser
-                    ? `PIN for ${selectedUser.displayName}`
-                    : "Choose a member first"
+                    ? fmt(pt.lock.pinFor, { name: selectedUser.displayName })
+                    : pt.lock.chooseMember
                 }
               />
             </React.Fragment>
@@ -140,7 +141,7 @@ export function LockScreen({
             onClick={onRetry}
             className="mt-3 font-mono text-[11px] text-neutral-900 underline hover:bg-neutral-100 cursor-pointer"
           >
-            [ retry ]
+            {pt.lock.retry}
           </button>
         )}
       </div>

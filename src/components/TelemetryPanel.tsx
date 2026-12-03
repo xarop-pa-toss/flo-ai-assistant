@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { ChatApiError, fetchTelemetry } from "../api/client";
 import { SessionExpiredError } from "../auth/session";
+import { fmt, pt } from "../ui/strings";
 import {
   TelemetryDay,
   TelemetryErrorRow,
@@ -73,7 +74,7 @@ function EmptyRow({ span }: { span: number }) {
   return (
     <tr className="border-b border-black/20">
       <td colSpan={span} className="py-1 pr-2 text-neutral-500">
-        (none)
+        {pt.usage.none}
       </td>
     </tr>
   );
@@ -84,11 +85,11 @@ function DaysTable({ rows }: { rows: TelemetryDay[] }) {
     <table className="w-full border-collapse font-mono text-[11px] text-neutral-900 tabular-nums">
       <thead>
         <tr className="border-b border-black/20 text-[10px] uppercase tracking-wide text-neutral-500">
-          <HeadCell>day</HeadCell>
-          <HeadCell align="right">events</HeadCell>
-          <HeadCell align="right">in</HeadCell>
-          <HeadCell align="right">out</HeadCell>
-          <HeadCell align="right">p50 / p95</HeadCell>
+          <HeadCell>{pt.usage.headers.day}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.events}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.input}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.output}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.latency}</HeadCell>
         </tr>
       </thead>
       <tbody>
@@ -117,11 +118,11 @@ function ModelsTable({ rows }: { rows: TelemetryModelRow[] }) {
     <table className="w-full border-collapse font-mono text-[11px] text-neutral-900 tabular-nums">
       <thead>
         <tr className="border-b border-black/20 text-[10px] uppercase tracking-wide text-neutral-500">
-          <HeadCell>model</HeadCell>
-          <HeadCell align="right">events</HeadCell>
-          <HeadCell align="right">in</HeadCell>
-          <HeadCell align="right">out</HeadCell>
-          <HeadCell align="right">p50 / p95</HeadCell>
+          <HeadCell>{pt.usage.headers.model}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.events}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.input}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.output}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.latency}</HeadCell>
         </tr>
       </thead>
       <tbody>
@@ -150,10 +151,10 @@ function ToolsTable({ rows }: { rows: TelemetryToolRow[] }) {
     <table className="w-full border-collapse font-mono text-[11px] text-neutral-900 tabular-nums">
       <thead>
         <tr className="border-b border-black/20 text-[10px] uppercase tracking-wide text-neutral-500">
-          <HeadCell>tool</HeadCell>
-          <HeadCell align="right">events</HeadCell>
-          <HeadCell align="right">failures</HeadCell>
-          <HeadCell align="right">p50 / p95</HeadCell>
+          <HeadCell>{pt.usage.headers.tool}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.events}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.failures}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.latency}</HeadCell>
         </tr>
       </thead>
       <tbody>
@@ -181,8 +182,8 @@ function ErrorsTable({ rows }: { rows: TelemetryErrorRow[] }) {
     <table className="w-full border-collapse font-mono text-[11px] text-neutral-900 tabular-nums">
       <thead>
         <tr className="border-b border-black/20 text-[10px] uppercase tracking-wide text-neutral-500">
-          <HeadCell>code</HeadCell>
-          <HeadCell align="right">events</HeadCell>
+          <HeadCell>{pt.usage.headers.code}</HeadCell>
+          <HeadCell align="right">{pt.usage.headers.events}</HeadCell>
         </tr>
       </thead>
       <tbody>
@@ -259,7 +260,7 @@ export function TelemetryPanel({
           onSessionExpiredRef.current?.();
         } else {
           setFailure({
-            message: err instanceof Error ? err.message : "telemetry failed",
+            message: err instanceof Error ? err.message : pt.usage.fallbackError,
           });
         }
       } finally {
@@ -283,16 +284,16 @@ export function TelemetryPanel({
   return (
     <aside
       className="fixed inset-y-0 right-0 z-30 w-full sm:w-96 bg-white border-l-2 border-neutral-950 flex flex-col"
-      aria-label="Household usage"
+      aria-label={pt.usage.aria}
     >
       <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
         <span className="font-sans text-sm font-semibold text-neutral-950">
-          usage
+          {pt.usage.title}
         </span>
         <button
           onClick={onClose}
           className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
-          aria-label="Close usage panel"
+          aria-label={pt.usage.closeAria}
         >
           <X className="w-4 h-4" />
         </button>
@@ -313,7 +314,7 @@ export function TelemetryPanel({
                   : "border-black/20 bg-white text-neutral-900 hover:bg-neutral-50"
               }`}
             >
-              [ {value}d ]
+              {fmt(pt.usage.window, { days: value })}
             </button>
           );
         })}
@@ -321,18 +322,22 @@ export function TelemetryPanel({
 
       <div className="flex-1 overflow-y-auto p-5 space-y-5 select-text">
         {loading && (
-          <p className="font-mono text-xs text-neutral-500">loading…</p>
+          <p className="font-mono text-xs text-neutral-500">
+            {pt.usage.loading}
+          </p>
         )}
 
         {!loading && guestForbidden && (
           <p className="font-mono text-xs text-neutral-600 leading-relaxed">
-            guests don't see household numbers.
+            {pt.usage.guestForbidden}
           </p>
         )}
 
         {!loading && !guestForbidden && failure && (
           <div className="space-y-1">
-            <p className="font-mono text-xs text-neutral-900">unavailable</p>
+            <p className="font-mono text-xs text-neutral-900">
+              {pt.usage.unavailable}
+            </p>
             <p className="font-mono text-[10px] text-neutral-500 break-words">
               {[failure.code, failure.message].filter(Boolean).join(" · ")}
             </p>
@@ -341,39 +346,46 @@ export function TelemetryPanel({
 
         {!loading && !failure && summary && (
           <>
-            <section aria-label="Window totals" className="space-y-1">
+            <section aria-label={pt.usage.totalsAria} className="space-y-1">
               <p className="font-mono text-[11px] text-neutral-900">
-                events {summary.totalEvents} · household{" "}
-                {summary.householdEvents} · guest {summary.guestEvents}
+                {fmt(pt.usage.totals, {
+                  total: summary.totalEvents,
+                  household: summary.householdEvents,
+                  guests: summary.guestEvents,
+                })}
               </p>
               <p className="font-mono text-[10px] text-neutral-500 break-words">
-                window {summary.windowDays}d from{" "}
-                {formatOperatorTimestamp(summary.windowStart)}
+                {fmt(pt.usage.windowLine, {
+                  days: summary.windowDays,
+                  start: formatOperatorTimestamp(summary.windowStart),
+                })}
               </p>
             </section>
 
-            <section aria-label="Per-day usage">
-              <h2 className={captionClass()}>day</h2>
+            <section aria-label={pt.usage.perDayAria}>
+              <h2 className={captionClass()}>{pt.usage.headers.day}</h2>
               <DaysTable rows={summary.days} />
             </section>
 
-            <section aria-label="Per-model usage">
-              <h2 className={captionClass()}>model</h2>
+            <section aria-label={pt.usage.perModelAria}>
+              <h2 className={captionClass()}>{pt.usage.headers.model}</h2>
               <ModelsTable rows={summary.models} />
             </section>
 
-            <section aria-label="Per-tool usage">
-              <h2 className={captionClass()}>tool</h2>
+            <section aria-label={pt.usage.perToolAria}>
+              <h2 className={captionClass()}>{pt.usage.headers.tool}</h2>
               <ToolsTable rows={summary.tools} />
             </section>
 
-            <section aria-label="Errors">
-              <h2 className={captionClass()}>errors</h2>
+            <section aria-label={pt.usage.errorsAria}>
+              <h2 className={captionClass()}>{pt.usage.errorsHeading}</h2>
               <ErrorsTable rows={summary.errors} />
             </section>
 
             <p className="font-mono text-[10px] text-neutral-500 break-words">
-              generated {formatOperatorTimestamp(summary.generatedAt)}
+              {fmt(pt.usage.generated, {
+                timestamp: formatOperatorTimestamp(summary.generatedAt),
+              })}
             </p>
           </>
         )}

@@ -12,6 +12,7 @@ import {
   ToolResult,
 } from "../types";
 import { getDeviceId, SessionExpiredError } from "../auth/session";
+import { fmt, pt } from "../ui/strings";
 
 /**
  * Hard timeout for a single typed /api/chat round trip. The server allows 30s
@@ -97,7 +98,8 @@ function extractChatError(payload: unknown, status: number): ChatApiError {
   const typedError = asRecord(rawError);
   if (typedError) {
     const message =
-      asNonEmptyString(typedError.message) ?? `Request failed (${status})`;
+      asNonEmptyString(typedError.message) ??
+      fmt(pt.errors.requestFailed, { status });
     return new ChatApiError(message, {
       status,
       code: asNonEmptyString(typedError.code),
@@ -118,7 +120,8 @@ function extractChatError(payload: unknown, status: number): ChatApiError {
   }
 
   const fallbackMessage =
-    asNonEmptyString(root?.message) ?? `Request failed (${status})`;
+    asNonEmptyString(root?.message) ??
+    fmt(pt.errors.requestFailed, { status });
   return new ChatApiError(fallbackMessage, {
     status,
     requestId: asNonEmptyString(root?.requestId),
@@ -165,7 +168,7 @@ export async function sendChatMessage(
 
   const data = asRecord(payload);
   if (!data) {
-    throw new ChatApiError("Invalid response from chat service.", {
+    throw new ChatApiError(pt.errors.invalidChatResponse, {
       status: response.status,
       code: "invalid_response",
     });
@@ -173,7 +176,7 @@ export async function sendChatMessage(
 
   const reply = data.reply;
   if (typeof reply !== "string") {
-    throw new ChatApiError("Invalid response from chat service.", {
+    throw new ChatApiError(pt.errors.invalidChatResponse, {
       status: response.status,
       code: "invalid_response",
       requestId: asNonEmptyString(data.requestId),
@@ -219,7 +222,7 @@ function normalizeToolResult(value: unknown): ToolResult | null {
   if (rawError) {
     const error: ToolError = {
       code: asNonEmptyString(rawError.code) ?? "tool_error",
-      message: asNonEmptyString(rawError.message) ?? "The tool failed.",
+      message: asNonEmptyString(rawError.message) ?? pt.errors.toolFailed,
     };
     result.error = error;
   }
@@ -231,7 +234,7 @@ function normalizeToolResult(value: unknown): ToolResult | null {
         asNonEmptyString(rawConfirmation.requestId) ?? result.requestId,
       prompt:
         asNonEmptyString(rawConfirmation.prompt) ??
-        "Proceed with this action?",
+        pt.confirmation.fallbackPrompt,
       tool: asNonEmptyString(rawConfirmation.tool) ?? result.tool,
     };
     result.confirmation = confirmation;
@@ -356,7 +359,7 @@ export async function fetchTelemetry(
 
   const data = asRecord(payload);
   if (!data) {
-    throw new ChatApiError("Invalid response from telemetry service.", {
+    throw new ChatApiError(pt.errors.invalidTelemetryResponse, {
       status: response.status,
       code: "invalid_response",
     });
@@ -403,7 +406,7 @@ async function postToolRequest(
   const data = asRecord(payload);
   const result = normalizeToolResult(data?.result);
   if (!result) {
-    throw new ChatApiError("Invalid response from tool service.", {
+    throw new ChatApiError(pt.errors.invalidToolResponse, {
       status: response.status,
       code: "invalid_response",
       requestId: asNonEmptyString(data?.requestId),

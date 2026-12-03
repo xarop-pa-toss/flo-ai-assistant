@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { buildLiveWebSocketUrl } from "../api/client";
+import { pt } from "../ui/strings";
 
 export type LiveSessionStatus =
   | "idle"
@@ -77,7 +78,7 @@ const MAX_BUFFERED_AUDIO_CHARS = 85_334;
 function mapErrorFrame(frame: Record<string, unknown>): LiveSessionError {
   const detail: LiveSessionError = {
     message:
-      asString(frame.message)?.trim() || "Voice connection interrupted.",
+      asString(frame.message)?.trim() || pt.errors.interrupted,
   };
   const code = asString(frame.code);
   const requestId = asString(frame.requestId);
@@ -189,7 +190,7 @@ export function useLiveSession(
         } catch {
           emitStatus("error");
           optionsRef.current.onError?.({
-            message: "Could not start the Live voice session.",
+            message: pt.errors.liveStart,
           });
           teardown();
         }
@@ -291,7 +292,7 @@ export function useLiveSession(
         }
         emitStatus("error");
         optionsRef.current.onError?.({
-          message: "Could not connect to Live voice server.",
+          message: pt.errors.liveConnect,
         });
       };
 

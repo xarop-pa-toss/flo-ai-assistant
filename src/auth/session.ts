@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fmt, pt } from "../ui/strings";
 
 export type HouseholdRole = "owner" | "wife";
 export type AuthRole = HouseholdRole | "guest";
@@ -139,24 +140,24 @@ function asString(value: unknown): string | undefined {
 function readableAuthMessage(error: AuthApiError): string {
   switch (error.code) {
     case "too_many_attempts": {
-      if (error.message && !/try again|wait/i.test(error.message)) {
-        return `${error.message} Wait a moment, then try again.`;
+      if (
+        error.message &&
+        !/try again|wait|tenta de novo|espera/i.test(error.message)
+      ) {
+        return `${error.message} ${pt.errors.tooManySuffix}`;
       }
-      return (
-        error.message ||
-        "Too many attempts. Wait a minute, then try again."
-      );
+      return error.message || pt.errors.tooMany;
     }
     case "invalid_pin":
-      return "That PIN did not match. Try again.";
+      return pt.errors.invalidPin;
     case "unauthenticated":
-      return "Your session ended. Sign in again.";
+      return pt.errors.sessionEnded;
     case "device_mismatch":
-      return "This device is no longer authorized. Sign in again.";
+      return pt.errors.deviceMismatch;
     case "guest_history_denied":
-      return "Guest sessions cannot open saved history.";
+      return pt.errors.guestHistory;
     default:
-      return error.message.trim() || "Flo could not complete that request.";
+      return error.message.trim() || pt.errors.requestIncomplete;
   }
 }
 
@@ -166,13 +167,13 @@ function readableError(error: unknown): string {
   }
   if (error instanceof SessionExpiredError) {
     return error.code === "device_mismatch"
-      ? "This device is no longer authorized. Sign in again."
-      : "Your session ended. Sign in again.";
+      ? pt.errors.deviceMismatch
+      : pt.errors.sessionEnded;
   }
   if (error instanceof Error && error.message.trim()) {
     return error.message;
   }
-  return "Could not reach Flo. Try again.";
+  return pt.errors.unreachable;
 }
 
 function extractErrorFields(
@@ -186,7 +187,9 @@ function extractErrorFields(
   const typed = asRecord(rawError);
   if (typed) {
     return {
-      message: asString(typed.message)?.trim() || `Request failed (${status})`,
+      message:
+        asString(typed.message)?.trim() ||
+        fmt(pt.errors.requestFailed, { status }),
       code: asString(typed.code)?.trim() || undefined,
       requestId: asString(typed.requestId) ?? asString(root?.requestId),
     };
@@ -199,7 +202,9 @@ function extractErrorFields(
   }
 
   return {
-    message: asString(root?.message)?.trim() || `Request failed (${status})`,
+    message:
+      asString(root?.message)?.trim() ||
+      fmt(pt.errors.requestFailed, { status }),
     requestId: asString(root?.requestId),
   };
 }
@@ -269,14 +274,11 @@ function parseAuthPayload(payload: unknown, status: number): AuthPayload {
   const root = asRecord(payload);
   const session = parseSession(root?.session);
   if (!session) {
-    throw new AuthApiError(
-      "Flo could not read the sign-in response. Try again.",
-      {
-        status,
-        code: "invalid_response",
-        requestId: asString(root?.requestId),
-      }
-    );
+    throw new AuthApiError(pt.errors.signInRead, {
+      status,
+      code: "invalid_response",
+      requestId: asString(root?.requestId),
+    });
   }
   return { session, user: parseUser(root?.user) };
 }

@@ -26,6 +26,7 @@ import {
   getDeviceId,
   useAuthSession,
 } from "./auth/session";
+import { fmt, pt } from "./ui/strings";
 
 /**
  * The Go server rejects a turn with more than 50 messages, and history restore
@@ -121,7 +122,11 @@ function toToolMessage(result: ToolResult): Message {
       .toString(36)
       .slice(2, 8)}`,
     role: "tool",
-    content: result.spoken || result.error?.message || result.tool || "tool",
+    content:
+      result.spoken ||
+      result.error?.message ||
+      result.tool ||
+      pt.common.toolFallback,
     timestamp: nowTimestamp(),
     toolResult: result,
   };
@@ -141,7 +146,7 @@ function localCancellation(confirmation: Confirmation): ToolResult {
   return {
     requestId: confirmation.requestId,
     tool: confirmation.tool,
-    spoken: "Cancelled. Nothing was changed.",
+    spoken: pt.errors.cancelled,
     detail: null,
   };
 }
@@ -532,7 +537,7 @@ export default function App() {
       if (!text && tool) {
         // An approved tool may speak nothing; keep a visible result line so
         // the outcome cannot vanish from the transcript.
-        appendNotice(`${tool} finished.`);
+        appendNotice(fmt(pt.errors.toolFinished, { tool }));
       }
     },
     onInterrupted: () => {
@@ -547,7 +552,7 @@ export default function App() {
         return;
       }
       if (!canPromptFor(confirmation)) {
-        appendNotice("That action was cancelled before it needed approval.");
+        appendNotice(pt.errors.cancelledBeforeApproval);
         return;
       }
       // The server has already spoken the prompt; surface the same answer path.
@@ -605,9 +610,7 @@ export default function App() {
         // session. No refresh, because the cookie session is still valid.
         setAvatarMode("idle");
         setErrorDetail({
-          message:
-            error.message.trim() ||
-            "Live voice is not configured. Ask the household operator to add the Gemini API key.",
+          message: error.message.trim() || pt.errors.notConfigured,
           code: error.code,
           requestId: error.requestId,
         });
@@ -806,7 +809,7 @@ export default function App() {
           });
           return;
         }
-        setErrorDetail({ message: "Could not load saved history." });
+        setErrorDetail({ message: pt.errors.historyLoad });
       } finally {
         if (historyPendingRef.current === sessionKey) {
           historyPendingRef.current = null;
@@ -906,7 +909,7 @@ export default function App() {
         message:
           err instanceof Error && err.message
             ? err.message
-            : "Microphone access is required for Live voice mode.",
+            : pt.errors.micRequired,
       });
       stopLiveSession();
       closeOutputAudioSystem();
@@ -1018,7 +1021,7 @@ export default function App() {
         });
         setDrawer("chat");
       } else if (nextConfirmation) {
-        appendNotice("That action was cancelled before it needed approval.");
+        appendNotice(pt.errors.cancelledBeforeApproval);
       }
 
       if (data.audioWavBase64) {
@@ -1034,7 +1037,7 @@ export default function App() {
       if (isAbortError(err)) {
         setErrorDetail({
           code: "timeout",
-          message: "Flo took too long to answer.",
+          message: pt.errors.timeout,
         });
       } else if (err instanceof SessionExpiredError) {
         setErrorDetail({ code: err.code, message: err.message });
@@ -1043,7 +1046,7 @@ export default function App() {
         setErrorDetail(err.toDetail());
       } else {
         setErrorDetail({
-          message: err instanceof Error ? err.message : "Could not reach Flo.",
+          message: err instanceof Error ? err.message : pt.errors.unreachable,
         });
       }
       setAvatarMode(
@@ -1102,7 +1105,7 @@ export default function App() {
           setConfirmationError(err.toDetail().message);
         } else {
           setConfirmationError(
-            err instanceof Error ? err.message : "Could not reach Flo."
+            err instanceof Error ? err.message : pt.errors.unreachable
           );
         }
         if (!approve) {
@@ -1138,7 +1141,9 @@ export default function App() {
   }, [refreshAuth]);
 
   const identityLabel =
-    authStatus === "guest" ? "guest" : authUser?.displayName ?? "member";
+    authStatus === "guest"
+      ? pt.app.guest
+      : authUser?.displayName ?? pt.app.member;
   const isGuest = authStatus === "guest" || authSession?.role === "guest";
 
   const handleToggleUsage = useCallback(() => {
@@ -1175,22 +1180,22 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleUsage}
-                aria-label="Household usage"
+                aria-label={pt.controls.usageAria}
                 aria-pressed={usageOpen}
                 className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
                   usageOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
                 }`}
               >
-                [ usage ]
+                {pt.controls.usage}
               </button>
             )}
             <button
               type="button"
               onClick={handleLock}
-              aria-label="Lock session"
+              aria-label={pt.controls.lockAria}
               className="font-mono text-[11px] text-neutral-900 px-2 py-1 hover:bg-neutral-100 cursor-pointer"
             >
-              [ lock ]
+              {pt.controls.lock}
             </button>
           </div>
         </div>
@@ -1207,9 +1212,11 @@ export default function App() {
                 <span className="text-[10px] text-neutral-600">
                   {[
                     errorDetail.spoken ? errorDetail.message : null,
-                    errorDetail.code ? `code: ${errorDetail.code}` : null,
+                    errorDetail.code
+                      ? `${pt.common.codeLabel}: ${errorDetail.code}`
+                      : null,
                     errorDetail.requestId
-                      ? `req: ${errorDetail.requestId}`
+                      ? `${pt.common.requestLabel}: ${errorDetail.requestId}`
                       : null,
                   ]
                     .filter(Boolean)
@@ -1220,7 +1227,7 @@ export default function App() {
             <button
               onClick={() => setErrorDetail(null)}
               className="p-1 hover:bg-neutral-100"
-              aria-label="Dismiss notice"
+              aria-label={pt.common.dismissNotice}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1233,7 +1240,7 @@ export default function App() {
             className="px-4 py-2 border border-neutral-900 bg-white font-mono text-xs text-neutral-900 hover:bg-neutral-100 cursor-pointer"
             aria-live="polite"
           >
-            Tap the avatar to enable playback.
+            {pt.controls.enablePlayback}
           </button>
         )}
       </div>
@@ -1257,7 +1264,9 @@ export default function App() {
         <button
           onClick={handleToggleMic}
           id="mic-toggle-btn"
-          aria-label={isMicActive ? "Mute microphone" : "Listen on microphone"}
+          aria-label={
+            isMicActive ? pt.controls.micStopAria : pt.controls.micListenAria
+          }
           className={`min-h-[52px] min-w-[52px] px-6 py-3 rounded-full border-2 border-neutral-950 font-sans text-sm font-semibold tracking-tight flex items-center justify-center gap-2.5 transition-transform active:scale-95 cursor-pointer whitespace-nowrap shrink-0 ${
             isMicActive
               ? "bg-neutral-950 text-white"
@@ -1267,12 +1276,12 @@ export default function App() {
           {isMicActive ? (
             <>
               <MicOff className="w-4 h-4" />
-              <span>Stop Listening</span>
+              <span>{pt.controls.micStop}</span>
             </>
           ) : (
             <>
               <Mic className="w-4 h-4" />
-              <span>Listen</span>
+              <span>{pt.controls.micListen}</span>
             </>
           )}
         </button>
@@ -1280,8 +1289,12 @@ export default function App() {
         <button
           onClick={handleToggleChat}
           id="chat-toggle-btn"
-          aria-label={chatOpen ? "Hide text chat" : "Show text chat"}
-          title={chatOpen ? "Hide text chat" : "Open minimal text chat"}
+          aria-label={
+            chatOpen ? pt.controls.chatCloseAria : pt.controls.chatOpenAria
+          }
+          title={
+            chatOpen ? pt.controls.chatCloseTitle : pt.controls.chatOpenTitle
+          }
           className={`min-h-[52px] min-w-[52px] rounded-full border-2 border-neutral-950 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shrink-0 ${
             chatOpen
               ? "bg-neutral-950 text-white"

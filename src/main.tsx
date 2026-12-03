@@ -2,12 +2,12 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { pt } from './ui/strings';
 
 const container = document.getElementById("root");
 
 if (!container) {
-  const message =
-    'Flo could not start: index.html is missing the <div id="root"> element.';
+  const message = pt.app.startFailed;
   const fallback = document.createElement("pre");
   fallback.textContent = message;
   fallback.style.cssText =

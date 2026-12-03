@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Confirmation } from "../types";
+import { pt } from "../ui/strings";
 
 export interface ConfirmationSheetProps {
   confirmation: Confirmation;
@@ -122,7 +123,7 @@ export function ConfirmationSheet({
     >
       <p className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
         <span aria-hidden="true">— </span>
-        confirmation required
+        {pt.confirmation.required}
         {confirmation.tool ? ` · ${confirmation.tool}` : null}
       </p>
 
@@ -130,7 +131,7 @@ export function ConfirmationSheet({
         id={titleId}
         className="mt-1.5 text-sm leading-relaxed text-neutral-950 break-words"
       >
-        {confirmation.prompt.trim() || "Proceed with this action?"}
+        {confirmation.prompt.trim() || pt.confirmation.fallbackPrompt}
       </p>
 
       {error && (
@@ -143,7 +144,7 @@ export function ConfirmationSheet({
             {error}
           </p>
           <p className="mt-1 text-[10px] text-neutral-600 break-words">
-            req: {confirmation.requestId || "—"}
+            {pt.common.requestLabel}: {confirmation.requestId || "—"}
           </p>
         </div>
       )}
@@ -153,7 +154,7 @@ export function ConfirmationSheet({
           className="font-mono text-[10px] text-neutral-500"
           aria-live="polite"
         >
-          {pending ? "sending · waiting for Flo" : "esc cancels · tab to confirm"}
+          {pending ? pt.confirmation.sending : pt.confirmation.hint}
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -163,7 +164,7 @@ export function ConfirmationSheet({
             disabled={pending}
             className={buttonClass}
           >
-            [ cancel ]
+            {pt.confirmation.cancel}
           </button>
           <button
             type="button"
@@ -171,7 +172,7 @@ export function ConfirmationSheet({
             disabled={pending}
             className={buttonClass}
           >
-            [ confirm ]
+            {pt.confirmation.confirm}
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, Delete } from "lucide-react";
+import { fmt, pt } from "../ui/strings";
 
 export interface PinPadProps {
   /** Called only on an explicit submit with 4–12 digits. */
@@ -95,7 +96,7 @@ export function PinPad({
         <div className="h-6 flex items-center gap-1.5" aria-hidden="true">
           {pin.length === 0 ? (
             <span className="font-mono text-[11px] text-neutral-400">
-              [ enter pin ]
+              {pt.pin.empty}
             </span>
           ) : (
             pin.split("").map((_, index) => (
@@ -107,21 +108,24 @@ export function PinPad({
           )}
         </div>
         <p className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
-          {caption ?? "PIN · 4–12 digits"}
+          {caption ?? pt.pin.caption}
         </p>
         <p className="sr-only">
-          {pin.length} of {MAX_PIN_LENGTH} digits entered
+          {fmt(pt.pin.progress, {
+            entered: pin.length,
+            total: MAX_PIN_LENGTH,
+          })}
         </p>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="PIN keypad">
+      <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label={pt.pin.keypadAria}>
         {DIGITS.map((digit) => (
           <button
             key={digit}
             type="button"
             onClick={() => appendDigit(digit)}
             disabled={isBlocked}
-            aria-label={`Digit ${digit}`}
+            aria-label={fmt(pt.pin.digitAria, { digit })}
             className={keyClass}
           >
             {digit}
@@ -131,7 +135,7 @@ export function PinPad({
           type="button"
           onClick={removeDigit}
           disabled={isBlocked || pin.length === 0}
-          aria-label="Delete last digit"
+          aria-label={pt.pin.deleteAria}
           className={keyClass}
         >
           <Delete className="w-4 h-4" />
@@ -140,7 +144,7 @@ export function PinPad({
           type="button"
           onClick={() => appendDigit("0")}
           disabled={isBlocked}
-          aria-label="Digit 0"
+          aria-label={fmt(pt.pin.digitAria, { digit: 0 })}
           className={keyClass}
         >
           0
@@ -149,7 +153,7 @@ export function PinPad({
           type="button"
           onClick={submit}
           disabled={isBlocked || pin.length < MIN_PIN_LENGTH}
-          aria-label="Submit PIN"
+          aria-label={pt.pin.submitAria}
           className={keyClass}
         >
           {busy ? (

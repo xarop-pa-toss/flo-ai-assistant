@@ -7,6 +7,7 @@ import {
   Message,
 } from "../types";
 import { AVATAR_FRAMES } from "./AvatarStage";
+import { pt } from "../ui/strings";
 import { ToolDetail } from "./ToolDetail";
 import { ConfirmationSheet } from "./ConfirmationSheet";
 
@@ -56,12 +57,12 @@ export function ChatDrawer({
       {/* Drawer Header */}
       <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
         <span className="font-sans text-sm font-semibold text-neutral-950">
-          Text & Frames
+          {pt.chat.title}
         </span>
         <button
           onClick={onClose}
           className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
-          aria-label="Close chat drawer"
+          aria-label={pt.chat.closeAria}
         >
           <X className="w-4 h-4" />
         </button>
@@ -70,7 +71,7 @@ export function ChatDrawer({
       {/* Guest sessions never load saved history. */}
       {guest && (
         <div className="px-5 py-2 border-b border-neutral-200 font-mono text-[10px] text-neutral-500">
-          guest · conversation is not saved
+          {pt.chat.guestNotice}
         </div>
       )}
 
@@ -78,14 +79,14 @@ export function ChatDrawer({
       <div className="px-5 py-3 border-b border-neutral-200 bg-neutral-50/60">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium text-neutral-600">
-            Expression Frames
+            {pt.chat.framesHeading}
           </span>
           {manualFrameOverride && (
             <button
               onClick={() => onSelectFrame(null)}
               className="text-xs font-mono underline text-neutral-900 cursor-pointer"
             >
-              Auto Animate
+              {pt.chat.autoAnimate}
             </button>
           )}
         </div>
@@ -117,7 +118,7 @@ export function ChatDrawer({
       <div className="flex-1 overflow-y-auto p-5 space-y-4 select-text">
         {messages.length === 0 ? (
           <p className="text-xs text-neutral-400 font-sans leading-relaxed">
-            Speak with Flo using the microphone or type a short note below.
+            {pt.chat.empty}
           </p>
         ) : (
           messages.map((msg) => {
@@ -142,7 +143,9 @@ export function ChatDrawer({
                 }`}
               >
                 <div className="flex items-center gap-1.5 mb-1 text-[11px] text-neutral-400">
-                  <span>{msg.role === "user" ? "You" : "Flo"}</span>
+                  <span>
+                    {msg.role === "user" ? pt.common.you : pt.common.flo}
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono">{msg.timestamp}</span>
                 </div>
@@ -176,9 +179,15 @@ export function ChatDrawer({
               )}
             {(errorDetail.code || errorDetail.requestId) && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-neutral-600">
-                {errorDetail.code && <span>code: {errorDetail.code}</span>}
+                {errorDetail.code && (
+                  <span>
+                    {pt.common.codeLabel}: {errorDetail.code}
+                  </span>
+                )}
                 {errorDetail.requestId && (
-                  <span>req: {errorDetail.requestId}</span>
+                  <span>
+                    {pt.common.requestLabel}: {errorDetail.requestId}
+                  </span>
                 )}
               </div>
             )}
@@ -188,7 +197,7 @@ export function ChatDrawer({
               type="button"
               onClick={onDismissError}
               className="p-1 hover:bg-neutral-100 text-neutral-900 shrink-0 cursor-pointer"
-              aria-label="Dismiss error"
+              aria-label={pt.chat.dismissError}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -216,14 +225,14 @@ export function ChatDrawer({
           type="text"
           value={textInput}
           onChange={(e) => onTextInputChange(e.target.value)}
-          placeholder="Write to Flo..."
+          placeholder={pt.chat.placeholder}
           disabled={isSendingText}
           className="flex-1 min-w-0 px-3.5 py-2.5 text-sm border border-neutral-900 bg-white text-neutral-950 focus:outline-none"
         />
         <button
           type="submit"
           disabled={isSendingText || !textInput.trim()}
-          aria-label="Send message"
+          aria-label={pt.chat.sendAria}
           className="min-h-[42px] min-w-[42px] px-3.5 py-2.5 border border-neutral-950 bg-neutral-950 text-white disabled:opacity-30 flex items-center justify-center cursor-pointer shrink-0"
         >
           {isSendingText ? (
