@@ -88,6 +88,8 @@ export interface AvatarStageProps {
   isMicActive: boolean;
   onToggleMic: () => void;
   onFrameChange?: (frame: AvatarFrameKey) => void;
+  /** Lock-screen usage renders Flo as a decorative, non-interactive stage. */
+  interactive?: boolean;
 }
 
 export function AvatarStage({
@@ -99,6 +101,7 @@ export function AvatarStage({
   isMicActive,
   onToggleMic,
   onFrameChange,
+  interactive = true,
 }: AvatarStageProps) {
   const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
 
@@ -196,17 +199,32 @@ export function AvatarStage({
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 w-full max-w-2xl">
       <div
-        onClick={onToggleMic}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onToggleMic();
-          }
-        }}
-        aria-label={isMicActive ? "Stop listening" : "Start listening"}
-        className="group relative cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 rounded-2xl p-2"
+        onClick={interactive ? onToggleMic : undefined}
+        role={interactive ? "button" : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        onKeyDown={
+          interactive
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onToggleMic();
+                }
+              }
+            : undefined
+        }
+        aria-label={
+          interactive
+            ? isMicActive
+              ? "Stop listening"
+              : "Start listening"
+            : undefined
+        }
+        aria-hidden={interactive ? undefined : true}
+        className={`relative rounded-2xl p-2 ${
+          interactive
+            ? "group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+            : "pointer-events-none"
+        }`}
       >
         <div
           className={`w-64 sm:w-72 md:w-80 aspect-[654/942] bg-white flex items-center justify-center ${frameStepOffset}`}
@@ -221,9 +239,11 @@ export function AvatarStage({
       </div>
 
       {/* Quiet Minimalist State Caption */}
-      <p className="mt-4 font-mono text-xs tracking-wide text-neutral-500 h-5">
-        {statusText}
-      </p>
+      {interactive && (
+        <p className="mt-4 font-mono text-xs tracking-wide text-neutral-500 h-5">
+          {statusText}
+        </p>
+      )}
     </main>
   );
 }

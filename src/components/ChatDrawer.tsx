@@ -11,6 +11,7 @@ export interface ChatDrawerProps {
   manualFrameOverride: AvatarFrameKey | null;
   messagesEndRef: React.RefObject<HTMLDivElement | null>;
   errorDetail?: ChatErrorDetail | null;
+  guest?: boolean;
   onDismissError?: () => void;
   onClose: () => void;
   onSelectFrame: (frame: AvatarFrameKey | null) => void;
@@ -26,6 +27,7 @@ export function ChatDrawer({
   manualFrameOverride,
   messagesEndRef,
   errorDetail = null,
+  guest = false,
   onDismissError,
   onClose,
   onSelectFrame,
@@ -47,6 +49,13 @@ export function ChatDrawer({
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Guest sessions never load saved history. */}
+      {guest && (
+        <div className="px-5 py-2 border-b border-neutral-200 font-mono text-[10px] text-neutral-500">
+          guest · conversation is not saved
+        </div>
+      )}
 
       {/* Expression Set Tester Strip (Allows inspecting Flo's choppy animation frames) */}
       <div className="px-5 py-3 border-b border-neutral-200 bg-neutral-50/60">

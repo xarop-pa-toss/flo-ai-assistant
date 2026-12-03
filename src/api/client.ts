@@ -1,4 +1,5 @@
 import { ChatApiResponse, ChatErrorDetail, Message } from "../types";
+import { getDeviceId, SessionExpiredError } from "../auth/session";
 
 export interface SendChatOptions {
   withAudio?: boolean;
@@ -110,18 +111,33 @@ export async function sendChatMessage(
 ): Promise<ChatApiResponse> {
   const response = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flo-Device": getDeviceId(),
+    },
     body: JSON.stringify({
       messages: messages.map(({ role, content }) => ({ role, content })),
       withAudio: options?.withAudio ?? true,
     }),
     signal: options?.signal,
+    credentials: "same-origin",
   });
 
   const payload = await parseJsonSafely(response);
 
   if (!response.ok) {
-    throw extractChatError(payload, response.status);
+    const error = extractChatError(payload, response.status);
+    if (
+      error.code === "unauthenticated" ||
+      error.code === "device_mismatch"
+    ) {
+      throw new SessionExpiredError(
+        error.code,
+        error.message,
+        response.status
+      );
+    }
+    throw error;
   }
 
   const data = asRecord(payload);

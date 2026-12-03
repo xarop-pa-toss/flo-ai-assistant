@@ -15,11 +15,17 @@ import {
 } from "./hooks/useLiveSession";
 import { AvatarStage } from "./components/AvatarStage";
 import { ChatDrawer } from "./components/ChatDrawer";
+import { LockScreen } from "./components/LockScreen";
+import {
+  AuthApiError,
+  SessionExpiredError,
+  fetchHistory,
+  getDeviceId,
+  useAuthSession,
+} from "./auth/session";
 
 /** Hard timeout for a single typed /api/chat round trip. */
 const CHAT_TIMEOUT_MS = 30_000;
-
-const DEVICE_ID_STORAGE_KEY = "flo.deviceId";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
@@ -39,26 +45,35 @@ function mapLiveStatus(status: LiveSessionStatus): LiveConnectionStatus {
   }
 }
 
-/** Stable per-browser device id used by the canonical auth handshake. */
-function getDeviceId(): string {
-  try {
-    const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-    if (existing) {
-      return existing;
-    }
-    const created =
-      typeof crypto !== "undefined" &&
-      typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return "device-unavailable";
+/** Display-only conversion for stored history timestamps. */
+function formatHistoryTimestamp(createdAt: string): string {
+  if (!createdAt) {
+    return "";
   }
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 export default function App() {
+  const {
+    status: authStatus,
+    session: authSession,
+    user: authUser,
+    config: authConfig,
+    error: authError,
+    loginWithPin,
+    enterAsGuest,
+    lock: lockAuth,
+    refresh: refreshAuth,
+  } = useAuthSession();
+
+  const isAuthorized =
+    authStatus === "authorized" || authStatus === "guest";
+  const liveMode = authSession?.mode ?? "dialogue";
+
   const [connectionStatus, setConnectionStatus] =
     useState<LiveConnectionStatus>("disconnected");
   const [avatarMode, setAvatarMode] = useState<AvatarMode>("idle");
@@ -84,6 +99,7 @@ export default function App() {
 
   const micRmsRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const historyLoadedRef = useRef<string | null>(null);
 
   // Accumulators for live streaming voice transcripts
   const liveUserTranscriptRef = useRef<string>("");
@@ -132,6 +148,19 @@ export default function App() {
       nextStartTimeRef.current = 0;
     }
   }, []);
+
+  // Close the 24kHz output context completely on lock so no audio device stays warm.
+  const closeOutputAudioSystem = useCallback(() => {
+    stopOutputPlayback();
+    const ctx = outputAudioCtxRef.current;
+    outputAudioCtxRef.current = null;
+    outputAnalyserRef.current = null;
+    if (ctx) {
+      try {
+        void ctx.close().catch(() => {});
+      } catch {}
+    }
+  }, [stopOutputPlayback]);
 
   // Schedule a 24kHz Float32 audio chunk for gapless playback and connect to AnalyserNode
   const schedulePcm24kChunk = useCallback(
@@ -307,6 +336,13 @@ export default function App() {
       }
     },
     onError: (error) => {
+      if (
+        error.code === "unauthenticated" ||
+        error.code === "device_mismatch"
+      ) {
+        void refreshAuth();
+        return;
+      }
       setErrorDetail({
         message: error.message,
         code: error.code,
@@ -350,8 +386,111 @@ export default function App() {
     }
   }, [liveStatus, stopLiveSession]);
 
+  // Explicit lock: mic, input AudioContext, output AudioContext, and socket all stop.
+  const handleLock = useCallback(() => {
+    stopLiveSession();
+    closeOutputAudioSystem();
+    setChatOpen(false);
+    setMessages([]);
+    setTextInput("");
+    setErrorDetail(null);
+    setAvatarMode("idle");
+    historyLoadedRef.current = null;
+    void lockAuth();
+  }, [closeOutputAudioSystem, lockAuth, stopLiveSession]);
+
+  // Session expiry (or an explicit lock from elsewhere) returns to the lock screen
+  // and tears down every live resource without touching the normal mic path.
+  useEffect(() => {
+    if (isAuthorized) {
+      return;
+    }
+    if (liveStatusRef.current !== "idle") {
+      stopLiveSession();
+    }
+    closeOutputAudioSystem();
+    setChatOpen(false);
+    setMessages((prev) => (prev.length === 0 ? prev : []));
+    historyLoadedRef.current = null;
+  }, [closeOutputAudioSystem, isAuthorized, stopLiveSession]);
+
+  // Authorized sessions restore the last 15 days when the drawer first opens.
+  // Guests never call /api/history and see a caption instead.
+  useEffect(() => {
+    if (
+      !chatOpen ||
+      authStatus === "guest" ||
+      !authSession ||
+      authSession.role === "guest"
+    ) {
+      return;
+    }
+    // Cache key comes from response fields only: the server stopped returning
+    // a session id. Guests have no user id, so bind to the device instead.
+    const sessionKey =
+      authSession.userId === ""
+        ? `guest:${authSession.deviceId}:${authSession.expiresAt}`
+        : `${authSession.userId}:${authSession.deviceId}:${authSession.expiresAt}`;
+    if (historyLoadedRef.current === sessionKey) {
+      return;
+    }
+    historyLoadedRef.current = sessionKey;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const history = await fetchHistory(50);
+        if (cancelled) {
+          return;
+        }
+        setMessages((prev) => {
+          const seen = new Set(prev.map((message) => message.id));
+          const restored: Message[] = [];
+          for (const item of history.messages) {
+            const id = `hist-${item.id}`;
+            if (seen.has(id)) {
+              continue;
+            }
+            seen.add(id);
+            restored.push({
+              id,
+              role: item.role,
+              content: item.content,
+              timestamp: formatHistoryTimestamp(item.createdAt),
+            });
+          }
+          return [...restored, ...prev];
+        });
+      } catch (err: unknown) {
+        if (cancelled) {
+          return;
+        }
+        if (err instanceof SessionExpiredError) {
+          void refreshAuth();
+          return;
+        }
+        if (err instanceof AuthApiError) {
+          setErrorDetail({
+            code: err.code,
+            message: err.message,
+            requestId: err.requestId,
+          });
+          return;
+        }
+        setErrorDetail({ message: "Could not load saved history." });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authSession, authStatus, chatOpen, refreshAuth]);
+
   // Start real-time microphone capture + Live WebSocket streaming
   const startLiveSession = useCallback(async () => {
+    if (!isAuthorized) {
+      return;
+    }
     setErrorDetail(null);
     setManualFrameOverride(null);
     setConnectionStatus("connecting");
@@ -397,7 +536,7 @@ export default function App() {
       source.connect(processor);
       processor.connect(inputCtx.destination);
 
-      connect({ deviceId: getDeviceId(), mode: "dialogue" });
+      connect({ deviceId: getDeviceId(), mode: liveMode });
     } catch (err: unknown) {
       console.error("Microphone or Live session error:", err);
       setErrorDetail({
@@ -408,7 +547,7 @@ export default function App() {
       });
       stopLiveSession();
     }
-  }, [connect, getOutputAudioSystem, sendAudio, stopLiveSession]);
+  }, [connect, getOutputAudioSystem, isAuthorized, liveMode, sendAudio, stopLiveSession]);
 
   const handleToggleMic = () => {
     if (
@@ -488,6 +627,9 @@ export default function App() {
           code: "timeout",
           message: "Flo took too long to answer.",
         });
+      } else if (err instanceof SessionExpiredError) {
+        setErrorDetail({ code: err.code, message: err.message });
+        void refreshAuth();
       } else if (err instanceof ChatApiError) {
         setErrorDetail(err.toDetail());
       } else {
@@ -514,10 +656,43 @@ export default function App() {
   const isMicActive =
     connectionStatus === "connected" || connectionStatus === "connecting";
 
+  const handleRetryAuth = useCallback(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
+  const identityLabel =
+    authStatus === "guest" ? "guest" : authUser?.displayName ?? "member";
+
+  if (!isAuthorized) {
+    return (
+      <LockScreen
+        config={authConfig}
+        loading={authStatus === "loading"}
+        error={authError}
+        onLoginWithPin={loginWithPin}
+        onEnterAsGuest={enterAsGuest}
+        onRetry={handleRetryAuth}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col justify-between items-center select-none relative overflow-hidden">
-      {/* Minimal Top Spacing / Subtle Error Notice if any */}
-      <div className="w-full max-w-xl px-6 pt-6 flex items-center justify-center min-h-[48px]">
+      {/* Minimal Top Bar: identity caption, lock control, quiet error notice */}
+      <div className="w-full max-w-xl px-6 pt-6 min-h-[48px] flex flex-col items-center gap-2 z-20">
+        <div className="w-full flex items-center justify-between gap-3">
+          <span className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
+            {identityLabel}
+          </span>
+          <button
+            type="button"
+            onClick={handleLock}
+            aria-label="Lock session"
+            className="font-mono text-[11px] text-neutral-900 px-2 py-1 hover:bg-neutral-100 cursor-pointer"
+          >
+            [ lock ]
+          </button>
+        </div>
         {errorDetail && (
           <div
             role="alert"
@@ -618,6 +793,7 @@ export default function App() {
           manualFrameOverride={manualFrameOverride}
           messagesEndRef={messagesEndRef}
           errorDetail={errorDetail}
+          guest={authStatus === "guest"}
           onDismissError={() => setErrorDetail(null)}
           onClose={() => setChatOpen(false)}
           onSelectFrame={setManualFrameOverride}
