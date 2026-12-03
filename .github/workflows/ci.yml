@@ -52,7 +52,6 @@ jobs:
 
   image:
     needs: [frontend, backend]
-    if: hashFiles('cmd/flo/main.go') != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
