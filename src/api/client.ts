@@ -3,6 +3,11 @@ import {
   ChatErrorDetail,
   Confirmation,
   Message,
+  TelemetryDay,
+  TelemetryErrorRow,
+  TelemetryModelRow,
+  TelemetrySummary,
+  TelemetryToolRow,
   ToolError,
   ToolResult,
 } from "../types";
@@ -239,6 +244,128 @@ function normalizeToolResults(value: unknown): ToolResult[] | undefined {
     }
   }
   return results;
+}
+
+function asFiniteNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function normalizeTelemetryDay(value: unknown): TelemetryDay | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  return {
+    day: asNonEmptyString(record.day) ?? "",
+    events: asFiniteNumber(record.events),
+    inputTokens: asFiniteNumber(record.inputTokens),
+    outputTokens: asFiniteNumber(record.outputTokens),
+    latencyP50Ms: asFiniteNumber(record.latencyP50Ms),
+    latencyP95Ms: asFiniteNumber(record.latencyP95Ms),
+  };
+}
+
+function normalizeTelemetryModel(value: unknown): TelemetryModelRow | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  return {
+    model: asNonEmptyString(record.model) ?? "",
+    events: asFiniteNumber(record.events),
+    inputTokens: asFiniteNumber(record.inputTokens),
+    outputTokens: asFiniteNumber(record.outputTokens),
+    latencyP50Ms: asFiniteNumber(record.latencyP50Ms),
+    latencyP95Ms: asFiniteNumber(record.latencyP95Ms),
+  };
+}
+
+function normalizeTelemetryTool(value: unknown): TelemetryToolRow | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  return {
+    tool: asNonEmptyString(record.tool) ?? "",
+    events: asFiniteNumber(record.events),
+    failures: asFiniteNumber(record.failures),
+    latencyP50Ms: asFiniteNumber(record.latencyP50Ms),
+    latencyP95Ms: asFiniteNumber(record.latencyP95Ms),
+  };
+}
+
+function normalizeTelemetryError(value: unknown): TelemetryErrorRow | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  return {
+    code: asNonEmptyString(record.code) ?? "",
+    events: asFiniteNumber(record.events),
+  };
+}
+
+function normalizeTelemetryList<T>(
+  value: unknown,
+  normalize: (item: unknown) => T | null
+): T[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const rows: T[] = [];
+  for (const item of value) {
+    const row = normalize(item);
+    if (row) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/**
+ * Household usage aggregates for the telemetry panel. Guests get 403
+ * `guest_forbidden`; every other typed failure keeps its code so the panel can
+ * show a quiet caption instead of a toast.
+ */
+export async function fetchTelemetry(
+  days: 1 | 7 | 15
+): Promise<TelemetrySummary> {
+  const response = await fetch(`/api/telemetry/summary?days=${days}`, {
+    method: "GET",
+    headers: { "X-Flo-Device": getDeviceId() },
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    const error = extractChatError(payload, response.status);
+    if (error.code === "unauthenticated" || error.code === "device_mismatch") {
+      throw new SessionExpiredError(error.code, error.message, response.status);
+    }
+    throw error;
+  }
+
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError("Invalid response from telemetry service.", {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+
+  return {
+    generatedAt: asNonEmptyString(data.generatedAt) ?? "",
+    windowDays: asFiniteNumber(data.windowDays),
+    windowStart: asNonEmptyString(data.windowStart) ?? "",
+    totalEvents: asFiniteNumber(data.totalEvents),
+    householdEvents: asFiniteNumber(data.householdEvents),
+    guestEvents: asFiniteNumber(data.guestEvents),
+    days: normalizeTelemetryList(data.days, normalizeTelemetryDay),
+    models: normalizeTelemetryList(data.models, normalizeTelemetryModel),
+    tools: normalizeTelemetryList(data.tools, normalizeTelemetryTool),
+    errors: normalizeTelemetryList(data.errors, normalizeTelemetryError),
+  };
 }
 
 async function postToolRequest(

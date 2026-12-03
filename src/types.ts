@@ -50,6 +50,58 @@ export interface ChatErrorDetail {
   spoken?: string;
 }
 
+/** One UTC day of usage inside the telemetry window. */
+export interface TelemetryDay {
+  day: string;
+  events: number;
+  inputTokens: number;
+  outputTokens: number;
+  latencyP50Ms: number;
+  latencyP95Ms: number;
+}
+
+/** One model's totals inside the telemetry window. */
+export interface TelemetryModelRow {
+  model: string;
+  events: number;
+  inputTokens: number;
+  outputTokens: number;
+  latencyP50Ms: number;
+  latencyP95Ms: number;
+}
+
+/** One tool's totals inside the telemetry window. */
+export interface TelemetryToolRow {
+  tool: string;
+  events: number;
+  failures: number;
+  latencyP50Ms: number;
+  latencyP95Ms: number;
+}
+
+/** One error code's count inside the telemetry window. */
+export interface TelemetryErrorRow {
+  code: string;
+  events: number;
+}
+
+/**
+ * Household usage aggregates from `GET /api/telemetry/summary`. Contains no
+ * message text; guests receive 403 `guest_forbidden` instead of this shape.
+ */
+export interface TelemetrySummary {
+  generatedAt: string;
+  windowDays: number;
+  windowStart: string;
+  totalEvents: number;
+  householdEvents: number;
+  guestEvents: number;
+  days: TelemetryDay[];
+  models: TelemetryModelRow[];
+  tools: TelemetryToolRow[];
+  errors: TelemetryErrorRow[];
+}
+
 export interface ChatApiResponse {
   reply: string;
   audioWavBase64?: string | null;

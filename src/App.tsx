@@ -17,6 +17,7 @@ import {
 } from "./hooks/useLiveSession";
 import { AvatarStage } from "./components/AvatarStage";
 import { ChatDrawer } from "./components/ChatDrawer";
+import { TelemetryPanel } from "./components/TelemetryPanel";
 import { LockScreen } from "./components/LockScreen";
 import {
   AuthApiError,
@@ -28,6 +29,9 @@ import {
 
 /** Hard timeout for a single typed /api/chat round trip. */
 const CHAT_TIMEOUT_MS = 30_000;
+
+/** The right-hand drawer slot; only one panel may occupy it. */
+type Drawer = "none" | "chat" | "usage";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
@@ -121,7 +125,10 @@ export default function App() {
   const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
   const [manualFrameOverride, setManualFrameOverride] =
     useState<AvatarFrameKey | null>(null);
-  const [chatOpen, setChatOpen] = useState(false);
+  // Exactly one drawer can be mounted: chat and usage share one slot.
+  const [drawer, setDrawer] = useState<Drawer>("none");
+  const chatOpen = drawer === "chat";
+  const usageOpen = drawer === "usage";
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [isSendingText, setIsSendingText] = useState(false);
@@ -356,7 +363,9 @@ export default function App() {
       // The server has already spoken the prompt; surface the same answer path.
       setConfirmationError(null);
       setPendingConfirmation({ confirmation, source: "live" });
-      setChatOpen(true);
+      // The confirmation lives in the chat drawer; take that slot so the
+      // approval controls cannot be painted over by the usage panel.
+      setDrawer("chat");
     },
     onTurnComplete: () => {
       // Canonical frames may omit transcript "finished"; flush both buffers so
@@ -452,7 +461,7 @@ export default function App() {
   const handleLock = useCallback(() => {
     stopLiveSession();
     closeOutputAudioSystem();
-    setChatOpen(false);
+    setDrawer("none");
     setMessages([]);
     setTextInput("");
     setErrorDetail(null);
@@ -474,7 +483,7 @@ export default function App() {
       stopLiveSession();
     }
     closeOutputAudioSystem();
-    setChatOpen(false);
+    setDrawer("none");
     setMessages((prev) => (prev.length === 0 ? prev : []));
     setPendingConfirmation(null);
     setConfirmationPending(false);
@@ -697,7 +706,7 @@ export default function App() {
           confirmation: nextConfirmation,
           source: "rest",
         });
-        setChatOpen(true);
+        setDrawer("chat");
       }
 
       if (data.audioWavBase64) {
@@ -806,6 +815,15 @@ export default function App() {
 
   const identityLabel =
     authStatus === "guest" ? "guest" : authUser?.displayName ?? "member";
+  const isGuest = authStatus === "guest" || authSession?.role === "guest";
+
+  const handleToggleUsage = useCallback(() => {
+    setDrawer((prev) => (prev === "usage" ? "none" : "usage"));
+  }, []);
+
+  const handleToggleChat = useCallback(() => {
+    setDrawer((prev) => (prev === "chat" ? "none" : "chat"));
+  }, []);
 
   if (!isAuthorized) {
     return (
@@ -828,14 +846,29 @@ export default function App() {
           <span className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
             {identityLabel}
           </span>
-          <button
-            type="button"
-            onClick={handleLock}
-            aria-label="Lock session"
-            className="font-mono text-[11px] text-neutral-900 px-2 py-1 hover:bg-neutral-100 cursor-pointer"
-          >
-            [ lock ]
-          </button>
+          <div className="flex items-center gap-1">
+            {!isGuest && (
+              <button
+                type="button"
+                onClick={handleToggleUsage}
+                aria-label="Household usage"
+                aria-pressed={usageOpen}
+                className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
+                  usageOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
+                }`}
+              >
+                [ usage ]
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleLock}
+              aria-label="Lock session"
+              className="font-mono text-[11px] text-neutral-900 px-2 py-1 hover:bg-neutral-100 cursor-pointer"
+            >
+              [ lock ]
+            </button>
+          </div>
         </div>
         {errorDetail && (
           <div
@@ -909,7 +942,7 @@ export default function App() {
         </button>
 
         <button
-          onClick={() => setChatOpen((prev) => !prev)}
+          onClick={handleToggleChat}
           id="chat-toggle-btn"
           aria-label={chatOpen ? "Hide text chat" : "Show text chat"}
           title={chatOpen ? "Hide text chat" : "Open minimal text chat"}
@@ -928,7 +961,7 @@ export default function App() {
       </footer>
 
       {/* MINIMAL SLIDE-OVER CHAT & EXPRESSION DRAWER (Only visible when toggled) */}
-      {chatOpen && (
+      {drawer === "chat" && (
         <ChatDrawer
           messages={messages}
           textInput={textInput}
@@ -944,11 +977,15 @@ export default function App() {
           onDismissError={() => setErrorDetail(null)}
           onConfirmAction={() => void handleConfirmAction(true)}
           onCancelAction={() => void handleConfirmAction(false)}
-          onClose={() => setChatOpen(false)}
+          onClose={() => setDrawer("none")}
           onSelectFrame={setManualFrameOverride}
           onTextInputChange={setTextInput}
           onSubmitMessage={handleSendTextMessage}
         />
+      )}
+      {/* Household usage in the same drawer slot; guests have no button. */}
+      {drawer === "usage" && (
+        <TelemetryPanel open onClose={() => setDrawer("none")} />
       )}
     </div>
   );
