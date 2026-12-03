@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -35,9 +35,9 @@ const (
 )
 
 // LiveAuthValidator authenticates the first /live frame and returns the actor
-// bound to the socket. Phase 5 replaces the placeholder below with a SQLite
-// session lookup; the hook exists now so guest sessions can be scoped.
-type LiveAuthValidator func(ctx context.Context, frame ClientFrame) (auth.AuthSession, error)
+// bound to the socket. The HTTP request is supplied so a validator can fall
+// back to the originating flo_session cookie when the frame omits sessionId.
+type LiveAuthValidator func(ctx context.Context, r *http.Request, frame ClientFrame) (auth.AuthSession, error)
 
 // UpgradeLiveHandler returns the GET /live handler using the default auth
 // timeout.
@@ -91,7 +91,7 @@ func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, 
 			return
 		}
 
-		actor, err := validate(c.Request.Context(), frame)
+		actor, err := validate(c.Request.Context(), c.Request, frame)
 		if err != nil {
 			// Never forward validator detail to the browser.
 			writeWSErrorAndClose(conn, "auth_failed", "session validation failed")
@@ -106,21 +106,6 @@ func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, 
 
 		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer)
 	}
-}
-
-// phase5PlaceholderAuthenticator is a placeholder, not authentication. It
-// accepts any frame that already passed ValidateAuthFrame and binds the device
-// as a guest so the /live transport can be exercised end to end.
-//
-// PHASE 5: replace with session/PIN validation; must not ship to the household as-is.
-func phase5PlaceholderAuthenticator(_ context.Context, frame ClientFrame) (auth.AuthSession, error) {
-	return auth.AuthSession{
-		ID:       frame.DeviceID,
-		UserID:   "guest",
-		Role:     auth.RoleGuest,
-		DeviceID: frame.DeviceID,
-		Mode:     frame.Mode,
-	}, nil
 }
 
 func isAuthReadTimeout(err error) bool {
@@ -153,18 +138,21 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
-	// N3: echo a validated session id when the client supplies one; otherwise
-	// mint one. The bridge uses the same value in logs and in actor.ID.
-	sessionID := strings.TrimSpace(frame.SessionID)
-	if sessionID == "" {
-		sessionID = newLiveSessionID()
+	// N3: never adopt a client-supplied string as identity. actor.ID is the
+	// authenticated member (or guest device) and the bridge id used in logs and
+	// the connected frame is freshly generated random entropy.
+	bridgeID, err := newLiveSessionID()
+	if err != nil {
+		writeWSErrorAndClose(conn, "auth_failed", "could not start live session")
+		return
 	}
-	actor.ID = sessionID
+	actor.ID = liveActorID(actor)
 
 	connected := ServerFrame{
 		Type:      "connected",
-		SessionID: sessionID,
-		Mode:      frame.Mode,
+		SessionID: bridgeID,
+		// N2: the authenticated session owns the mode; the frame is ignored.
+		Mode: actor.Mode,
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(liveWriteTimeout))
 	if err := conn.WriteJSON(connected); err != nil {
@@ -447,10 +435,19 @@ func serverFrameForLiveEvent(event gemini.LiveEvent) (ServerFrame, bool) {
 	}
 }
 
-func newLiveSessionID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "sess_fallback"
+// liveActorID is the authenticated identity the bridge may log or act on. It
+// is never derived from a client-supplied frame field.
+func liveActorID(actor auth.AuthSession) string {
+	if actor.UserID != "" {
+		return actor.UserID
 	}
-	return hex.EncodeToString(b[:])
+	return actor.DeviceID
+}
+
+func newLiveSessionID() (string, error) {
+	var b [16]byte
+	if _, err := randomRead(b[:]); err != nil {
+		return "", fmt.Errorf("generate live bridge id: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
 }

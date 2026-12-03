@@ -14,8 +14,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
 )
 
@@ -30,20 +32,61 @@ type chatErrorEnvelope struct {
 	Error chatErrorPayload `json:"error"`
 }
 
-func newChatRouter(t *testing.T, client gemini.ChatClient, resolver httpapi.ActorResolver, mutate func(*config.Config)) *gin.Engine {
+type chatTestRouter struct {
+	*gin.Engine
+	cookie *http.Cookie
+	device string
+}
+
+func newChatRouter(t *testing.T, client gemini.ChatClient, resolver httpapi.ActorResolver, mutate func(*config.Config)) *chatTestRouter {
 	t.Helper()
 	cfg := testutil.TestConfig(t.TempDir())
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	return httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{ChatClient: client, ActorResolver: resolver})
+	return newChatFixture(t, cfg, httpapi.RouterDeps{ChatClient: client, ActorResolver: resolver})
 }
 
-func postChat(t *testing.T, router *gin.Engine, body string) *httptest.ResponseRecorder {
+func newChatFixture(t *testing.T, cfg config.Config, deps httpapi.RouterDeps) *chatTestRouter {
+	t.Helper()
+	db, err := store.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		t.Fatalf("open chat test store: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	repo := store.New(db)
+	if err := repo.CreateUser(context.Background(), store.User{ID: "u_test", DisplayName: "Tester", Role: auth.RoleOwner, PINHash: "unused"}); err != nil {
+		t.Fatalf("create chat test user: %v", err)
+	}
+	now := time.Now().UTC()
+	sess := store.Session{
+		ID: "sess_chat_test", UserID: "u_test", DeviceID: "dev-chat", Mode: auth.ModeDialogue,
+		ExpiresAt: now.Add(time.Hour), AuthorizedAt: now, CreatedAt: now,
+	}
+	if err := repo.CreateSession(context.Background(), sess); err != nil {
+		t.Fatalf("create chat test session: %v", err)
+	}
+	deps.Store = repo
+	deps.Conversations = conversation.New(repo)
+	engine := httpapi.NewRouterWithDeps(cfg, deps)
+	return &chatTestRouter{
+		Engine: engine,
+		cookie: &http.Cookie{Name: httpapi.SessionCookieName, Value: sess.ID},
+		device: "dev-chat",
+	}
+}
+
+func postChat(t *testing.T, router *chatTestRouter, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	if router.cookie != nil {
+		req.AddCookie(router.cookie)
+	}
+	if router.device != "" {
+		req.Header.Set(httpapi.DeviceHeader, router.device)
+	}
 	router.ServeHTTP(rec, req)
 	return rec
 }
@@ -197,10 +240,14 @@ func TestChatModelSelectionByRole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &testutil.FakeChatClient{Reply: "ok"}
 			role := tc.role
-			router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
+			router := newChatFixture(t, cfg, httpapi.RouterDeps{
 				ChatClient: fake,
 				ActorResolver: func(*gin.Context) auth.AuthSession {
-					return auth.AuthSession{UserID: "u_" + role, Role: role, Mode: auth.ModeDialogue}
+					userID := "u_test"
+					if role == auth.RoleGuest {
+						userID = ""
+					}
+					return auth.AuthSession{UserID: userID, Role: role, Mode: auth.ModeDialogue}
 				},
 			})
 
@@ -410,7 +457,7 @@ func TestChatRouteRegisteredBeforeAPINotFound(t *testing.T) {
 	})
 	cfg := testutil.TestConfig(webDir)
 	fake := &testutil.FakeChatClient{Reply: "matched"}
-	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{ChatClient: fake})
+	router := newChatFixture(t, cfg, httpapi.RouterDeps{ChatClient: fake})
 
 	rec := postChat(t, router, userTurnBody("false"))
 	if rec.Code != http.StatusOK {
@@ -439,5 +486,56 @@ func TestChatRouteRegisteredBeforeAPINotFound(t *testing.T) {
 		if strings.Contains(rec.Body.String(), "flo-spa") {
 			t.Fatalf("%s %s fell back to index.html", tc.method, tc.path)
 		}
+	}
+}
+
+func TestChatRejectsTooManyMessages(t *testing.T) {
+	fake := &testutil.FakeChatClient{Reply: "unused"}
+	router := newChatRouter(t, fake, nil, nil)
+
+	messages := make([]map[string]string, 51)
+	for i := range messages {
+		messages[i] = map[string]string{"role": "user", "content": "hi"}
+	}
+	body, err := json.Marshal(map[string]any{"messages": messages, "withAudio": false})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	rec := postChat(t, router, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "bad_request" {
+		t.Fatalf("code = %q, want bad_request", env.Error.Code)
+	}
+	if fake.ChatCallCount() != 0 {
+		t.Fatal("Gemini was called for an over-count payload")
+	}
+}
+
+func TestChatRejectsOversizedMessageContent(t *testing.T) {
+	fake := &testutil.FakeChatClient{Reply: "unused"}
+	router := newChatRouter(t, fake, nil, nil)
+
+	body, err := json.Marshal(map[string]any{
+		"messages":  []map[string]string{{"role": "user", "content": strings.Repeat("a", 8001)}},
+		"withAudio": false,
+	})
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+
+	rec := postChat(t, router, string(body))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
+	}
+	env := decodeChatError(t, rec)
+	if env.Error.Code != "bad_request" {
+		t.Fatalf("code = %q, want bad_request", env.Error.Code)
+	}
+	if fake.ChatCallCount() != 0 {
+		t.Fatal("Gemini was called for an oversized message")
 	}
 }

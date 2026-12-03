@@ -9,15 +9,24 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
-// maxChatBodyBytes bounds POST /api/chat request bodies (1 MiB).
-const maxChatBodyBytes = 1 << 20
+const (
+	// maxChatBodyBytes bounds POST /api/chat request bodies (1 MiB).
+	maxChatBodyBytes = 1 << 20
+	// maxChatMessages and maxChatContentRunes bound the decoded payload so a
+	// small body cannot still amplify into an unbounded upstream request.
+	maxChatMessages     = 50
+	maxChatContentRunes = 8000
+)
 
 // ChatTimeout bounds a single Gemini text call. Exported so tests can shorten it.
 var ChatTimeout = 30 * time.Second
@@ -36,6 +45,9 @@ type RouterDeps struct {
 	ActorResolver ActorResolver
 	LiveDialer    gemini.LiveDialer
 	LiveAuth      LiveAuthValidator
+	Store         *store.Store
+	Conversations *conversation.Store
+	Auth          *AuthHandlers
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.
@@ -58,12 +70,12 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 	}
 	resolveActor := deps.ActorResolver
 	if resolveActor == nil {
-		// Pre-Phase-5 local household default: a single owned device acting as
-		// the owner in dialogue mode until session auth is wired through.
-		resolveActor = func(*gin.Context) auth.AuthSession {
-			return auth.AuthSession{UserID: "local", Role: auth.RoleOwner, Mode: auth.ModeDialogue}
+		resolveActor = func(c *gin.Context) auth.AuthSession {
+			sess, _ := SessionFrom(c)
+			return sess
 		}
 	}
+	conversations := deps.Conversations
 
 	return func(c *gin.Context) {
 		requestID := newRequestID()
@@ -88,6 +100,11 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				"I didn't catch any message. Could you say that again?")
 			return
 		}
+		if len(payload.Messages) > maxChatMessages {
+			writeChatError(c, requestID, http.StatusBadRequest, "bad_request",
+				"That conversation is too long for one turn. Please start a shorter one.")
+			return
+		}
 
 		messages := make([]gemini.Message, 0, len(payload.Messages))
 		for _, msg := range payload.Messages {
@@ -100,6 +117,11 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			if strings.TrimSpace(msg.Content) == "" {
 				writeChatError(c, requestID, http.StatusBadRequest, "empty_content",
 					"I didn't catch that message. Could you say it again?")
+				return
+			}
+			if utf8.RuneCountInString(msg.Content) > maxChatContentRunes {
+				writeChatError(c, requestID, http.StatusBadRequest, "bad_request",
+					"One of those messages is too long for me to read. Could you shorten it?")
 				return
 			}
 			messages = append(messages, gemini.Message{Role: role, Content: msg.Content})
@@ -140,6 +162,21 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(ttsErr.Error(), cfg))
 			} else if len(wav) > 0 {
 				audioWavBase64 = base64.StdEncoding.EncodeToString(wav)
+			}
+		}
+
+		if conversations != nil && actor.UserID != "" && actor.Allows(true) {
+			userTurn := ""
+			for i := len(messages) - 1; i >= 0; i-- {
+				if messages[i].Role == "user" {
+					userTurn = messages[i].Content
+					break
+				}
+			}
+			if userTurn != "" {
+				if err := conversations.RecordTurn(c.Request.Context(), actor.UserID, userTurn, reply); err != nil {
+					log.Printf("chat history persist warning requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
+				}
 			}
 		}
 

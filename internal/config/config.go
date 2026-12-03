@@ -46,6 +46,12 @@ type Config struct {
 	TTSEnabled     bool
 	GeminiAPIKey   string
 	DataKey        []byte
+	SecureCookies  bool
+
+	BootstrapOwnerPIN  string
+	BootstrapOwnerName string
+	BootstrapWifePIN   string
+	BootstrapWifeName  string
 }
 
 // Load reads and validates configuration from process environment variables.
@@ -68,8 +74,16 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		TTSEnabled: DefaultTTSEnabled,
 	}
 	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
+	cfg.BootstrapOwnerName = envOrDefault(lookup, "FLO_BOOTSTRAP_OWNER_NAME", "Owner")
+	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
 		cfg.AllowedOrigins = parseAllowedOrigins(raw)
+	}
+	if raw, ok := lookup("FLO_BOOTSTRAP_OWNER_PIN"); ok {
+		cfg.BootstrapOwnerPIN = strings.TrimSpace(raw)
+	}
+	if raw, ok := lookup("FLO_BOOTSTRAP_WIFE_PIN"); ok {
+		cfg.BootstrapWifePIN = strings.TrimSpace(raw)
 	}
 
 	if rawKey, ok := lookup("GEMINI_API_KEY"); ok {
@@ -90,6 +104,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, errors.New("FLO_TTS_ENABLED must be a valid boolean")
 		}
 		cfg.TTSEnabled = b
+	}
+
+	if rawSecure, ok := lookup("FLO_SECURE_COOKIES"); ok && strings.TrimSpace(rawSecure) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawSecure))
+		if err != nil {
+			return Config{}, errors.New("FLO_SECURE_COOKIES must be a valid boolean")
+		}
+		cfg.SecureCookies = b
 	}
 
 	rawDataKey, ok := lookup("FLO_DATA_KEY")
@@ -120,9 +142,15 @@ func (c Config) String() string {
 	if len(c.DataKey) > 0 {
 		dataKeyStatus = "[REDACTED]"
 	}
+	bootstrapStatus := func(pin string) string {
+		if pin != "" {
+			return "[REDACTED]"
+		}
+		return "unset"
+	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.AllowedOrigins, geminiStatus, dataKeyStatus,
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

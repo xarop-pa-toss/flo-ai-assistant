@@ -24,7 +24,9 @@ func mockLiveServer(t *testing.T, cfg config.Config, dialer gemini.LiveDialer, v
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	if validate == nil {
-		validate = phase5PlaceholderAuthenticator
+		validate = func(context.Context, *http.Request, ClientFrame) (auth.AuthSession, error) {
+			return auth.AuthSession{UserID: "guest", Role: auth.RoleGuest, Mode: auth.ModeDialogue}, nil
+		}
 	}
 	r := gin.New()
 	r.GET("/live", UpgradeLiveHandlerWithTimeout(cfg, dialer, validate, timeout))
@@ -106,7 +108,7 @@ func waitForSend(t *testing.T, session *testutil.ScriptedLiveSession, kind strin
 	return testutil.LiveSend{}
 }
 
-func ownerAuth(context.Context, ClientFrame) (auth.AuthSession, error) {
+func ownerAuth(context.Context, *http.Request, ClientFrame) (auth.AuthSession, error) {
 	return auth.AuthSession{UserID: "local", Role: auth.RoleOwner, Mode: auth.ModeDialogue}, nil
 }
 
@@ -131,7 +133,7 @@ func TestLiveBadJSONIsAuthFailure(t *testing.T) {
 }
 
 func TestLiveValidatorErrorIsAuthFailure(t *testing.T) {
-	validate := func(context.Context, ClientFrame) (auth.AuthSession, error) {
+	validate := func(context.Context, *http.Request, ClientFrame) (auth.AuthSession, error) {
 		return auth.AuthSession{}, errors.New("database password leaked")
 	}
 	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), &testutil.ScriptedLiveDialer{}, validate, time.Second)
@@ -144,21 +146,83 @@ func TestLiveValidatorErrorIsAuthFailure(t *testing.T) {
 	}
 }
 
-func TestLiveConnectSuccessEchoesMode(t *testing.T) {
+func TestLiveConnectedModeComesFromSessionNotFrame(t *testing.T) {
 	dialer := &testutil.ScriptedLiveDialer{}
 	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), dialer, ownerAuth, time.Second)
 	conn := dialMockLive(t, server)
 
+	// The authenticated session is dialogue; the frame tries to claim open.
 	writeLiveFrame(t, conn, liveAuthFrame(auth.ModeOpen))
 	frame := readLiveFrame(t, conn)
 	if frame.Type != "connected" {
 		t.Fatalf("frame type = %q, want connected", frame.Type)
 	}
-	if frame.Mode != auth.ModeOpen {
-		t.Fatalf("mode = %q, want %q", frame.Mode, auth.ModeOpen)
+	if frame.Mode != auth.ModeDialogue {
+		t.Fatalf("mode = %q, want session mode %q", frame.Mode, auth.ModeDialogue)
 	}
-	if frame.SessionID != "sess-1" {
-		t.Fatalf("sessionId = %q, want echoed sess-1", frame.SessionID)
+	if frame.SessionID == "" || frame.SessionID == "sess-1" {
+		t.Fatalf("sessionId = %q, want a fresh server-generated bridge id", frame.SessionID)
+	}
+}
+
+func TestLiveClientSessionIDNeverBecomesIdentity(t *testing.T) {
+	const evil = "evil\nlog"
+	var captured auth.AuthSession
+	validate := func(_ context.Context, _ *http.Request, _ ClientFrame) (auth.AuthSession, error) {
+		captured = auth.AuthSession{
+			UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "device-1", Mode: auth.ModeDialogue,
+		}
+		return captured, nil
+	}
+	dialer := &testutil.ScriptedLiveDialer{}
+	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), dialer, validate, time.Second)
+	conn := dialMockLive(t, server)
+
+	writeLiveFrame(t, conn, ClientFrame{Type: "auth", SessionID: evil, DeviceID: "device-1", Mode: auth.ModeOpen})
+	frame := readLiveFrame(t, conn)
+	if frame.Type != "connected" {
+		t.Fatalf("frame = %+v, want connected", frame)
+	}
+	if frame.Mode != auth.ModeDialogue {
+		t.Fatalf("mode = %q, want session mode", frame.Mode)
+	}
+	if strings.Contains(frame.SessionID, "evil") || strings.Contains(frame.SessionID, "\n") {
+		t.Fatalf("connected sessionId adopted the client string: %q", frame.SessionID)
+	}
+	if got := liveActorID(captured); got != "u_owner" || strings.Contains(got, "evil") {
+		t.Fatalf("actor id = %q, want authenticated u_owner", got)
+	}
+}
+
+func TestLiveSessionIDEntropyFailureFailsClosed(t *testing.T) {
+	original := randomRead
+	randomRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randomRead = original })
+
+	dialer := &testutil.ScriptedLiveDialer{}
+	server := mockLiveServer(t, testutil.TestConfig(t.TempDir()), dialer, ownerAuth, time.Second)
+	conn := dialMockLive(t, server)
+
+	writeLiveFrame(t, conn, liveAuthFrame(auth.ModeDialogue))
+	frame := expectLiveError(t, conn, "auth_failed")
+	if strings.Contains(frame.Message, "sess_fallback") {
+		t.Fatalf("entropy failure leaked a constant id: %+v", frame)
+	}
+	if got := dialer.DialCount(); got != 0 {
+		t.Fatalf("DialCount = %d, want 0 after entropy failure", got)
+	}
+}
+
+func TestNewSessionIDReturnsErrorWithoutEntropy(t *testing.T) {
+	original := randomRead
+	randomRead = func([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+	t.Cleanup(func() { randomRead = original })
+
+	if id, err := newSessionID(); err == nil || id != "" {
+		t.Fatalf("newSessionID() = (%q, %v), want empty id and error", id, err)
+	}
+	if id, err := newLiveSessionID(); err == nil || id != "" {
+		t.Fatalf("newLiveSessionID() = (%q, %v), want empty id and error", id, err)
 	}
 }
 
@@ -347,7 +411,7 @@ func TestLiveGuestSelectsGuestLiveModel(t *testing.T) {
 	dialer := &testutil.ScriptedLiveDialer{}
 	cfg := testutil.TestConfig(t.TempDir())
 	cfg.GuestLiveModel = "guest-live-model"
-	validate := func(context.Context, ClientFrame) (auth.AuthSession, error) {
+	validate := func(context.Context, *http.Request, ClientFrame) (auth.AuthSession, error) {
 		return auth.AuthSession{UserID: "guest", Role: auth.RoleGuest, Mode: auth.ModeOpen}, nil
 	}
 	server := mockLiveServer(t, cfg, dialer, validate, time.Second)

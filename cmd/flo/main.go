@@ -14,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
 func main() {
@@ -40,7 +42,28 @@ func main() {
 		os.Exit(1)
 	}
 
-	router := httpapi.NewRouter(cfg)
+	db, err := store.Open(context.Background(), cfg.DBPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "database error: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() { _ = db.Close() }()
+	repo := store.New(db)
+
+	userCount, err := repo.CountUsers(context.Background())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "database error: %v\n", err)
+		os.Exit(1)
+	}
+	if userCount == 0 && cfg.BootstrapOwnerPIN == "" && cfg.BootstrapWifePIN == "" {
+		log.Printf("no users exist; set FLO_BOOTSTRAP_OWNER_PIN (and optionally FLO_BOOTSTRAP_WIFE_PIN) and restart to create the first household users")
+	}
+	if _, err := store.BootstrapUsers(context.Background(), repo, bootstrapUsers(cfg)); err != nil {
+		fmt.Fprintf(os.Stderr, "bootstrap error: %v\n", err)
+		os.Exit(1)
+	}
+
+	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{Store: repo})
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           router,
@@ -104,4 +127,25 @@ func runHealthcheck(addr string) error {
 		return fmt.Errorf("unexpected status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func bootstrapUsers(cfg config.Config) []store.BootstrapUser {
+	users := make([]store.BootstrapUser, 0, 2)
+	if cfg.BootstrapOwnerPIN != "" {
+		users = append(users, store.BootstrapUser{
+			ID:          "u_owner",
+			DisplayName: cfg.BootstrapOwnerName,
+			Role:        auth.RoleOwner,
+			PIN:         cfg.BootstrapOwnerPIN,
+		})
+	}
+	if cfg.BootstrapWifePIN != "" {
+		users = append(users, store.BootstrapUser{
+			ID:          "u_wife",
+			DisplayName: cfg.BootstrapWifeName,
+			Role:        auth.RoleWife,
+			PIN:         cfg.BootstrapWifePIN,
+		})
+	}
+	return users
 }

@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
 // NewRouter assembles the HTTP transport routes for Flo with the real Gemini client.
@@ -23,6 +26,20 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.LiveDialer == nil && strings.TrimSpace(cfg.GeminiAPIKey) != "" {
 		deps.LiveDialer = gemini.NewFloLiveDialer(cfg.GeminiAPIKey)
 	}
+	if deps.Store == nil {
+		db, err := store.Open(context.Background(), cfg.DBPath)
+		if err != nil {
+			log.Printf("WARNING: session store unavailable: %v", err)
+		} else {
+			deps.Store = store.New(db)
+		}
+	}
+	if deps.Conversations == nil && deps.Store != nil {
+		deps.Conversations = conversation.New(deps.Store)
+	}
+	if deps.Auth == nil && deps.Store != nil {
+		deps.Auth = NewAuthHandlersWithConversations(cfg, deps.Store, deps.Conversations)
+	}
 
 	r := gin.New()
 	_ = r.SetTrustedProxies(nil)
@@ -36,12 +53,23 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	// concrete /api/chat route with an /api/*path catch-all (it panics with
 	// "catch-all conflicts"), so every other /api/* request is answered with
 	// the same typed JSON 404 from NoRoute below.
-	r.POST("/api/chat", NewChatHandler(cfg, deps))
+	if deps.Auth != nil {
+		r.GET("/api/auth/config", deps.Auth.Config)
+		r.POST("/api/auth/pin", deps.Auth.PIN)
+		r.POST("/api/auth/guest", deps.Auth.Guest)
+		r.GET("/api/auth/session", deps.Auth.RequireSession(), deps.Auth.Session)
+		r.POST("/api/auth/lock", deps.Auth.Lock)
+		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
+		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
+	} else {
+		r.POST("/api/chat", func(c *gin.Context) {
+			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+		})
+	}
 
 	liveAuth := deps.LiveAuth
-	if liveAuth == nil {
-		liveAuth = phase5PlaceholderAuthenticator
-		log.Printf("WARNING: /live is using the Phase 5 placeholder authenticator; devices are bound as guests until session/PIN validation is implemented")
+	if liveAuth == nil && deps.Auth != nil {
+		liveAuth = deps.Auth.LiveAuth
 	}
 	r.GET("/live", UpgradeLiveHandler(cfg, deps.LiveDialer, liveAuth))
 
