@@ -20,7 +20,7 @@ A private, self-hosted, multi-user voice/chat home appliance that can safely act
 | R-07 | Speech recognition is primary; typed text always available. | Voice failures degrade to text with visible/audible failure indication. |
 | R-08 | Natural-sounding speech is desirable but cost-gated. | TTS can be disabled without removing task functionality. |
 | R-09 | Measure cost/latency before choosing an always-on voice budget. | Per-turn audio minutes, token usage, tool calls, latency, and outcome are instrumented in local SQLite and shown in-app; reviewed after one week. |
-| R-10 | PWA targets both Surface Pro 4 and Android tablet. | Mic/camera permissions work on both; UI readable at a distance; volume control is app-level gain only. |
+| R-10 | PWA targets the Surface Pro 4 (Windows 10) and both Android phones. | Mic/camera permissions work on both; UI readable at a distance; volume control is app-level gain only. |
 | R-11 | Tools: web search, image display, music start/stop + gain, maps, todo/calendar CRUD via REST adapters. | Typed input/output/error contracts; per-user scoped credentials; Flo is the API client. |
 | R-12 | Destructive writes require confirmation. | Delete/complete/irreversible actions ask first; reads and harmless writes proceed. |
 | R-13 | Every tool call returns one typed result with spoken summary and readable detail. | Success and failure both visible and audible; errors include code, retryable flag, requestId. |

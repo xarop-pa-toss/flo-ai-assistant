@@ -28,7 +28,7 @@ Build a private, self-hosted, multi-user voice/chat home appliance where the mon
 
 ## Stack
 
-- Frontend: React 19 + TypeScript + Vite 6 + Tailwind CSS 4 (utility-only, monochrome), packaged as a PWA for Surface Pro 4 and Android tablets.
+- Frontend: React 19 + TypeScript + Vite 6 + Tailwind CSS 4 (utility-only, monochrome), packaged as a PWA for Surface Pro 4 and Android phones.
 - Backend: Go with Gin for REST/static serving, `gorilla/websocket` for `/live`, and CGO-backed `mattn/go-sqlite3` for one SQLite file. Node/Bun exists only in the frontend build stage, not in the production image.
 - AI: official Google Gen AI Go SDK where supported, with thin raw REST/WS adapters for Live/TTS gaps. Guest model id is configurable.
 - Audio: browser wake-word spike with push-to-talk fallback; 16 kHz mic PCM into `/live`, 24 kHz output PCM playback; app-level gain only.
