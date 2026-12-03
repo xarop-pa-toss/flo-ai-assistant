@@ -24,10 +24,12 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY,
-	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
 	device_id TEXT NOT NULL,
+	mode TEXT NOT NULL,
 	expires_at TEXT NOT NULL,
-	mode TEXT NOT NULL
+	authorized_at TEXT NOT NULL,
+	created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -87,6 +89,11 @@ CREATE TABLE IF NOT EXISTS retention_runs (
 	tool_audit_deleted INTEGER NOT NULL,
 	usage_events_deleted INTEGER NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_id, mode);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_conversations_user_last ON conversations(user_id, last_at);
 `
 
 // RetentionResult reports the counts deleted during a retention sweep.
@@ -148,8 +155,73 @@ func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
 
 // Migrate creates the canonical Flo SQLite tables if they do not exist.
 func Migrate(ctx context.Context, db *sql.DB) error {
+	if err := migrateLegacySessions(ctx, db); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+	return nil
+}
+
+// migrateLegacySessions rebuilds the Phase 4 sessions table, whose user_id was
+// NOT NULL and which lacked authorized_at/created_at. Sessions are ephemeral
+// authorization state, so dropping them during the upgrade is safe: members
+// simply re-authorize with their PIN.
+func migrateLegacySessions(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(sessions)`)
+	if err != nil {
+		return fmt.Errorf("inspect sessions schema: %w", err)
+	}
+	type column struct {
+		name    string
+		notnull int
+	}
+	var columns []column
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notnull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan sessions schema: %w", err)
+		}
+		columns = append(columns, column{name: name, notnull: notnull})
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close sessions schema rows: %w", err)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate sessions schema: %w", err)
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+
+	hasAuthorizedAt := false
+	hasCreatedAt := false
+	userIDNotNull := false
+	for _, col := range columns {
+		switch col.name {
+		case "authorized_at":
+			hasAuthorizedAt = true
+		case "created_at":
+			hasCreatedAt = true
+		case "user_id":
+			userIDNotNull = col.notnull == 1
+		}
+	}
+	if hasAuthorizedAt && hasCreatedAt && !userIDNotNull {
+		return nil
+	}
+
+	if _, err := db.ExecContext(ctx, `DROP TABLE sessions`); err != nil {
+		return fmt.Errorf("drop legacy sessions table: %w", err)
 	}
 	return nil
 }

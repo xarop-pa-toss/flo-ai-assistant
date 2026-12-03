@@ -213,3 +213,42 @@ func TestSweepRetentionTimestampFormats(t *testing.T) {
 		t.Fatalf("surviving messages = %q, want %q", got, "msg_nano_keep,msg_offset_keep")
 	}
 }
+
+func TestRetentionBoundaryKeeps14DayDeletes16Day(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "retention.sqlite"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	oldTS := now.AddDate(0, 0, -16).Format(time.RFC3339Nano)
+	keepTS := now.AddDate(0, 0, -14).Format(time.RFC3339Nano)
+	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, display_name, role, pin_hash) VALUES (?, ?, ?, ?)`, "u_owner", "Owner", "owner", "unused"); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`, "conv_1", "u_owner", keepTS, keepTS); err != nil {
+		t.Fatalf("seed conversation: %v", err)
+	}
+	for _, msg := range []struct{ id, ts string }{{"msg_16d", oldTS}, {"msg_14d", keepTS}} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, msg.id, "conv_1", "user", "text", msg.ts); err != nil {
+			t.Fatalf("seed message %s: %v", msg.id, err)
+		}
+	}
+
+	res, err := SweepRetention(ctx, db, now, DefaultRetentionDays)
+	if err != nil {
+		t.Fatalf("SweepRetention: %v", err)
+	}
+	if res.MessagesDeleted != 1 {
+		t.Fatalf("MessagesDeleted = %d, want 1", res.MessagesDeleted)
+	}
+	var id string
+	if err := db.QueryRowContext(ctx, `SELECT id FROM messages`).Scan(&id); err != nil {
+		t.Fatalf("select surviving message: %v", err)
+	}
+	if id != "msg_14d" {
+		t.Fatalf("surviving message = %q, want msg_14d", id)
+	}
+}

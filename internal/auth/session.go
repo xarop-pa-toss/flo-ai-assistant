@@ -15,7 +15,9 @@ const (
 // Recognition hints must never populate AuthorizedAt; only PIN or phone-bound
 // approval authorizes private access.
 type AuthSession struct {
-	ID           string    `json:"id"`
+	// ID is the bearer credential carried only by the HttpOnly cookie. It must
+	// never be serialized to JavaScript.
+	ID           string    `json:"-"`
 	UserID       string    `json:"userId"`
 	Role         string    `json:"role"` // owner | wife | guest
 	DeviceID     string    `json:"deviceId"`

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -195,8 +196,49 @@ func TestAuthSessionJSONContract(t *testing.T) {
 		t.Fatalf("marshal failed: %v", err)
 	}
 
-	want := `{"id":"sess_42","userId":"u_owner","role":"owner","deviceId":"dev_1","mode":"open","expiresAt":"2026-12-02T13:00:00Z","authorizedAt":"2026-12-02T12:00:00Z"}`
+	want := `{"userId":"u_owner","role":"owner","deviceId":"dev_1","mode":"open","expiresAt":"2026-12-02T13:00:00Z","authorizedAt":"2026-12-02T12:00:00Z"}`
 	if string(raw) != want {
 		t.Fatalf("json = %s, want %s", string(raw), want)
+	}
+	// Negative assertions: the bearer id must never be serializable.
+	if strings.Contains(string(raw), `"id"`) || strings.Contains(string(raw), s.ID) {
+		t.Fatalf("json exposes the session id: %s", string(raw))
+	}
+}
+
+func TestGuestSessionIsNeverAuthorized(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	guest := AuthSession{
+		ID:        "sess_guest",
+		Role:      RoleGuest,
+		DeviceID:  "tablet",
+		Mode:      ModeOpen,
+		ExpiresAt: now.Add(time.Hour),
+		// AuthorizedAt is zero: guests are never authorized.
+	}
+	if guest.Allows(true) {
+		t.Fatal("guest Allows(true) = true, want false")
+	}
+	if guest.Allows(false) {
+		t.Fatal("guest Allows(false) = true, want false")
+	}
+	if !guest.AuthorizedAt.IsZero() {
+		t.Fatalf("guest AuthorizedAt = %v, want zero", guest.AuthorizedAt)
+	}
+}
+
+func TestExpiredSessionDeniesPrivateAccess(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	sess := AuthSession{
+		ID:           "sess_1",
+		UserID:       "u_owner",
+		Role:         RoleOwner,
+		DeviceID:     "tablet",
+		Mode:         ModeDialogue,
+		ExpiresAt:    now,
+		AuthorizedAt: now.Add(-time.Minute),
+	}
+	if sess.Allows(true) {
+		t.Fatal("expired session Allows(true) = true, want false")
 	}
 }
