@@ -52,6 +52,12 @@ func TestImagesGenerateTable(t *testing.T) {
 			wantMime: "image/png",
 		},
 		{
+			name:     "oversize prompt",
+			tool:     images.NewWithGenerator(&fakeGenerator{}, "test-model"),
+			input:    `{"prompt":"` + strings.Repeat("a", 501) + `"}`,
+			wantCode: "bad_input",
+		},
+		{
 			name:     "empty prompt",
 			tool:     images.NewWithGenerator(&fakeGenerator{}, "test-model"),
 			input:    `{"prompt":" "}`,

@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS conversations (
 	id TEXT PRIMARY KEY,
 	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	started_at TEXT NOT NULL,
-	last_at TEXT NOT NULL
+	last_at TEXT NOT NULL,
+	day TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -194,6 +195,40 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+	if err := migrateConversationDays(ctx, db); err != nil {
+		return err
+	}
+	return nil
+}
+
+// migrateConversationDays adds the per-day uniqueness key used by the
+// conversation upsert. Existing databases backfill day from started_at; any
+// legacy duplicate user/day rows keep their data but are moved to a synthetic
+// day so the unique index can be created.
+func migrateConversationDays(ctx context.Context, db *sql.DB) error {
+	columns, err := tableColumns(ctx, db, "conversations")
+	if err != nil {
+		return err
+	}
+	if len(columns) == 0 {
+		return nil
+	}
+	if !columns["day"] {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE conversations ADD COLUMN day TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add conversations.day: %w", err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE conversations SET day = substr(started_at, 1, 10) WHERE day = ''`); err != nil {
+		return fmt.Errorf("backfill conversations.day: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		UPDATE conversations SET day = day || '#' || id
+		WHERE rowid NOT IN (SELECT MIN(rowid) FROM conversations GROUP BY user_id, day)`); err != nil {
+		return fmt.Errorf("dedupe conversations.day: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_user_day ON conversations(user_id, day)`); err != nil {
+		return fmt.Errorf("create conversations user/day index: %w", err)
 	}
 	return nil
 }
@@ -394,7 +429,8 @@ func SweepRetention(ctx context.Context, db *sql.DB, now time.Time, retentionDay
 	}
 
 	ranAt := now.UTC().Truncate(time.Second)
-	cutoffAt := ranAt.AddDate(0, 0, -retentionDays)
+	utc := ranAt
+	cutoffAt := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -retentionDays)
 	ranAtStr := ranAt.Format(time.RFC3339)
 	cutoffStr := cutoffAt.Format(time.RFC3339)
 

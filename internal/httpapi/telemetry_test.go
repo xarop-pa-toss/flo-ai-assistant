@@ -59,8 +59,10 @@ func TestTelemetrySummaryGuestForbidden(t *testing.T) {
 	if summary.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403; body = %s", summary.Code, summary.Body.String())
 	}
-	if code := decodeAPIError(t, summary).Error.Code; code != "guest_forbidden" {
-		t.Fatalf("error code = %q, want guest_forbidden", code)
+	// RequireMember now rejects the guest before the handler's own
+	// guest_forbidden check; the shared middleware code is guest_history_denied.
+	if code := decodeAPIError(t, summary).Error.Code; code != "guest_history_denied" {
+		t.Fatalf("error code = %q, want guest_history_denied", code)
 	}
 }
 
@@ -208,5 +210,31 @@ func TestChatRespondsWhenTelemetryQueueIsFull(t *testing.T) {
 	}
 	if elapsed > time.Second {
 		t.Fatalf("chat request took %s with a full telemetry queue, want under 1s", elapsed)
+	}
+}
+
+func TestTelemetrySummaryDaysValidation(t *testing.T) {
+	env := newAuthTestEnv(t)
+	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
+
+	for _, raw := range []string{"0", "-1", "abc", "1.5"} {
+		rec := env.request(http.MethodGet, "/api/telemetry/summary?days="+raw, nil, cookie, "owner-device")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("days=%s status = %d, want 400; body = %s", raw, rec.Code, rec.Body.String())
+		}
+		if code := decodeAPIError(t, rec).Error.Code; code != "bad_request" {
+			t.Fatalf("days=%s code = %q, want bad_request", raw, code)
+		}
+	}
+
+	for _, raw := range []string{"", "1", "15", "16", "100"} {
+		path := "/api/telemetry/summary"
+		if raw != "" {
+			path += "?days=" + raw
+		}
+		rec := env.request(http.MethodGet, path, nil, cookie, "owner-device")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("days=%q status = %d, want 200; body = %s", raw, rec.Code, rec.Body.String())
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -236,5 +237,66 @@ func TestDeclarationsRespectGuestPolicy(t *testing.T) {
 	guest := names(auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"})
 	if len(guest) != 1 || guest[0] != "test.guest" {
 		t.Fatalf("guest declarations = %v, want only test.guest", guest)
+	}
+}
+
+func TestInvokeRejectsEmptyAndUnknownRoles(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	for _, role := range []string{"", "superadmin", "OWNER"} {
+		actor := auth.AuthSession{UserID: "u_x", Role: role, DeviceID: "dev_x"}
+		if decls := r.Declarations(actor); len(decls) != 0 {
+			t.Fatalf("role %q declarations = %d, want none", role, len(decls))
+		}
+		for _, tool := range []string{"test.echo", "test.write"} {
+			result, err := r.Invoke(context.Background(), tool, json.RawMessage(`{"title":"x"}`), actor)
+			if err != nil {
+				t.Fatalf("role %q invoke %s: %v", role, tool, err)
+			}
+			if result.Error == nil || result.Error.Code != "unauthorized" {
+				t.Fatalf("role %q tool %s error = %+v, want unauthorized", role, tool, result.Error)
+			}
+		}
+	}
+	if atomic.LoadInt32(&count) != 0 {
+		t.Fatalf("count = %d, want no execution for unknown roles", count)
+	}
+}
+
+func TestInvokeMemberDestructiveRequiresAuthorizedSession(t *testing.T) {
+	var count int32
+	r := newRegistry(t, &count)
+	member := ownerActor()
+	if result, err := r.Invoke(context.Background(), "test.write", json.RawMessage(`{}`), member); err != nil || result.Confirmation == nil {
+		t.Fatalf("member destructive = %+v, err %v, want confirmation", result, err)
+	}
+
+	expired := member
+	expired.AuthorizedAt = time.Now().Add(-2 * time.Hour)
+	expired.ExpiresAt = time.Now().Add(-time.Hour)
+	result, err := r.Invoke(context.Background(), "test.write", json.RawMessage(`{}`), expired)
+	if err != nil {
+		t.Fatalf("expired invoke: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "unauthorized" {
+		t.Fatalf("expired destructive error = %+v, want unauthorized", result.Error)
+	}
+}
+
+func TestInvokeGuestLimitedToGuestAllowedNonDestructiveTools(t *testing.T) {
+	r := tools.NewRegistry()
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.member", Schema: schema})
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.guest", GuestAllowed: true, Schema: schema})
+	tools.Register(r, echoTool{}, tools.Spec{Name: "test.guest_write", GuestAllowed: true, Destructive: true, Schema: schema})
+
+	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
+	if result, err := r.Invoke(context.Background(), "test.guest_write", json.RawMessage(`{"title":"x"}`), guest); err != nil || result.Error == nil || result.Error.Code != "guest_tool_denied" {
+		t.Fatalf("guest destructive = %+v, err %v, want guest_tool_denied", result, err)
+	}
+	if result, err := r.Invoke(context.Background(), "test.member", json.RawMessage(`{"title":"x"}`), guest); err != nil || result.Error == nil || result.Error.Code != "guest_tool_denied" {
+		t.Fatalf("guest member tool = %+v, err %v, want guest_tool_denied", result, err)
+	}
+	if result, err := r.Invoke(context.Background(), "test.guest", json.RawMessage(`{"title":"x"}`), guest); err != nil || result.Error != nil || result.Spoken != "echo x" {
+		t.Fatalf("guest allowed = %+v, err %v, want execution", result, err)
 	}
 }

@@ -13,7 +13,12 @@ import (
 const (
 	defaultConfirmationTTL   = 5 * time.Minute
 	defaultConfirmationLimit = 100
-	confirmationRunTimeout   = 30 * time.Second
+	// confirmationPerActorLimit keeps one actor from filling the global store
+	// and evicting another member's pending call.
+	confirmationPerActorLimit = 10
+	// confirmationMaxInputBytes bounds the copied tool input held per call.
+	confirmationMaxInputBytes = 4 << 10
+	confirmationRunTimeout    = 30 * time.Second
 )
 
 // PendingCall is one destructive invocation waiting for explicit approval.
@@ -89,10 +94,17 @@ func NewManager(opts ...ManagerOption) *Manager {
 	return m
 }
 
-// Add stores a pending call. It returns false only when the call has no
-// request id. Old entries are evicted to honor the configured bound.
+// Add stores a pending call. It returns false when the call has no request
+// id, no actor binding, or an oversized input. Old entries are evicted to
+// honor both the global and per-actor bounds.
 func (m *Manager) Add(call PendingCall) bool {
 	if m == nil || strings.TrimSpace(call.RequestID) == "" {
+		return false
+	}
+	if strings.TrimSpace(call.ActorUserID) == "" || strings.TrimSpace(call.ActorDeviceID) == "" {
+		return false
+	}
+	if len(call.Input) > confirmationMaxInputBytes {
 		return false
 	}
 	m.mu.Lock()
@@ -102,6 +114,9 @@ func (m *Manager) Add(call PendingCall) bool {
 	call.CreatedAt = now
 	call.ExpiresAt = now.Add(m.ttl)
 	m.pending[call.RequestID] = call
+	for m.actorCountLocked(call.ActorUserID) > confirmationPerActorLimit {
+		m.evictOldestForActorLocked(call.ActorUserID)
+	}
 	for len(m.pending) > m.limit {
 		m.evictOldestLocked()
 	}
@@ -209,8 +224,44 @@ func (m *Manager) evictOldestLocked() {
 	}
 }
 
+func (m *Manager) actorCountLocked(actorID string) int {
+	count := 0
+	for _, call := range m.pending {
+		if call.ActorUserID == actorID {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *Manager) evictOldestForActorLocked(actorID string) {
+	oldestID := ""
+	var oldest time.Time
+	for id, call := range m.pending {
+		if call.ActorUserID != actorID {
+			continue
+		}
+		if oldestID == "" || call.CreatedAt.Before(oldest) {
+			oldestID = id
+			oldest = call.CreatedAt
+		}
+	}
+	if oldestID != "" {
+		delete(m.pending, oldestID)
+	}
+}
+
+// confirmationActorID is the identity a pending call is bound to. Members
+// bind by user id; guests have no user row, so they bind by device id.
+func confirmationActorID(actor auth.AuthSession) string {
+	if id := strings.TrimSpace(actor.UserID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(actor.DeviceID)
+}
+
 func boundTo(call PendingCall, actor auth.AuthSession) bool {
-	return call.ActorUserID == actor.UserID && call.ActorDeviceID == actor.DeviceID
+	return call.ActorUserID == confirmationActorID(actor) && call.ActorDeviceID == actor.DeviceID
 }
 
 func confirmationNotFound(requestID string) ToolResult {

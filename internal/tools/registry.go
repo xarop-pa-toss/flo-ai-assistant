@@ -18,13 +18,17 @@ import (
 // Spec is the registry-visible contract for one tool. Schema is a JSON Schema
 // object (for example {"type":"object","required":["title"],...}). ConfirmPrompt
 // is optional; destructive tools use it to name exactly what will change.
+// NeedsConfirmation, when set, lets a tool decide from its concrete input
+// whether this invocation is destructive (for example a large volume jump) and
+// return a prompt naming the change.
 type Spec struct {
-	Name          string
-	Description   string
-	Destructive   bool
-	GuestAllowed  bool
-	Schema        map[string]any
-	ConfirmPrompt func(json.RawMessage) string
+	Name              string
+	Description       string
+	Destructive       bool
+	GuestAllowed      bool
+	Schema            map[string]any
+	ConfirmPrompt     func(json.RawMessage) string
+	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
 }
 
 type registeredTool struct {
@@ -110,9 +114,9 @@ func Register[I any](r *Registry, t Tool[I], spec Spec) {
 }
 
 // Declarations returns Gemini function declarations for tools the actor may
-// use. Guest-denied tools are omitted for guests.
+// use. Guest-denied tools are omitted for guests and unknown roles get none.
 func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclaration {
-	if r == nil {
+	if r == nil || !knownRole(actor.Role) {
 		return nil
 	}
 	r.mu.RLock()
@@ -125,7 +129,7 @@ func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclara
 	sort.Slice(specs, func(i, j int) bool { return specs[i].Name < specs[j].Name })
 	decls := make([]*genai.FunctionDeclaration, 0, len(specs))
 	for _, spec := range specs {
-		if actor.Role == auth.RoleGuest && !spec.GuestAllowed {
+		if !allowsSpec(spec, actor) {
 			continue
 		}
 		decls = append(decls, &genai.FunctionDeclaration{
@@ -152,8 +156,11 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 	if !ok {
 		return errorResult(requestID, name, "unknown_tool", "unknown tool: "+name, "I don't know how to do that yet."), nil
 	}
-	if actor.Role == auth.RoleGuest && !tool.spec.GuestAllowed {
+	if actor.Role == auth.RoleGuest && (!tool.spec.GuestAllowed || tool.spec.Destructive) {
 		return errorResult(requestID, name, "guest_tool_denied", "guest is not allowed to use "+name, "That is only available to household members."), nil
+	}
+	if !allowsSpec(tool.spec, actor) {
+		return errorResult(requestID, name, "unauthorized", "actor role is not allowed to use "+name, "That is not available for this session."), nil
 	}
 	if len(raw) == 0 {
 		raw = json.RawMessage("{}")
@@ -165,12 +172,21 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 		return errorResult(requestID, name, "bad_input", err.Error(), "I couldn't understand the details for that."), nil
 	}
 
-	if tool.spec.Destructive {
+	needsConfirmation := tool.spec.Destructive
+	dynamicPrompt := ""
+	if tool.spec.NeedsConfirmation != nil {
+		confirm, prompt := tool.spec.NeedsConfirmation(ctx, raw, actor)
+		if confirm {
+			needsConfirmation = true
+			dynamicPrompt = strings.TrimSpace(prompt)
+		}
+	}
+	if needsConfirmation {
 		if r.manager == nil {
 			return errorResult(requestID, name, "confirmation_unavailable", "confirmation manager unavailable", "I can't confirm that right now."), nil
 		}
-		prompt := ""
-		if tool.spec.ConfirmPrompt != nil {
+		prompt := dynamicPrompt
+		if prompt == "" && tool.spec.ConfirmPrompt != nil {
 			prompt = strings.TrimSpace(tool.spec.ConfirmPrompt(raw))
 		}
 		if prompt == "" {
@@ -180,7 +196,7 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 			RequestID:     requestID,
 			Tool:          name,
 			Prompt:        prompt,
-			ActorUserID:   actor.UserID,
+			ActorUserID:   confirmationActorID(actor),
 			ActorDeviceID: actor.DeviceID,
 			Input:         append(json.RawMessage(nil), raw...),
 			run: func(ctx context.Context, actor auth.AuthSession) (ToolResult, error) {
@@ -251,6 +267,38 @@ func errorResult(requestID, name, code, message, spoken string) ToolResult {
 		Spoken:    spoken,
 		Detail:    json.RawMessage("{}"),
 		Error:     &ToolError{Code: code, Message: message},
+	}
+}
+
+// knownRole reports whether the role is one Flo issues. An empty or arbitrary
+// role string must never inherit member capabilities.
+func knownRole(role string) bool {
+	return role == auth.RoleOwner || role == auth.RoleWife || role == auth.RoleGuest
+}
+
+// destructiveAllowed gates destructive tools through the session contract:
+// private/destructive capabilities require Allows(true). Sessions constructed
+// in-process without a lifetime (ExpiresAt zero) are trusted only for
+// non-private capabilities, so every store-issued session still expires.
+func destructiveAllowed(actor auth.AuthSession) bool {
+	if actor.Allows(true) {
+		return true
+	}
+	return actor.ExpiresAt.IsZero() && actor.Allows(false)
+}
+
+// allowsSpec applies the role and guest rules for one tool spec.
+func allowsSpec(spec Spec, actor auth.AuthSession) bool {
+	switch actor.Role {
+	case auth.RoleOwner, auth.RoleWife:
+		if spec.Destructive && !destructiveAllowed(actor) {
+			return false
+		}
+		return true
+	case auth.RoleGuest:
+		return spec.GuestAllowed && !spec.Destructive
+	default:
+		return false
 	}
 }
 

@@ -58,8 +58,8 @@ func TestOpenPragmasAndRetentionSweep(t *testing.T) {
 		{`INSERT INTO credentials (id, user_id, provider, encrypted_blob) VALUES (?, ?, ?, ?)`, []any{"cred_1", "u_owner", "ticktick", []byte("enc-cred")}},
 
 		// Conversations & messages: 1 old conversation (2 messages) + 1 new conversation (1 old message, 1 new message).
-		{`INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`, []any{"conv_old", "u_owner", oldTS, oldTS}},
-		{`INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`, []any{"conv_new", "u_owner", newTS, newTS}},
+		{`INSERT INTO conversations (id, user_id, started_at, last_at, day) VALUES (?, ?, ?, ?, ?)`, []any{"conv_old", "u_owner", oldTS, oldTS, "2026-12-04"}},
+		{`INSERT INTO conversations (id, user_id, started_at, last_at, day) VALUES (?, ?, ?, ?, ?)`, []any{"conv_new", "u_owner", newTS, newTS, "2026-12-15"}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_old_1", "conv_old", "user", "hi", oldTS}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_old_2", "conv_old", "assistant", "hello", oldTS}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_mixed_old", "conv_new", "user", "old turn", oldTS}},
@@ -145,23 +145,24 @@ func TestSweepRetentionTimestampFormats(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	cutoff := now.AddDate(0, 0, -DefaultRetentionDays) // 2026-12-05T12:00:00Z
+	// The sweep anchors cutoff to midnight UTC of today-retentionDays.
+	cutoff := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 
-	// Newer than cutoff, but lexicographically smaller than "2026-12-05T12:00:00Z":
-	// '.' (0x2E) < 'Z' (0x5A) in ASCII, and "07:30:00-05:00" (= 12:30:00Z) < "12:00:00Z".
-	nanoAfterCutoff := cutoff.Add(500 * time.Millisecond).Format(time.RFC3339Nano) // 2026-12-05T12:00:00.5Z
+	// Newer than cutoff, but lexicographically smaller than "2026-12-05T00:00:00Z":
+	// '.' (0x2E) < 'Z' (0x5A) in ASCII, and "07:30:00-05:00" (= 12:30:00Z) < "00:00:00Z".
+	nanoAfterCutoff := cutoff.Add(500 * time.Millisecond).Format(time.RFC3339Nano) // 2026-12-05T00:00:00.5Z
 	offsetAfterCutoff := "2026-12-05T07:30:00-05:00"                               // 2026-12-05T12:30:00Z
 
 	// Older than cutoff:
-	nanoBeforeCutoff := cutoff.Add(-500 * time.Millisecond).Format(time.RFC3339Nano) // 2026-12-05T11:59:59.5Z
-	offsetBeforeCutoff := "2026-12-05T13:30:00+02:00"                                // 2026-12-05T11:30:00Z
+	nanoBeforeCutoff := cutoff.Add(-500 * time.Millisecond).Format(time.RFC3339Nano) // 2026-12-04T23:59:59.5Z
+	offsetBeforeCutoff := "2026-12-04T13:30:00+02:00"                                // 2026-12-04T11:30:00Z
 
 	stmts := []struct {
 		query string
 		args  []any
 	}{
 		{`INSERT INTO users (id, display_name, role, pin_hash) VALUES (?, ?, ?, ?)`, []any{"u_owner", "Owner", "owner", "argon2id$hash"}},
-		{`INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`, []any{"conv_keep", "u_owner", nanoAfterCutoff, offsetAfterCutoff}},
+		{`INSERT INTO conversations (id, user_id, started_at, last_at, day) VALUES (?, ?, ?, ?, ?)`, []any{"conv_keep", "u_owner", nanoAfterCutoff, offsetAfterCutoff, "2026-12-05"}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_nano_keep", "conv_keep", "user", "keep nano", nanoAfterCutoff}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_offset_keep", "conv_keep", "user", "keep offset", offsetAfterCutoff}},
 		{`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"msg_nano_del", "conv_keep", "user", "del nano", nanoBeforeCutoff}},
@@ -228,7 +229,7 @@ func TestRetentionBoundaryKeeps14DayDeletes16Day(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, display_name, role, pin_hash) VALUES (?, ?, ?, ?)`, "u_owner", "Owner", "owner", "unused"); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`, "conv_1", "u_owner", keepTS, keepTS); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO conversations (id, user_id, started_at, last_at, day) VALUES (?, ?, ?, ?, ?)`, "conv_1", "u_owner", keepTS, keepTS, "2026-12-06"); err != nil {
 		t.Fatalf("seed conversation: %v", err)
 	}
 	for _, msg := range []struct{ id, ts string }{{"msg_16d", oldTS}, {"msg_14d", keepTS}} {

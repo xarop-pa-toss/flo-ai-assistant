@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
@@ -57,6 +58,33 @@ func TestBootstrapRejectsInvalidPIN(t *testing.T) {
 	}
 }
 
+func TestBootstrapRejectsInvalidIdentity(t *testing.T) {
+	cases := []struct {
+		name string
+		user BootstrapUser
+	}{
+		{"empty display name", BootstrapUser{ID: "u_owner", DisplayName: "  ", Role: auth.RoleOwner, PIN: "4821"}},
+		{"unknown role", BootstrapUser{ID: "u_owner", DisplayName: "Owner", Role: "admin", PIN: "4821"}},
+		{"empty id", BootstrapUser{ID: " ", DisplayName: "Owner", Role: auth.RoleOwner, PIN: "4821"}},
+		{"empty pin", BootstrapUser{ID: "u_owner", DisplayName: "Owner", Role: auth.RoleOwner, PIN: ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, ctx := openTestStore(t)
+			_, err := BootstrapUsers(ctx, st, []BootstrapUser{tc.user})
+			if err == nil {
+				t.Fatalf("BootstrapUsers accepted %+v", tc.user)
+			}
+			if tc.user.PIN != "" && strings.Contains(err.Error(), tc.user.PIN) {
+				t.Fatalf("bootstrap error leaks the PIN: %v", err)
+			}
+			if n, countErr := st.CountUsers(ctx); countErr != nil || n != 0 {
+				t.Fatalf("user count after failed bootstrap = (%d, %v), want (0, nil)", n, countErr)
+			}
+		})
+	}
+}
+
 func TestBootstrapWithNoPinsCreatesNothing(t *testing.T) {
 	st, ctx := openTestStore(t)
 	if _, err := BootstrapUsers(ctx, st, nil); err != nil {
@@ -64,5 +92,19 @@ func TestBootstrapWithNoPinsCreatesNothing(t *testing.T) {
 	}
 	if n, _ := st.CountUsers(ctx); n != 0 {
 		t.Fatalf("user count = %d, want 0", n)
+	}
+}
+
+func TestBootstrapUsersRollsBackOnMidwayFailure(t *testing.T) {
+	st, ctx := openTestStore(t)
+	_, err := BootstrapUsers(ctx, st, []BootstrapUser{
+		{ID: "u_owner", DisplayName: "Owner", Role: auth.RoleOwner, PIN: "4821"},
+		{ID: "u_owner", DisplayName: "Duplicate", Role: auth.RoleWife, PIN: "7392"},
+	})
+	if err == nil {
+		t.Fatal("BootstrapUsers accepted a duplicate user id")
+	}
+	if n, countErr := st.CountUsers(ctx); countErr != nil || n != 0 {
+		t.Fatalf("user count after partial bootstrap = (%d, %v), want (0, nil)", n, countErr)
 	}
 }

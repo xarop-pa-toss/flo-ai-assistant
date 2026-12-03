@@ -52,6 +52,12 @@ func TestMapsSearchTable(t *testing.T) {
 			wantQ:   []string{"nearest pharmacy"},
 		},
 		{
+			name:     "oversize query",
+			tool:     maps.NewWithGenerator(&fakeGenerator{}, "test-model"),
+			input:    `{"query":"` + strings.Repeat("a", 501) + `"}`,
+			wantCode: "bad_input",
+		},
+		{
 			name:     "empty query",
 			tool:     maps.NewWithGenerator(&fakeGenerator{}, "test-model"),
 			input:    `{"query":""}`,

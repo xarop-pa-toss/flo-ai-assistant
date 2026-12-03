@@ -42,12 +42,9 @@ func (a Add) Run(ctx context.Context, in AddInput, actor auth.AuthSession) (tool
 	if denied(actor) {
 		return guestDenied(ToolAdd), nil
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		return adaptutil.BadInput(ToolAdd, "title is required"), nil
-	}
-	if len([]rune(title)) > 500 {
-		return adaptutil.BadInput(ToolAdd, "title must be at most 500 characters"), nil
+	title, problem := adaptutil.ClampString(in.Title, adaptutil.MaxInputRunes)
+	if problem != "" {
+		return adaptutil.BadInput(ToolAdd, "title "+problem), nil
 	}
 	item, err := a.Store.CreateTodo(ctx, actor.UserID, title)
 	if err != nil {
@@ -91,9 +88,9 @@ func (c Complete) Run(ctx context.Context, in IDInput, actor auth.AuthSession) (
 	if denied(actor) {
 		return guestDenied(ToolComplete), nil
 	}
-	id := strings.TrimSpace(in.ID)
-	if id == "" {
-		return adaptutil.BadInput(ToolComplete, "id is required"), nil
+	id, problem := adaptutil.ClampID("todo", in.ID)
+	if problem != "" {
+		return adaptutil.BadInput(ToolComplete, "id "+problem), nil
 	}
 	item, err := c.Store.CompleteTodo(ctx, actor.UserID, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -117,9 +114,9 @@ func (d Delete) Run(ctx context.Context, in IDInput, actor auth.AuthSession) (to
 	if denied(actor) {
 		return guestDenied(ToolDelete), nil
 	}
-	id := strings.TrimSpace(in.ID)
-	if id == "" {
-		return adaptutil.BadInput(ToolDelete, "id is required"), nil
+	id, problem := adaptutil.ClampID("todo", in.ID)
+	if problem != "" {
+		return adaptutil.BadInput(ToolDelete, "id "+problem), nil
 	}
 	item, err := d.Store.DeleteTodo(ctx, actor.UserID, id)
 	if errors.Is(err, store.ErrNotFound) {

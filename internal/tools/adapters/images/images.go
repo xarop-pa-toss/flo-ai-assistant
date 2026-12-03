@@ -56,9 +56,9 @@ func NewWithGenerator(gen Generator, model string) *Tool {
 func (*Tool) Name() string { return ToolName }
 
 func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.ToolResult, error) {
-	prompt := strings.TrimSpace(in.Prompt)
-	if prompt == "" {
-		return adaptutil.BadInput(ToolName, "prompt is required"), nil
+	prompt, problem := adaptutil.ClampString(in.Prompt, adaptutil.MaxInputRunes)
+	if problem != "" {
+		return adaptutil.BadInput(ToolName, "prompt "+problem), nil
 	}
 	if !t.configured || t.gen == nil {
 		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Image generation is not configured."), nil

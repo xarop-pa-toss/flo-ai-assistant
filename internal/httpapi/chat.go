@@ -60,6 +60,7 @@ type chatErrorBody struct {
 	Message   string `json:"message"`
 	RequestID string `json:"requestId"`
 	Spoken    string `json:"spoken"`
+	Retryable bool   `json:"retryable,omitempty"`
 }
 
 type chatErrorResponse struct {
@@ -176,7 +177,11 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			log.Printf("chat upstream error requestId=%s model=%s: %s", requestID, model, redactSecrets(err.Error(), cfg))
 			code, msg := gemini.ClassifyUpstreamError(err)
 			recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, code)
-			writeChatError(c, requestID, http.StatusBadGateway, code, msg)
+			status := http.StatusBadGateway
+			if code == gemini.CodeTimeout {
+				status = http.StatusGatewayTimeout
+			}
+			writeChatError(c, requestID, status, code, msg)
 			return
 		}
 		withAudio := payload.AudioRequested()
@@ -205,6 +210,12 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			}
 			if userTurn != "" {
 				if err := conversations.RecordTurn(c.Request.Context(), actor.UserID, userTurn, reply); err != nil {
+					if errors.Is(err, store.ErrConversationGone) {
+						log.Printf("chat history gone requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
+						writeChatRetryableError(c, requestID, http.StatusConflict, "conversation_gone",
+							"That conversation expired before I could save it. Please try again.")
+						return
+					}
 					log.Printf("chat history persist warning requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
 				}
 			}
@@ -229,6 +240,16 @@ func writeChatError(c *gin.Context, requestID string, status int, code, spoken s
 		Message:   spoken,
 		RequestID: requestID,
 		Spoken:    spoken,
+	}})
+}
+
+func writeChatRetryableError(c *gin.Context, requestID string, status int, code, spoken string) {
+	c.JSON(status, chatErrorResponse{Error: chatErrorBody{
+		Code:      code,
+		Message:   spoken,
+		RequestID: requestID,
+		Spoken:    spoken,
+		Retryable: true,
 	}})
 }
 

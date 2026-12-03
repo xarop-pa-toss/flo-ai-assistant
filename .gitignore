@@ -4,6 +4,7 @@ dist/
 data/
 bin/
 coverage/
+/flo
 .DS_Store
 *.log
 .env*

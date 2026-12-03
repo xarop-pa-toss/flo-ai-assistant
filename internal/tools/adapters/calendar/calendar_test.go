@@ -32,7 +32,9 @@ func fixture(t *testing.T) (*store.Store, *tools.Registry) {
 		}
 	}
 	r := tools.NewRegistry()
-	calendar.Register(r, repo)
+	calendar.RegisterWithClock(r, repo, func() time.Time {
+		return time.Date(2030, 7, 1, 9, 0, 0, 0, time.UTC)
+	})
 	return repo, r
 }
 
@@ -45,14 +47,11 @@ type listDetail struct {
 }
 
 func TestCalendarTable(t *testing.T) {
-	repo, r := fixture(t)
+	// The fixture clock is pinned to 2030-07-01, so the 2030-08 timestamps
+	// below stay in the future no matter when the suite runs.
+	_, r := fixture(t)
 	ctx := context.Background()
 	owner := actor("u_owner", auth.RoleOwner, "dev_owner")
-	starts := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
-	seed, err := repo.CreateCalendarEvent(ctx, "u_owner", "dentist", starts, starts.Add(time.Hour))
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
 
 	cases := []struct {
 		name     string
@@ -61,13 +60,14 @@ func TestCalendarTable(t *testing.T) {
 		actor    auth.AuthSession
 		wantCode string
 	}{
-		{"owner add", "calendar.add", `{"title":"lunch","startsAt":"2026-08-02T12:00:00Z"}`, owner, ""},
+		{"owner add", "calendar.add", `{"title":"lunch","startsAt":"2030-08-02T12:00:00Z"}`, owner, ""},
 		{"bad startsAt", "calendar.add", `{"title":"lunch","startsAt":"tomorrow"}`, owner, "bad_input"},
-		{"ends before starts", "calendar.add", `{"title":"x","startsAt":"2026-08-02T12:00:00Z","endsAt":"2026-08-02T11:00:00Z"}`, owner, "bad_input"},
-		{"missing title", "calendar.add", `{"startsAt":"2026-08-02T12:00:00Z"}`, owner, "bad_input"},
+		{"ends before starts", "calendar.add", `{"title":"x","startsAt":"2030-08-02T12:00:00Z","endsAt":"2030-08-02T11:00:00Z"}`, owner, "bad_input"},
+		{"missing title", "calendar.add", `{"startsAt":"2030-08-02T12:00:00Z"}`, owner, "bad_input"},
+		{"past startsAt", "calendar.add", `{"title":"old","startsAt":"2020-08-02T12:00:00Z"}`, owner, "bad_input"},
 		{"owner list", "calendar.list", `{}`, owner, ""},
 		{"wife list is empty", "calendar.list", `{}`, actor("u_wife", auth.RoleWife, "dev_wife"), ""},
-		{"guest cannot add", "calendar.add", `{"title":"x","startsAt":"2026-08-02T12:00:00Z"}`, actor("", auth.RoleGuest, "dev_guest"), "guest_tool_denied"},
+		{"guest cannot add", "calendar.add", `{"title":"x","startsAt":"2030-08-02T12:00:00Z"}`, actor("", auth.RoleGuest, "dev_guest"), "guest_tool_denied"},
 		{"guest cannot list", "calendar.list", `{}`, actor("", auth.RoleGuest, "dev_guest"), "guest_tool_denied"},
 	}
 	for _, tc := range cases {
@@ -96,9 +96,26 @@ func TestCalendarTable(t *testing.T) {
 			}
 		})
 	}
+}
 
-	// The owner sees the seeded event; the wife cannot delete it even with her
-	// own confirmation, because the store filters by user id.
+// TestCalendarOwnerScoping covers delete scoping and confirmation cancel. It
+// owns its fixture so that running a single TestCalendarTable subtest with
+// -run does not depend on another subtest having created an event.
+func TestCalendarOwnerScoping(t *testing.T) {
+	repo, r := fixture(t)
+	ctx := context.Background()
+	owner := actor("u_owner", auth.RoleOwner, "dev_owner")
+	starts := time.Date(2030, 8, 1, 10, 0, 0, 0, time.UTC)
+	seed, err := repo.CreateCalendarEvent(ctx, "u_owner", "dentist", starts, starts.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := repo.CreateCalendarEvent(ctx, "u_owner", "lunch", starts.Add(2*time.Hour), starts.Add(3*time.Hour)); err != nil {
+		t.Fatalf("seed second: %v", err)
+	}
+
+	// The owner sees both seeded events; the wife cannot delete one even with
+	// her own confirmation, because the store filters by user id.
 	list, err := r.Invoke(ctx, "calendar.list", json.RawMessage(`{}`), owner)
 	if err != nil {
 		t.Fatalf("owner list: %v", err)
@@ -137,5 +154,24 @@ func TestCalendarTable(t *testing.T) {
 	}
 	if events, err := repo.ListCalendarEvents(ctx, "u_owner"); err != nil || len(events) != 2 {
 		t.Fatalf("events after cancel = %d, err=%v; want 2", len(events), err)
+	}
+}
+
+func TestCalendarDeleteRejectsMalformedID(t *testing.T) {
+	_, r := fixture(t)
+	owner := actor("u_owner", auth.RoleOwner, "dev_owner")
+	pending, err := r.Invoke(context.Background(), "calendar.delete", json.RawMessage(`{"id":"cal_missing"}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if pending.Confirmation == nil {
+		t.Fatal("calendar.delete did not require confirmation")
+	}
+	approved, err := r.Manager().Approve(pending.Confirmation.RequestID, owner)
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if approved.Error == nil || approved.Error.Code != "bad_input" {
+		t.Fatalf("approved error = %+v, want bad_input", approved.Error)
 	}
 }

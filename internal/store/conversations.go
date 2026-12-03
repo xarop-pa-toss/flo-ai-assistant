@@ -8,8 +8,16 @@ import (
 	"time"
 )
 
-// UpsertConversation returns the member's latest conversation, extending its
-// last_at timestamp, or creates a new one when none exists.
+// ErrConversationGone reports that a conversation disappeared between the
+// turn being produced and the message being persisted (for example because a
+// retention sweep removed it). Callers must retry instead of reporting a
+// success.
+var ErrConversationGone = errors.New("store: conversation no longer exists")
+
+// UpsertConversation returns the member's conversation for at's UTC day,
+// extending its last_at timestamp, or creates it when the day has none. A
+// single INSERT ... ON CONFLICT statement makes concurrent callers converge on
+// the same row instead of duplicating it.
 func (s *Store) UpsertConversation(ctx context.Context, userID string, at time.Time) (Conversation, error) {
 	if userID == "" {
 		return Conversation{}, errors.New("store: conversation requires a user id")
@@ -17,49 +25,39 @@ func (s *Store) UpsertConversation(ctx context.Context, userID string, at time.T
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-
-	var conv Conversation
-	var startedAt, lastAt string
-	err := s.db.QueryRowContext(
-		ctx,
-		`SELECT id, user_id, started_at, last_at FROM conversations
-		 WHERE user_id = ? ORDER BY julianday(last_at) DESC LIMIT 1`,
-		userID,
-	).Scan(&conv.ID, &conv.UserID, &startedAt, &lastAt)
-	if err == nil {
-		if _, err := s.db.ExecContext(
-			ctx,
-			`UPDATE conversations SET last_at = ? WHERE id = ?`,
-			formatTime(at), conv.ID,
-		); err != nil {
-			return Conversation{}, fmt.Errorf("update conversation: %w", err)
-		}
-		if conv.StartedAt, err = parseTime(startedAt); err != nil {
-			return Conversation{}, err
-		}
-		conv.LastAt = at.UTC()
-		return conv, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return Conversation{}, fmt.Errorf("select conversation: %w", err)
-	}
+	at = at.UTC()
+	day := at.Format("2006-01-02")
 
 	convID, err := newID("conv")
 	if err != nil {
 		return Conversation{}, err
 	}
-	conv = Conversation{
-		ID:        convID,
-		UserID:    userID,
-		StartedAt: at.UTC(),
-		LastAt:    at.UTC(),
-	}
 	if _, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO conversations (id, user_id, started_at, last_at) VALUES (?, ?, ?, ?)`,
-		conv.ID, conv.UserID, formatTime(conv.StartedAt), formatTime(conv.LastAt),
+		`INSERT INTO conversations (id, user_id, started_at, last_at, day) VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(user_id, day) DO UPDATE SET last_at = excluded.last_at`,
+		convID, userID, formatTime(at), formatTime(at), day,
 	); err != nil {
-		return Conversation{}, fmt.Errorf("insert conversation: %w", err)
+		return Conversation{}, fmt.Errorf("upsert conversation: %w", err)
+	}
+
+	var conv Conversation
+	var startedAt, lastAt string
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, user_id, started_at, last_at FROM conversations WHERE user_id = ? AND day = ?`,
+		userID, day,
+	).Scan(&conv.ID, &conv.UserID, &startedAt, &lastAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Conversation{}, ErrConversationGone
+		}
+		return Conversation{}, fmt.Errorf("select conversation: %w", err)
+	}
+	if conv.StartedAt, err = parseTime(startedAt); err != nil {
+		return Conversation{}, err
+	}
+	if conv.LastAt, err = parseTime(lastAt); err != nil {
+		return Conversation{}, err
 	}
 	return conv, nil
 }
@@ -83,19 +81,43 @@ func (s *Store) AppendMessage(ctx context.Context, conversationID, role, content
 		Content:        content,
 		CreatedAt:      at.UTC(),
 	}
-	if _, err := s.db.ExecContext(
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, fmt.Errorf("begin message tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM conversations WHERE id = ?`, conversationID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Message{}, ErrConversationGone
+		}
+		return Message{}, fmt.Errorf("verify conversation: %w", err)
+	}
+	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`,
 		msg.ID, msg.ConversationID, msg.Role, msg.Content, formatTime(msg.CreatedAt),
 	); err != nil {
 		return Message{}, fmt.Errorf("insert message: %w", err)
 	}
-	if _, err := s.db.ExecContext(
+	res, err := tx.ExecContext(
 		ctx,
 		`UPDATE conversations SET last_at = ? WHERE id = ?`,
-		formatTime(at.UTC()), conversationID,
-	); err != nil {
+		formatTime(msg.CreatedAt), conversationID,
+	)
+	if err != nil {
 		return Message{}, fmt.Errorf("touch conversation: %w", err)
+	}
+	touched, err := res.RowsAffected()
+	if err != nil {
+		return Message{}, fmt.Errorf("count touched conversation: %w", err)
+	}
+	if touched == 0 {
+		return Message{}, ErrConversationGone
+	}
+	if err := tx.Commit(); err != nil {
+		return Message{}, fmt.Errorf("commit message tx: %w", err)
 	}
 	return msg, nil
 }

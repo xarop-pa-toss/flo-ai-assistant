@@ -32,26 +32,82 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	return buf
 }
 
+// TestEnqueueNeverBlocksWhenQueueIsFull proves the recorder's core promise: a
+// caller on the request path never waits for the database writer. The
+// load-bearing assertion is structural — the queue is full *and* a consumer
+// exists but is deliberately stalled on a channel, so any send that waited for
+// the consumer would hang. The wall-clock bound is only a generous backstop;
+// an absolute few-millisecond deadline turns scheduler jitter under -race into
+// a flake without strengthening the property.
 func TestEnqueueNeverBlocksWhenQueueIsFull(t *testing.T) {
 	repo := openQueueTestStore(t)
-	// No Start: nothing drains, so the queue stays full after its capacity.
-	recorder := NewRecorder(repo.DB())
 	captureLog(t)
 
-	start := time.Now()
-	for i := 0; i < eventQueueCapacity*2; i++ {
+	// No Start: the test plays the drain goroutine's role by hand so the queue
+	// can be pinned full at a known point.
+	recorder := NewRecorder(repo.DB())
+
+	for i := 0; i < eventQueueCapacity; i++ {
 		recorder.Enqueue(Event{UserID: "u_owner", Kind: KindChat, Model: "m"})
 	}
-	elapsed := time.Since(start)
 
-	if elapsed > 5*time.Millisecond {
-		t.Fatalf("Enqueue x%d took %s, want under 5ms with a full queue", eventQueueCapacity*2, elapsed)
+	// A fake sink takes exactly one event, freeing one buffer slot, and then
+	// stalls. This is stronger than having no reader at all: the queue is full
+	// while a receiver exists but is not ready, which is the only state that
+	// could block a naive send.
+	took := make(chan struct{})
+	release := make(chan struct{})
+	consumerReturned := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		<-recorder.queue
+		close(took)
+		<-release
+		close(consumerReturned)
+	}()
+	<-took
+
+	// Refill the vacated slot so the buffer is full again.
+	recorder.Enqueue(Event{UserID: "u_owner", Kind: KindChat, Model: "m"})
+	if queued := len(recorder.queue); queued != eventQueueCapacity {
+		t.Fatalf("queued before burst = %d, want %d", queued, eventQueueCapacity)
 	}
-	if got, want := recorder.Dropped(), int64(eventQueueCapacity); got != want {
-		t.Fatalf("dropped = %d, want %d (capacity %d of %d enqueued)", got, want, eventQueueCapacity, eventQueueCapacity*2)
+	if got := recorder.Dropped(); got != 0 {
+		t.Fatalf("dropped before burst = %d, want 0", got)
+	}
+
+	const overrun = eventQueueCapacity * 2
+	finished := make(chan time.Duration, 1)
+	go func() {
+		started := time.Now()
+		for i := 0; i < overrun; i++ {
+			recorder.Enqueue(Event{UserID: "u_owner", Kind: KindChat, Model: "m"})
+		}
+		finished <- time.Since(started)
+	}()
+
+	var elapsed time.Duration
+	select {
+	case elapsed = <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("Enqueue x%d did not return within 5s while the consumer was stalled: it blocks on a full queue", overrun)
+	}
+
+	// A blocking implementation never reaches the 5s case above, so this bound
+	// only rejects pathological slowdown; 2048 non-blocking sends take far less.
+	if elapsed > 250*time.Millisecond {
+		t.Fatalf("Enqueue x%d took %s with a full queue, want under 250ms", overrun, elapsed)
+	}
+	if got, want := recorder.Dropped(), int64(overrun); got != want {
+		t.Fatalf("dropped = %d, want %d (capacity %d, %d enqueued into a full queue)", got, want, eventQueueCapacity, overrun)
 	}
 	if queued := len(recorder.queue); queued != eventQueueCapacity {
-		t.Fatalf("queued = %d, want %d", queued, eventQueueCapacity)
+		t.Fatalf("queued after burst = %d, want %d (rejected events must not displace queued ones)", queued, eventQueueCapacity)
+	}
+	select {
+	case <-consumerReturned:
+		t.Fatal("stalled consumer returned during the burst; the queue was not actually held full")
+	default:
 	}
 }
 

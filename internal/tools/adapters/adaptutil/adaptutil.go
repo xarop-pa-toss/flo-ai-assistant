@@ -4,9 +4,63 @@ package adaptutil
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
+
+// MaxInputRunes bounds free-text tool inputs. It matches the 500-rune title
+// cap the todo/calendar adapters already enforced and keeps queries far below
+// the /api/chat content limit.
+const MaxInputRunes = 500
+
+// MaxIDRunes bounds opaque ids before they reach SQLite.
+const MaxIDRunes = 64
+
+// ClampString trims a free-text value and reports a field-relative problem.
+// An empty problem string means the value is usable.
+func ClampString(value string, maxRunes int) (string, string) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", "is required"
+	}
+	if maxRunes > 0 && utf8.RuneCountInString(trimmed) > maxRunes {
+		return "", fmt.Sprintf("must be at most %d characters", maxRunes)
+	}
+	return trimmed, ""
+}
+
+// ClampID validates a generated id of the form "<prefix>_<32 hex>".
+func ClampID(prefix, value string) (string, string) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", "is required"
+	}
+	if len(trimmed) > MaxIDRunes || !strings.HasPrefix(trimmed, prefix+"_") {
+		return "", "is invalid"
+	}
+	hex := trimmed[len(prefix)+1:]
+	if len(hex) != 32 {
+		return "", "is invalid"
+	}
+	for _, r := range hex {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return "", "is invalid"
+		}
+	}
+	return trimmed, ""
+}
+
+// RequireFuture rejects a timestamp that is not strictly in the future.
+func RequireFuture(value, now time.Time) error {
+	if !value.After(now) {
+		return fmt.Errorf("must be in the future")
+	}
+	return nil
+}
 
 // Result builds a successful tool result. Detail is marshaled to JSON; a nil
 // or unencodable detail becomes {}.

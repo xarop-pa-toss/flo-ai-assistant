@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
@@ -32,27 +34,33 @@ func fixture(t *testing.T) (*store.Store, *tools.Registry) {
 }
 
 func TestSetGainTable(t *testing.T) {
-	repo, r := fixture(t)
 	ctx := context.Background()
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
 
 	cases := []struct {
-		name     string
-		input    string
-		actor    auth.AuthSession
-		wantCode string
-		wantGain float64
+		name       string
+		input      string
+		actor      auth.AuthSession
+		wantCode   string
+		wantGain   float64
+		wantPrompt bool
 	}{
-		{"fraction", `{"gain":0.35}`, owner, "", 0.35},
-		{"clamps high", `{"gain":2.5}`, owner, "", 1},
-		{"clamps low", `{"gain":-3}`, owner, "", 0},
-		{"string is bad input", `{"gain":"loud"}`, owner, "bad_input", 0},
-		{"missing is bad input", `{}`, owner, "bad_input", 0},
-		{"guest is allowed", `{"gain":0.4}`, guest, "", 0.4},
+		{"fraction", `{"gain":0.35}`, owner, "", 0.35, false},
+		{"clamps high", `{"gain":2.5}`, owner, "", 1, true},
+		{"clamps low", `{"gain":-3}`, owner, "", 0, true},
+		{"string is bad input", `{"gain":"loud"}`, owner, "bad_input", 0, false},
+		{"missing is bad input", `{}`, owner, "bad_input", 0, false},
+		// defaultGain is 0.5 and largeGainJump is 0.3, so the guest row must stay
+		// inside that band: 0.05 would be a 45-point drop and would need approval,
+		// which is covered by the member rows and the dedicated guest test.
+		{"guest small nudge", `{"gain":0.55}`, guest, "", 0.55, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			// Each subtest owns its store: gain is persisted per member, so a
+			// shared registry makes the result depend on subtest order.
+			repo, r := fixture(t)
 			result, err := r.Invoke(ctx, "music.set_gain", json.RawMessage(tc.input), tc.actor)
 			if err != nil {
 				t.Fatalf("Invoke: %v", err)
@@ -66,6 +74,15 @@ func TestSetGainTable(t *testing.T) {
 			if result.Error != nil {
 				t.Fatalf("unexpected error: %+v", result.Error)
 			}
+			if tc.wantPrompt {
+				if result.Confirmation == nil || result.Confirmation.Prompt == "" {
+					t.Fatalf("confirmation = %+v, want a prompt for a large gain jump", result.Confirmation)
+				}
+				result, err = r.Manager().Approve(result.Confirmation.RequestID, tc.actor)
+				if err != nil {
+					t.Fatalf("Approve: %v", err)
+				}
+			}
 			var detail struct {
 				Gain float64 `json:"gain"`
 			}
@@ -75,17 +92,67 @@ func TestSetGainTable(t *testing.T) {
 			if math.Abs(detail.Gain-tc.wantGain) > 1e-9 {
 				t.Fatalf("gain = %v, want %v", detail.Gain, tc.wantGain)
 			}
+
+			if tc.actor.UserID != "" {
+				stored, err := repo.GetSetting(ctx, tc.actor.UserID, "music.gain")
+				if err != nil {
+					t.Fatalf("get setting: %v", err)
+				}
+				persisted, err := strconv.ParseFloat(stored, 64)
+				if err != nil || math.Abs(persisted-tc.wantGain) > 1e-9 {
+					t.Fatalf("stored gain = %q, want %v", stored, tc.wantGain)
+				}
+			} else if _, err := repo.GetSetting(ctx, "", "music.gain"); err == nil {
+				t.Fatal("guest gain was persisted without a user row")
+			}
 		})
 	}
+}
 
-	stored, err := repo.GetSetting(ctx, "u_owner", "music.gain")
+func TestSetGainGuestLargeJumpRequiresConfirmation(t *testing.T) {
+	_, r := fixture(t)
+	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
+
+	result, err := r.Invoke(context.Background(), "music.set_gain", json.RawMessage(`{"gain":1}`), guest)
 	if err != nil {
-		t.Fatalf("get setting: %v", err)
+		t.Fatalf("Invoke: %v", err)
 	}
-	if stored != "0" {
-		t.Fatalf("stored gain = %q, want the last member value 0", stored)
+	if result.Error != nil {
+		t.Fatalf("unexpected error: %+v", result.Error)
 	}
-	if _, err := repo.GetSetting(ctx, "", "music.gain"); err == nil {
-		t.Fatal("guest gain was persisted without a user row")
+	if result.Confirmation == nil || result.Confirmation.Prompt == "" {
+		t.Fatalf("confirmation = %+v, want a prompt for a large guest gain jump", result.Confirmation)
+	}
+	if !strings.Contains(result.Confirmation.Prompt, "50%") || !strings.Contains(result.Confirmation.Prompt, "100%") {
+		t.Fatalf("prompt = %q, want old and new percentages", result.Confirmation.Prompt)
+	}
+}
+
+func TestSetGainGuestSmallNudgeExecutes(t *testing.T) {
+	_, r := fixture(t)
+	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
+
+	result, err := r.Invoke(context.Background(), "music.set_gain", json.RawMessage(`{"gain":0.55}`), guest)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if result.Error != nil || result.Confirmation != nil {
+		t.Fatalf("result = %+v, want direct execution for a small guest nudge", result)
+	}
+}
+
+func TestSetGainMemberLargeJumpRequiresConfirmation(t *testing.T) {
+	_, r := fixture(t)
+	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+
+	result, err := r.Invoke(context.Background(), "music.set_gain", json.RawMessage(`{"gain":0.9}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("unexpected error: %+v", result.Error)
+	}
+	if result.Confirmation == nil || result.Confirmation.Prompt == "" {
+		t.Fatalf("confirmation = %+v, want a prompt for a large member gain jump", result.Confirmation)
 	}
 }

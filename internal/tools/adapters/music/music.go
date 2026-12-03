@@ -3,9 +3,12 @@ package music
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
@@ -16,6 +19,11 @@ import (
 const (
 	ToolSetGain = "music.set_gain"
 	gainKey     = "music.gain"
+	// defaultGain is the room-level gain assumed until a set_gain runs.
+	defaultGain = 0.5
+	// largeGainJump is the delta (both directions) that counts as destructive.
+	// Smaller nudges stay harmless so household members can fine-tune.
+	largeGainJump = 0.3
 )
 
 // SetGainInput is the input for music.set_gain.
@@ -23,30 +31,78 @@ type SetGainInput struct {
 	Gain *float64 `json:"gain"`
 }
 
-// SetGain stores a clamped per-user playback gain.
+// SetGain stores a clamped per-user playback gain and tracks the room-level
+// gain so a large jump can require confirmation.
 type SetGain struct {
 	Store *store.Store
+
+	mu      sync.Mutex
+	current float64
+	known   bool
 }
 
-func (SetGain) Name() string { return ToolSetGain }
+func (*SetGain) Name() string { return ToolSetGain }
 
-func (t SetGain) Run(ctx context.Context, in SetGainInput, actor auth.AuthSession) (tools.ToolResult, error) {
-	if in.Gain == nil || math.IsNaN(*in.Gain) || math.IsInf(*in.Gain, 0) {
-		return adaptutil.BadInput(ToolSetGain, "gain must be a finite number"), nil
-	}
-	gain := *in.Gain
-	if gain < 0 {
-		gain = 0
-	}
-	if gain > 1 {
-		gain = 1
+func (t *SetGain) Run(ctx context.Context, in SetGainInput, actor auth.AuthSession) (tools.ToolResult, error) {
+	gain, err := clampGain(in.Gain)
+	if err != nil {
+		return adaptutil.BadInput(ToolSetGain, err.Error()), nil
 	}
 	if strings.TrimSpace(actor.UserID) != "" && actor.Role != auth.RoleGuest && t.Store != nil {
 		if err := t.Store.SetSetting(ctx, actor.UserID, gainKey, strconv.FormatFloat(gain, 'f', -1, 64)); err != nil {
 			return adaptutil.Internal(ToolSetGain, "could not save music volume"), nil
 		}
 	}
+	t.setCurrent(gain)
 	return adaptutil.Result(ToolSetGain, "Music volume set to "+strconv.Itoa(int(math.Round(gain*100)))+" percent.", map[string]any{"gain": gain}), nil
+}
+
+// needsConfirmation treats a large gain jump in either direction as
+// destructive. The prompt names the old and new percentages.
+func (t *SetGain) needsConfirmation(_ context.Context, raw json.RawMessage, _ auth.AuthSession) (bool, string) {
+	var in SetGainInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return false, ""
+	}
+	gain, err := clampGain(in.Gain)
+	if err != nil {
+		return false, ""
+	}
+	old := t.roomGain()
+	if math.Abs(gain-old) < largeGainJump {
+		return false, ""
+	}
+	return true, fmt.Sprintf("Set music volume from %d%% to %d%%?", int(math.Round(old*100)), int(math.Round(gain*100)))
+}
+
+func (t *SetGain) roomGain() float64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.known {
+		return defaultGain
+	}
+	return t.current
+}
+
+func (t *SetGain) setCurrent(gain float64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.current = gain
+	t.known = true
+}
+
+func clampGain(raw *float64) (float64, error) {
+	if raw == nil || math.IsNaN(*raw) || math.IsInf(*raw, 0) {
+		return 0, fmt.Errorf("gain must be a finite number")
+	}
+	gain := *raw
+	if gain < 0 {
+		gain = 0
+	}
+	if gain > 1 {
+		gain = 1
+	}
+	return gain, nil
 }
 
 // Register adds the music tools to the registry.
@@ -54,10 +110,12 @@ func Register(r *tools.Registry, st *store.Store) {
 	if r == nil {
 		return
 	}
-	tools.Register(r, SetGain{Store: st}, tools.Spec{
-		Name:         ToolSetGain,
-		Description:  "Set the current user's music playback gain between 0 and 1.",
-		GuestAllowed: true,
+	gain := &SetGain{Store: st}
+	tools.Register(r, gain, tools.Spec{
+		Name:              ToolSetGain,
+		Description:       "Set the current user's music playback gain between 0 and 1.",
+		GuestAllowed:      true,
+		NeedsConfirmation: gain.needsConfirmation,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

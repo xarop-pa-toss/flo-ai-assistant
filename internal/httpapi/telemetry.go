@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -39,8 +40,13 @@ func NewTelemetrySummaryHandler(deps RouterDeps) gin.HandlerFunc {
 			userID := actor.UserID
 			scope = &userID
 		}
+		days, err := parseTelemetryDays(c.Query("days"))
+		if err != nil {
+			writeAPIError(c, http.StatusBadRequest, "bad_request", "days must be a positive integer")
+			return
+		}
 		summary, err := store.SummarizeTelemetry(c.Request.Context(), deps.Store.DB(), store.TelemetryQuery{
-			Days:   parseTelemetryDays(c.Query("days")),
+			Days:   days,
 			Now:    time.Now(),
 			UserID: scope,
 		})
@@ -53,21 +59,22 @@ func NewTelemetrySummaryHandler(deps RouterDeps) gin.HandlerFunc {
 	}
 }
 
-// parseTelemetryDays reads ?days=N, defaulting to the full 15-day window and
-// clamping out-of-range values instead of failing the request.
-func parseTelemetryDays(raw string) int {
+// parseTelemetryDays reads ?days=N. An absent value defaults to the full
+// 15-day window, values above it clamp, and unparsable/non-positive values are
+// rejected instead of silently meaning 15.
+func parseTelemetryDays(raw string) (int, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return store.TelemetryWindowDays
+		return store.TelemetryWindowDays, nil
 	}
 	days, err := strconv.Atoi(raw)
 	if err != nil || days <= 0 {
-		return store.TelemetryWindowDays
+		return 0, fmt.Errorf("invalid days %q", raw)
 	}
 	if days > store.TelemetryWindowDays {
-		return store.TelemetryWindowDays
+		return store.TelemetryWindowDays, nil
 	}
-	return days
+	return days, nil
 }
 
 // recordChatEvent queues one chat model call. Telemetry is best-effort and

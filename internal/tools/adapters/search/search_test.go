@@ -52,6 +52,12 @@ func TestWebSearchTable(t *testing.T) {
 			wantQ:   []string{"weather today"},
 		},
 		{
+			name:     "oversize query",
+			tool:     search.NewWithGenerator(&fakeGenerator{}, "test-model"),
+			input:    `{"query":"` + strings.Repeat("a", 501) + `"}`,
+			wantCode: "bad_input",
+		},
+		{
 			name:     "empty query",
 			tool:     search.NewWithGenerator(&fakeGenerator{}, "test-model"),
 			input:    `{"query":"  "}`,

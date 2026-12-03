@@ -36,24 +36,33 @@ type IDInput struct {
 // Add creates one calendar event for the actor.
 type Add struct {
 	Store *store.Store
+	// Now overrides the clock in tests; nil means time.Now.
+	Now func() time.Time
 }
 
 func (Add) Name() string { return ToolAdd }
+
+func (a Add) now() time.Time {
+	if a.Now != nil {
+		return a.Now().UTC()
+	}
+	return time.Now().UTC()
+}
 
 func (a Add) Run(ctx context.Context, in AddInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	if denied(actor) {
 		return guestDenied(ToolAdd), nil
 	}
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		return adaptutil.BadInput(ToolAdd, "title is required"), nil
-	}
-	if len([]rune(title)) > 500 {
-		return adaptutil.BadInput(ToolAdd, "title must be at most 500 characters"), nil
+	title, problem := adaptutil.ClampString(in.Title, adaptutil.MaxInputRunes)
+	if problem != "" {
+		return adaptutil.BadInput(ToolAdd, "title "+problem), nil
 	}
 	starts, err := parseTime(in.StartsAt)
 	if err != nil {
 		return adaptutil.BadInput(ToolAdd, "startsAt must be an RFC3339 timestamp"), nil
+	}
+	if err := adaptutil.RequireFuture(starts, a.now()); err != nil {
+		return adaptutil.BadInput(ToolAdd, "startsAt must be in the future"), nil
 	}
 	ends := starts
 	if strings.TrimSpace(in.EndsAt) != "" {
@@ -108,9 +117,9 @@ func (d Delete) Run(ctx context.Context, in IDInput, actor auth.AuthSession) (to
 	if denied(actor) {
 		return guestDenied(ToolDelete), nil
 	}
-	id := strings.TrimSpace(in.ID)
-	if id == "" {
-		return adaptutil.BadInput(ToolDelete, "id is required"), nil
+	id, problem := adaptutil.ClampID("cal", in.ID)
+	if problem != "" {
+		return adaptutil.BadInput(ToolDelete, "id "+problem), nil
 	}
 	event, err := d.Store.DeleteCalendarEvent(ctx, actor.UserID, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -124,10 +133,17 @@ func (d Delete) Run(ctx context.Context, in IDInput, actor auth.AuthSession) (to
 
 // Register adds all calendar tools to the registry.
 func Register(r *tools.Registry, st *store.Store) {
+	RegisterWithClock(r, st, nil)
+}
+
+// RegisterWithClock adds all calendar tools with an injectable clock for the
+// future-time check in calendar.add; nil means time.Now. Tests use it so their
+// fixture timestamps never age out.
+func RegisterWithClock(r *tools.Registry, st *store.Store, now func() time.Time) {
 	if r == nil || st == nil {
 		return
 	}
-	tools.Register(r, Add{Store: st}, tools.Spec{
+	tools.Register(r, Add{Store: st, Now: now}, tools.Spec{
 		Name:         ToolAdd,
 		Description:  "Add an event to the current user's calendar.",
 		GuestAllowed: false,

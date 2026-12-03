@@ -77,3 +77,30 @@ func TestSweeperUsesCalendarDayCutoff(t *testing.T) {
 		t.Fatalf("remaining = %v, want [ue_14d23h ue_15d00h]", remaining)
 	}
 }
+
+func TestSweeperRecordsActualRunTime(t *testing.T) {
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "retention_ran_at.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	now := time.Date(2026, 12, 20, 12, 34, 56, 0, time.UTC)
+	result, ran, err := NewSweeper(db, store.DefaultRetentionDays).RunOnce(context.Background(), now)
+	if err != nil || !ran {
+		t.Fatalf("sweep = ran %v err %v, want a run", ran, err)
+	}
+	if !result.RanAt.Equal(now) {
+		t.Fatalf("RanAt = %s, want the run time %s", result.RanAt, now)
+	}
+	var ranAt, cutoffAt string
+	if err := db.QueryRow(`SELECT ran_at, cutoff_at FROM retention_runs ORDER BY id DESC LIMIT 1`).Scan(&ranAt, &cutoffAt); err != nil {
+		t.Fatalf("read retention run: %v", err)
+	}
+	if ranAt != "2026-12-20T12:34:56Z" {
+		t.Fatalf("ran_at = %s, want 2026-12-20T12:34:56Z", ranAt)
+	}
+	if cutoffAt != "2026-12-05T00:00:00Z" {
+		t.Fatalf("cutoff_at = %s, want calendar-anchored 2026-12-05T00:00:00Z", cutoffAt)
+	}
+}

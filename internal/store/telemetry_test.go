@@ -44,12 +44,13 @@ func nullString(value string) any {
 func TestSummarizeTelemetryWindowBoundary(t *testing.T) {
 	db, _ := newTelemetryStore(t)
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	// A 15-day window includes today and the 14 preceding calendar days.
 	windowStart := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
 
 	insertUsageEvent(t, db, "ue_now", "u_owner", "m", "chat", "", true, "", 10, 20, 100, now)
 	insertUsageEvent(t, db, "ue_window_start", "u_owner", "m", "chat", "", true, "", 11, 21, 110, windowStart)
 	insertUsageEvent(t, db, "ue_before_start", "u_owner", "m", "chat", "", true, "", 12, 22, 120, windowStart.Add(-time.Second))
-	insertUsageEvent(t, db, "ue_16d", "u_owner", "m", "chat", "", true, "", 13, 23, 130, now.AddDate(0, 0, -16))
+	insertUsageEvent(t, db, "ue_prev_day", "u_owner", "m", "chat", "", true, "", 13, 23, 130, now.AddDate(0, 0, -15))
 
 	summary, err := store.SummarizeTelemetry(context.Background(), db, store.TelemetryQuery{Days: 15, Now: now})
 	if err != nil {
@@ -58,8 +59,14 @@ func TestSummarizeTelemetryWindowBoundary(t *testing.T) {
 	if !summary.WindowStart.Equal(windowStart) {
 		t.Fatalf("WindowStart = %s, want calendar midnight %s", summary.WindowStart.UTC().Format(time.RFC3339), windowStart.Format(time.RFC3339))
 	}
-	// Calendar-based: the window starts at midnight, so the exact boundary row
-	// is in and the row one second earlier is out.
+	// The returned windowStart is today-(days-1) at the same instant the SQL
+	// compares against, so the window spans exactly `days` calendar days.
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if want := today.AddDate(0, 0, -(summary.WindowDays - 1)); !summary.WindowStart.Equal(want) {
+		t.Fatalf("WindowStart = %s, want today-(days-1) = %s", summary.WindowStart, want)
+	}
+	// Calendar-based and inside the retention horizon: the first day of the
+	// window is in, the day before it is out.
 	if summary.TotalEvents != 2 {
 		t.Fatalf("TotalEvents = %d, want 2 (now and the exact window-start row)", summary.TotalEvents)
 	}
@@ -70,6 +77,9 @@ func TestSummarizeTelemetryWindowBoundary(t *testing.T) {
 	oneDay, err := store.SummarizeTelemetry(context.Background(), db, store.TelemetryQuery{Days: 1, Now: now})
 	if err != nil {
 		t.Fatalf("summarize one day: %v", err)
+	}
+	if !oneDay.WindowStart.Equal(today) {
+		t.Fatalf("one-day WindowStart = %s, want today %s", oneDay.WindowStart, today)
 	}
 	if oneDay.TotalEvents != 1 {
 		t.Fatalf("one-day TotalEvents = %d, want 1", oneDay.TotalEvents)

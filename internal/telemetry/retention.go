@@ -48,12 +48,8 @@ func (s *Sweeper) RunOnce(ctx context.Context, now time.Time) (store.RetentionRe
 	default:
 		return store.RetentionResult{}, false, nil
 	}
-	result, err := s.sweep(ctx, s.db, calendarDay(now), s.days)
+	// SweepRetention anchors cutoff_at to midnight UTC itself; pass the real
+	// run time so retention_runs.ran_at records when the sweep ran.
+	result, err := s.sweep(ctx, s.db, now, s.days)
 	return result, true, err
-}
-
-// calendarDay returns midnight UTC of t's calendar day in UTC.
-func calendarDay(t time.Time) time.Time {
-	utc := t.UTC()
-	return time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 }

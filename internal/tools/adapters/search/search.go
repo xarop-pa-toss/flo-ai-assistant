@@ -45,9 +45,9 @@ func NewWithGenerator(gen Generator, model string) *Tool {
 func (*Tool) Name() string { return ToolName }
 
 func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.ToolResult, error) {
-	query := strings.TrimSpace(in.Query)
-	if query == "" {
-		return adaptutil.BadInput(ToolName, "query is required"), nil
+	query, problem := adaptutil.ClampString(in.Query, adaptutil.MaxInputRunes)
+	if problem != "" {
+		return adaptutil.BadInput(ToolName, "query "+problem), nil
 	}
 	if !t.configured || t.gen == nil {
 		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured", "Web search is not configured."), nil

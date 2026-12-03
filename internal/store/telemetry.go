@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -121,9 +122,13 @@ func nearestRankPercentile(sorted []int64, p int) int64 {
 
 // SummarizeTelemetry aggregates usage_events over a bounded calendar window.
 // The window is calendar-based, not a rolling duration: windowStart is midnight
-// UTC of today-(days-1), so a row belongs to the window when its UTC day does,
-// independently of the current clock time. The comparison uses julianday() on
-// both sides because created_at is a text timestamp.
+// UTC of today-(days-1), so the window spans exactly days calendar days
+// including today. A row belongs to the window when its UTC day does,
+// independently of the current clock time. The window sits inside the retention
+// horizon: SweepRetention deletes usage_events before midnight UTC
+// today-retentionDays, so every row this query can return survives the sweep.
+// The comparison uses julianday() on both sides because created_at is a text
+// timestamp.
 func SummarizeTelemetry(ctx context.Context, db *sql.DB, query TelemetryQuery) (TelemetrySummary, error) {
 	if db == nil {
 		return TelemetrySummary{}, fmt.Errorf("summarize telemetry: nil database")
@@ -330,7 +335,7 @@ func lastRetentionRun(ctx context.Context, db *sql.DB) (*TelemetryRetention, err
 		FROM retention_runs ORDER BY id DESC LIMIT 1`,
 	).Scan(&ranAt, &cutoffAt, &messages, &conversations, &toolAudit, &usage)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("query retention_runs: %w", err)

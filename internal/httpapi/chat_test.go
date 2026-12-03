@@ -347,7 +347,7 @@ func TestChatUpstreamErrorReturns502WithoutLeakingSecrets(t *testing.T) {
 	}
 }
 
-func TestChatUpstreamTimeoutReturns502(t *testing.T) {
+func TestChatUpstreamTimeoutReturns504(t *testing.T) {
 	original := httpapi.ChatTimeout
 	httpapi.ChatTimeout = 100 * time.Millisecond
 	defer func() { httpapi.ChatTimeout = original }()
@@ -358,15 +358,15 @@ func TestChatUpstreamTimeoutReturns502(t *testing.T) {
 	rec := postChat(t, router, userTurnBody(""))
 	elapsed := time.Since(start)
 
-	if rec.Code != http.StatusBadGateway {
+	if rec.Code != http.StatusGatewayTimeout {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	env := decodeChatError(t, rec)
-	if env.Error.Code != "upstream_error" {
-		t.Fatalf("code = %q, want upstream_error", env.Error.Code)
+	if env.Error.Code != gemini.CodeTimeout {
+		t.Fatalf("code = %q, want timeout", env.Error.Code)
 	}
-	if env.Error.Spoken != gemini.MessageUpstreamError {
-		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.MessageUpstreamError)
+	if env.Error.Spoken != gemini.MessageTimeout {
+		t.Fatalf("spoken = %q, want %q", env.Error.Spoken, gemini.MessageTimeout)
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("timed-out upstream returned after %s, want < 2s", elapsed)

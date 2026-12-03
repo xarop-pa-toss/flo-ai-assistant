@@ -24,28 +24,48 @@ type Generator interface {
 type Client struct {
 	apiKey string
 
-	mu  sync.Mutex
-	sdk *genai.Client
+	mu     sync.Mutex
+	sdk    Generator
+	newSDK func(context.Context, string) (Generator, error)
 }
 
 // New returns a lazy SDK-backed generator.
 func New(apiKey string) *Client {
-	return &Client{apiKey: apiKey}
+	return &Client{apiKey: apiKey, newSDK: newSDKClient}
 }
 
-// GenerateContent implements Generator.
+func newSDKClient(ctx context.Context, apiKey string) (Generator, error) {
+	sdk, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: apiKey})
+	if err != nil {
+		return nil, err
+	}
+	return sdk.Models, nil
+}
+
+// GenerateContent implements Generator. The mutex only guards lazy client
+// construction; the network call runs outside it so search/maps/image calls can
+// overlap.
 func (c *Client) GenerateContent(ctx context.Context, model string, contents []*genai.Content, config *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
 	if c == nil || c.apiKey == "" {
 		return nil, ErrMissingAPIKey
 	}
+
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.sdk == nil {
-		sdk, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: c.apiKey})
+	sdk := c.sdk
+	if sdk == nil {
+		factory := c.newSDK
+		if factory == nil {
+			factory = newSDKClient
+		}
+		built, err := factory(ctx, c.apiKey)
 		if err != nil {
+			c.mu.Unlock()
 			return nil, err
 		}
-		c.sdk = sdk
+		c.sdk = built
+		sdk = built
 	}
-	return c.sdk.Models.GenerateContent(ctx, model, contents, config)
+	c.mu.Unlock()
+
+	return sdk.GenerateContent(ctx, model, contents, config)
 }
