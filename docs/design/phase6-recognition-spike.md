@@ -124,7 +124,8 @@ Pre-flight must pass before any measurement; a failure here invalidates the run.
    30 attempts propped upright on a stand at the same distances, recorded as
    diagnostic only — their realistic mode is push-to-talk in the hand (step
    12), so their numbers fill the matrix without selecting a branch. Normal
-   household volume, phrase spoken once, 10 s between attempts.
+   household volume, one accepted wake phrase spoken once (`Olá Flo` primary,
+   `Hey Flo` fallback), 10 s between attempts.
    Count an attempt as a **detection** only if the avatar leaves its idle frame
    and the caption changes without a tap, within 3 s of the phrase ending.
    Otherwise record a miss and tap the mic so the next attempt starts clean.
@@ -356,8 +357,12 @@ only wording.
    so only the Surface's result forces branch (b). The one open point: may the
    phones' diagnostic wake numbers influence branch selection at all? Default:
    no — branch (a) ships the wake word for the Surface, and the phones stay PTT.
-2. **Wake phrase:** `Flo` or `Hey Flo`? Default: `Hey Flo` — two syllables
-   measurably cuts false positives, at the cost of one extra word.
+2. **Wake phrase:** both phrases are accepted — **`olá flo` (primary)** and
+   **`hey flo` (fallback)**, because Flo's household language is European
+   Portuguese. `olá flo` is the phrase the household actually uses; `hey flo`
+   stays accepted so an English-speaking guest can still address her. Two
+   syllables cut false positives in either language, at the cost of one extra
+   word.
 3. **If borderline, is a new local detector in scope?** Default: only after the
    spike records BORDERLINE, and only one candidate with a reviewed license and
    no network dependency.
