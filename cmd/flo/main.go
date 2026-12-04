@@ -19,6 +19,8 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
@@ -116,21 +118,45 @@ func main() {
 		os.Exit(1)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// The SomaFM catalogue is ready from the embedded snapshot before the
+	// listener starts; its first network refresh runs in the background so a
+	// slow or offline uplink can never delay startup.
+	catalogue := somafm.New(somafm.Config{
+		Enabled:      cfg.MusicSomaFMEnabled,
+		Format:       cfg.MusicSomaFMFormat,
+		Host:         cfg.MusicSomaFMHost,
+		FallbackHost: cfg.MusicSomaFMFallbackHost,
+		Refresh:      cfg.MusicSomaFMRefresh,
+		CachePath:    somafm.CachePath(cfg.DBPath),
+	})
+	if cfg.MusicSomaFMEnabled {
+		cfg.MusicSources = append(cfg.MusicSources, catalogue.Sources()...)
+		catalogue.Start(ctx)
+		log.Printf("somafm: serving %d channels as somafm-* sources (refresh %s)", catalogue.Len(), cfg.MusicSomaFMRefresh)
+	}
+
+	library := musiclib.Scan(cfg.MusicDir)
 	registry := adapters.NewRegistry(adapters.Config{
-		GeminiAPIKey: cfg.GeminiAPIKey,
-		SearchModel:  cfg.SearchModel,
-		ImageModel:   cfg.ImageModel,
+		GeminiAPIKey:     cfg.GeminiAPIKey,
+		SearchModel:      cfg.SearchModel,
+		ImageModel:       cfg.ImageModel,
+		MusicLibrary:     library,
+		MusicSources:     cfg.MusicSources,
+		MusicCatalogue:   catalogue,
+		DefaultMusicGain: cfg.MusicDefaultGain,
+		DataKey:          cfg.DataKey,
 	}, repo)
 	recorder := telemetry.NewRecorder(db)
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
-		Store:     repo,
-		Tools:     registry,
-		Telemetry: recorder,
+		Store:        repo,
+		Tools:        registry,
+		Telemetry:    recorder,
+		MusicLibrary: library,
 	})
 	srv := newHTTPServer(cfg.Addr, router)
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	// Recording happens on one background goroutine so a retention sweep or a
 	// summary query can never delay a chat reply or a spoken turn. Stop drains

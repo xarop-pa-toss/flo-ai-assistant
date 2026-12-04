@@ -169,10 +169,13 @@ func TestToolsHTTPCrossAccountGuestAndConfirmBinding(t *testing.T) {
 		t.Fatalf("wife complete code = %q, want not_found", code)
 	}
 
-	// Guests are denied at the registry.
-	_, payload = env.post(t, "sess_guest", "dev_guest", "/api/tools",
+	// Guests are denied at the registry and the REST layer answers 403.
+	status, payload = env.post(t, "sess_guest", "dev_guest", "/api/tools",
 		map[string]any{"tool": "todo.add", "input": map[string]any{"title": "x"}})
-	if code := errorCode(t, resultOf(t, payload)); code != "guest_tool_denied" {
+	if status != http.StatusForbidden {
+		t.Fatalf("guest add status = %d, want 403 (%v)", status, payload)
+	}
+	if code := errorCode(t, payload); code != "guest_tool_denied" {
 		t.Fatalf("guest add code = %q, want guest_tool_denied", code)
 	}
 	_, payload = env.post(t, "sess_guest", "dev_guest", "/api/tools",
@@ -311,5 +314,29 @@ func TestToolsHTTPAcceptLanguageSelectsSpokenLanguage(t *testing.T) {
 		if got := spoken(tc.accept); got != tc.want {
 			t.Errorf("Accept-Language %q: spoken = %q, want %q", tc.accept, got, tc.want)
 		}
+	}
+}
+
+func TestToolsHTTPRejectsLegacyNameField(t *testing.T) {
+	env := newToolsEnv(t)
+	env.session(t, "sess_owner", "u_owner", "dev_owner", false)
+
+	status, payload := env.post(t, "sess_owner", "dev_owner", "/api/tools",
+		map[string]any{"name": "todo.list", "input": map[string]any{}})
+	if status != http.StatusBadRequest {
+		t.Fatalf("name-only status = %d, want 400; body = %v", status, payload)
+	}
+	errObj, _ := payload["error"].(map[string]any)
+	if errObj["code"] != "bad_request" {
+		t.Fatalf("name-only error = %v, want bad_request", payload["error"])
+	}
+
+	status, payload = env.post(t, "sess_owner", "dev_owner", "/api/tools",
+		map[string]any{"tool": "todo.list", "input": map[string]any{}})
+	if status != http.StatusOK {
+		t.Fatalf("tool field status = %d, want 200; body = %v", status, payload)
+	}
+	if result := resultOf(t, payload); result["error"] != nil {
+		t.Fatalf("tool field result error = %v", result["error"])
 	}
 }

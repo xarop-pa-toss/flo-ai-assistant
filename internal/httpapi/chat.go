@@ -17,6 +17,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -58,6 +59,10 @@ type RouterDeps struct {
 	Auth          *AuthHandlers
 	Tools         *tools.Registry
 	Telemetry     *telemetry.Recorder
+	// MusicLibrary is the scanned local audio library. It is injected by
+	// cmd/flo; a nil library makes track requests 404 and music.play fall back
+	// to streams.
+	MusicLibrary *music.Library
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

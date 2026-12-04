@@ -376,7 +376,7 @@ func (c *Client) Probe(ctx context.Context, model string, kind ProbeKind) error 
 		cfg.ResponseModalities = []string{"AUDIO"}
 		cfg.SpeechConfig = &genai.SpeechConfig{
 			VoiceConfig: &genai.VoiceConfig{
-				PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: "Kore"},
+				PrebuiltVoiceConfig: &genai.PrebuiltVoiceConfig{VoiceName: "Leda"},
 			},
 			LanguageCode: lingo.SpeechCode(ctx, lingo.FromContext(ctx)),
 		}

@@ -1,0 +1,361 @@
+{
+ "channels": [
+  {
+   "id": "beatblender",
+   "title": "Beat Blender",
+   "genre": "electronic",
+   "description": "A late night blend of deep-house and downtempo chill.",
+   "listeners": "146"
+  },
+  {
+   "id": "brfm",
+   "title": "Black Rock FM",
+   "genre": "eclectic",
+   "description": "From the Black Rock Desert playa to the world, year round!",
+   "listeners": "14"
+  },
+  {
+   "id": "bootliquor",
+   "title": "Boot Liquor",
+   "genre": "americana",
+   "description": "Americana Roots music for Cowhands, Cowpokes and Cowtippers",
+   "listeners": "84"
+  },
+  {
+   "id": "bossa",
+   "title": "Bossa Beyond",
+   "genre": "bossanova|world",
+   "description": "Silky-smooth, laid-back Brazilian-style rhythms of Bossa Nova, Samba and beyond",
+   "listeners": "89"
+  },
+  {
+   "id": "chillits",
+   "title": "Chillits Radio",
+   "genre": "chill|live",
+   "description": "Celebrating 25 years of music, chilling and camping",
+   "listeners": "7"
+  },
+  {
+   "id": "christmas",
+   "title": "Christmas Lounge",
+   "genre": "holiday",
+   "description": "Chilled holiday grooves and classic winter lounge tracks. (Kid and Parent safe!) ",
+   "listeners": "363"
+  },
+  {
+   "id": "xmasrocks",
+   "title": "Christmas Rocks!",
+   "genre": "holiday",
+   "description": "Have your self an indie/alternative holiday season!",
+   "listeners": "58"
+  },
+  {
+   "id": "cliqhop",
+   "title": "cliqhop idm",
+   "genre": "electronic",
+   "description": "Blips'n'beeps backed mostly w/beats. Intelligent Dance Music.",
+   "listeners": "53"
+  },
+  {
+   "id": "covers",
+   "title": "Covers",
+   "genre": "eclectic",
+   "description": "Just covers. Songs you know by artists you don't. We've got you covered. ",
+   "listeners": "26"
+  },
+  {
+   "id": "darkzone",
+   "title": "The Dark Zone",
+   "genre": "ambient",
+   "description": "The darker side of deep ambient. Music for staring into the Abyss. ",
+   "listeners": "113"
+  },
+  {
+   "id": "deepspaceone",
+   "title": "Deep Space One",
+   "genre": "ambient",
+   "description": "Deep ambient electronic, experimental and space music. For inner and outer space exploration.",
+   "listeners": "395"
+  },
+  {
+   "id": "defcon",
+   "title": "DEF CON Radio",
+   "genre": "electronic|specials",
+   "description": "Music for Hacking. The DEF CON Year-Round Channel.",
+   "listeners": "212"
+  },
+  {
+   "id": "deptstore",
+   "title": "Department Store Christmas",
+   "genre": "holiday",
+   "description": "Holiday Elevator Music from a more innocent time.",
+   "listeners": "197"
+  },
+  {
+   "id": "digitalis",
+   "title": "Digitalis",
+   "genre": "electronic|alternative",
+   "description": "Digitally affected analog rock to calm the agitated heart.",
+   "listeners": "45"
+  },
+  {
+   "id": "doomed",
+   "title": "Doomed",
+   "genre": "ambient|industrial",
+   "description": "Where every day is Halloween: Dark industrial/ambient music for tortured souls. ",
+   "listeners": "15"
+  },
+  {
+   "id": "dronezone",
+   "title": "Drone Zone",
+   "genre": "ambient",
+   "description": "Served best chilled, safe with most medications. Atmospheric textures with minimal beats.",
+   "listeners": "1105"
+  },
+  {
+   "id": "dz2",
+   "title": "Drone Zone 2",
+   "genre": "ambient",
+   "description": "A more eclectic alternative mix of atmospheric textures with minimal beats.",
+   "listeners": "85"
+  },
+  {
+   "id": "dubstep",
+   "title": "Dub Step Beyond",
+   "genre": "electronic",
+   "description": "Dubstep, Dub and Deep Bass. May damage speakers at high volume.",
+   "listeners": "41"
+  },
+  {
+   "id": "fluid",
+   "title": "Fluid",
+   "genre": "electronic|hiphop",
+   "description": "Drown in the electronic sound of instrumental hiphop, future soul and liquid trap.",
+   "listeners": "80"
+  },
+  {
+   "id": "folkfwd",
+   "title": "Folk Forward",
+   "genre": "folk|alternative",
+   "description": "Indie Folk, Alt-folk and the occasional folk classics. ",
+   "listeners": "132"
+  },
+  {
+   "id": "groovesalad",
+   "title": "Groove Salad",
+   "genre": "ambient|electronic",
+   "description": "A nicely chilled plate of ambient/downtempo beats and grooves.",
+   "listeners": "1817"
+  },
+  {
+   "id": "groovesalad2",
+   "title": "Groove Salad 2",
+   "genre": "ambient|electronic",
+   "description": "A different mix of  nicely chilled ambient/downtempo beats and grooves.",
+   "listeners": "226"
+  },
+  {
+   "id": "gsclassic",
+   "title": "Groove Salad Classic",
+   "genre": "ambient|electronic",
+   "description": "The classic (early 2000s) version of a nicely chilled plate of ambient/downtempo beats and grooves.",
+   "listeners": "316"
+  },
+  {
+   "id": "reggae",
+   "title": "Heavyweight Reggae",
+   "genre": "reggae",
+   "description": "Reggae, Ska, Rocksteady classic and deep tracks.",
+   "listeners": "69"
+  },
+  {
+   "id": "illstreet",
+   "title": "Illinois Street Lounge",
+   "genre": "lounge",
+   "description": "Classic bachelor pad, playful exotica and vintage music of tomorrow.",
+   "listeners": "56"
+  },
+  {
+   "id": "insound",
+   "title": "The In-Sound",
+   "genre": "oldies",
+   "description": "60s/70s Hipster Euro Pop where psychedelic melodies meets groovy vibes. ",
+   "listeners": "16"
+  },
+  {
+   "id": "indiepop",
+   "title": "Indie Pop Rocks!",
+   "genre": "alternative|rock",
+   "description": "New and classic favorite indie pop tracks.",
+   "listeners": "410"
+  },
+  {
+   "id": "jollysoul",
+   "title": "Jolly Ol' Soul",
+   "genre": "holiday",
+   "description": "Where we cut right to the soul of the season.",
+   "listeners": "40"
+  },
+  {
+   "id": "seventies",
+   "title": "Left Coast 70s",
+   "genre": "70s|rock",
+   "description": "Mellow album rock from the Seventies. Yacht not required.",
+   "listeners": "243"
+  },
+  {
+   "id": "lush",
+   "title": "Lush",
+   "genre": "electronic",
+   "description": "Sensuous and mellow female vocals, many with an electronic influence.",
+   "listeners": "277"
+  },
+  {
+   "id": "metal",
+   "title": "Metal Detector",
+   "genre": "metal",
+   "description": "From black to doom, prog to sludge, thrash to post, stoner to crossover, punk to industrial.",
+   "listeners": "23"
+  },
+  {
+   "id": "missioncontrol",
+   "title": "Mission Control",
+   "genre": "ambient|electronic",
+   "description": "Celebrating NASA and Space Explorers everywhere.",
+   "listeners": "56"
+  },
+  {
+   "id": "n5md",
+   "title": "n5MD Radio",
+   "genre": "specials",
+   "description": "Emotional Experiments in Music: Ambient, modern composition, post-rock, & experimental electronic music",
+   "listeners": "16"
+  },
+  {
+   "id": "poptron",
+   "title": "PopTron",
+   "genre": "alternative",
+   "description": "Electropop and indie dance rock with sparkle and pop.",
+   "listeners": "90"
+  },
+  {
+   "id": "secretagent",
+   "title": "Secret Agent",
+   "genre": "lounge",
+   "description": "The soundtrack for your stylish, mysterious, dangerous life. For Spies and PIs too!",
+   "listeners": "236"
+  },
+  {
+   "id": "7soul",
+   "title": "Seven Inch Soul",
+   "genre": "oldies",
+   "description": "Vintage soul tracks from the original 45 RPM vinyl.",
+   "listeners": "86"
+  },
+  {
+   "id": "sf1033",
+   "title": "SF 10-33",
+   "genre": "ambient|news",
+   "description": "Ambient music mixed with the sounds of San Francisco public safety radio traffic.",
+   "listeners": "23"
+  },
+  {
+   "id": "sfinsf",
+   "title": "SF in SF",
+   "genre": "spoken",
+   "description": "Author readings and discussions from the science fiction, fantasy, horror, and genre literary fields.",
+   "listeners": "2"
+  },
+  {
+   "id": "scanner",
+   "title": "SF Police Scanner",
+   "genre": "live|news",
+   "description": "San Francisco Public Safety Scanner Feed",
+   "listeners": "10"
+  },
+  {
+   "id": "live",
+   "title": "SomaFM Live",
+   "genre": "live|specials",
+   "description": "Special Live Events and rebroadcasts of past live events",
+   "listeners": "7"
+  },
+  {
+   "id": "specials",
+   "title": "SomaFM Specials",
+   "genre": "specials",
+   "description": "Now featuring Afternoon Jazz, Wavepool, DubX, The Surf Report & More!",
+   "listeners": "8"
+  },
+  {
+   "id": "sonicuniverse",
+   "title": "Sonic Universe",
+   "genre": "jazz",
+   "description": "Transcending the world of jazz with eclectic, avant-garde takes on tradition.",
+   "listeners": "79"
+  },
+  {
+   "id": "spacestation",
+   "title": "Space Station Soma",
+   "genre": "electronic",
+   "description": "Tune in, turn on, space out. Spaced-out ambient and mid-tempo electronica.",
+   "listeners": "345"
+  },
+  {
+   "id": "suburbsofgoa",
+   "title": "Suburbs of Goa",
+   "genre": "world",
+   "description": "Desi-influenced Asian world beats and beyond.",
+   "listeners": "57"
+  },
+  {
+   "id": "synphaera",
+   "title": "Synphaera Radio",
+   "genre": "ambient|electronic",
+   "description": "Featuring the music from an independent record label focused on modern electronic ambient and space music.",
+   "listeners": "265"
+  },
+  {
+   "id": "thistle",
+   "title": "ThistleRadio",
+   "genre": "celtic|world",
+   "description": "Exploring music from Celtic roots and branches",
+   "listeners": "56"
+  },
+  {
+   "id": "tikitime",
+   "title": "Tiki Time",
+   "genre": "tiki|world",
+   "description": "Classic Tiki music and Vintage island rhythms to sip cocktails by.",
+   "listeners": "15"
+  },
+  {
+   "id": "thetrip",
+   "title": "The Trip",
+   "genre": "electronic",
+   "description": "Progressive house / trance. Tip top tunes.",
+   "listeners": "96"
+  },
+  {
+   "id": "u80s",
+   "title": "Underground 80s",
+   "genre": "alternative|electronic",
+   "description": "Early 80s UK Synthpop and a bit of New Wave.",
+   "listeners": "228"
+  },
+  {
+   "id": "vaporwaves",
+   "title": "Vaporwaves",
+   "genre": "electronic",
+   "description": "All Vaporwave. All the time.",
+   "listeners": "62"
+  },
+  {
+   "id": "xmasinfrisko",
+   "title": "Xmas in Frisko",
+   "genre": "holiday",
+   "description": "SomaFM's wacky and eclectic holiday mix. Not for the easily offended. ",
+   "listeners": "44"
+  }
+ ]
+}

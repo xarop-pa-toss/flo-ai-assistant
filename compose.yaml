@@ -11,6 +11,11 @@
 # whole household together; the app logs a startup warning when
 # FLO_SECURE_COOKIES=true and this is unset.
 #   FLO_TRUSTED_PROXIES="172.17.0.1"
+#
+# SomaFM (enabled by default) needs outbound HTTPS to somafm.com and the ice
+# hosts; its refreshed channel list is cached at /data/somafm-channels.cache.json
+# on the same flo-data volume as SQLite, so no extra mount is added. Set
+# FLO_MUSIC_SOMAFM_ENABLED=false in .env for a LAN-only box.
 
 services:
   flo:

@@ -146,6 +146,7 @@ flo-ai-assistant/
 │  │  ├─ confirmation.go
 │  │  └─ adapters/{search,maps,music,todo,calendar,images}/
 │  ├─ telemetry/                # NEW Phase 8: local events + retention sweep
+│  ├─ music/                    # NEW Phase 12: local library scan + Range serving
 │  └─ testutil/                 # NEW Phase 2: fixtures, fakes, test servers
 ├─ dist/                        # Vite output (gitignored)
 ├─ docs/design/                 # requirements.md, architecture.md, DESIGN.md
@@ -169,6 +170,7 @@ flo-ai-assistant/
 | `internal/conversation` | 15-day window, message ordering, resume rules | Model selection |
 | `internal/tools` | Tool registry, per-user credential resolver, confirmation gate | Storing plaintext credentials |
 | `internal/telemetry` | Local usage events, cost view, retention sweep | Sending data off-box |
+| `internal/music` | Library scan, track ids, search ranking, byte serving | Decoding audio, playback, authorization |
 
 ### 4.3 Frontend extraction order
 
@@ -289,6 +291,67 @@ POST /api/chat
 ```
 
 The Go handler owns model selection by actor role: guest → `FLO_GUEST_MODEL`; otherwise configured default.
+
+### 5.6 Music tools (Phase 12)
+
+Playback happens in the browser: the Go side resolves a URL and serves bytes, never
+decodes or proxies a stream. Stream URLs stay server-side except for the one URL a
+`music.play` result hands back; `GET /api/music/sources` exposes id and label only.
+
+| Tool | Confirmation | Input | Result `detail` |
+|------|--------------|-------|-----------------|
+| `music.set_gain` | Large jump (> 0.3 either way) from the same actor's confirmed value; a guest's first write always asks | `{"gain": 0.0–1.0}` (clamped) | `{"gain": 0.25}`; persisted per member, and the room-wide value is what the next `music.play` reports as `currentGain` |
+| `music.play` | None (harmless read) | `{"source"?: string, "query"?: string, "favourites"?: bool}` | `{"kind":"stream"|"track","url":"…","label":"…","title":"…","artist":"…","currentGain":0.8,"defaultGain":0.25,"gainNotice":true,"alternatives":[{"id","label","why"}]}` |
+| `music.find` | None (harmless read) | `{"query": string}` | `{"results":[{"id","label","genre","description","mood"}]}` (max 6, no playback) |
+| `music.favourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":true}` |
+| `music.unfavourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":false,"removed":bool}` |
+| `music.favourites` | None (member only) | `{}` | `{"favourites":[{"id","label"}]}` |
+| `music.now_playing` | None (harmless read) | `{"source"?: string}` | `{"source":{"id","label"},"now":{"title","artist","album"},"recent":[{"title","artist","album"}]}` or `{"source":{"id","label"},"unsupported":true}` |
+| `music.stop` | None (harmless) | `{}` | `{"action":"stop"}` |
+
+Every music `detail` names a station as an object `{"id","label"}`; a bare id
+string is not a valid wire shape. `music.find`/`music.now_playing` answer
+`not_found` while `FLO_MUSIC_SOMAFM_ENABLED=false`, and no lookup may reach
+somafm.com in that state.
+
+`music.play` resolution order: `favourites:true` (members only) plays a random saved
+station; otherwise a `source` id (case-insensitive) wins and returns the configured
+stream; otherwise a `query` of 2–200 runes searches the local library, the
+configured radio streams, and the SomaFM catalogue together and returns the best
+match (track as `/api/music/track/{id}?t=<signed token>`, or a stream) plus up to
+three `alternatives`, skipped when the leader wins by 12+ points; otherwise the
+single configured stream is used, and with several streams the tool returns
+`bad_input` listing the valid ids and asks which one to play. A guest searches only
+streams: local filenames never appear in a guest's results or alternatives.
+
+Local track URLs are played by the browser through `audio.src`, which cannot send
+`X-Flo-Device`, so `music.play` signs the URL instead: the token is
+`base64url`-encoded fields `version.trackId.userId.deviceId.expiry` plus an
+HMAC-SHA256 signature, valid for 5 minutes. The key is derived from `FLO_DATA_KEY`
+with the domain-separation label `flo/music-track-token/v1` (no extra secret), the
+cookie session is still required, and a wrong track, user, device, expired, or
+tampered token gets the same 401 as a missing session.
+
+Matching caps work per query: 32 tokens after folding, and 200 runes at the tool
+boundary, because scoring rebuilds a token set per channel.
+
+SomaFM contributes 51 `somafm-<id>` sources. Channel tags and a one-line mood are
+curated from each description (`internal/music/somafm/tags.go`); matching folds
+accents, removes stopwords, expands a small synonym table, and scores tag hits
+(highest) over title, genre, and description, with a stable score → title-hit → id
+tie-break. `music.now_playing` reads SomaFM's public song feed server-side (60 s
+cache) and returns `unsupported` for local tracks and other streams rather than
+guessing. Favourites live in `user_music_favourites` with FK cascade; guests are
+denied by the registry policy.
+
+Gain notice rule: `currentGain` is the actor's stored `music.gain` (falling back to
+`FLO_DEFAULT_MUSIC_GAIN`), and `gainNotice` is true only for a signed-in member whose
+stored gain exceeds the default by more than 0.001. Guests always hear the default
+and never see a notice. The notice itself is resolved client-side, because only the
+browser knows whether audio is already playing: Flo says the current percentage,
+asks whether to use the default, and starts at the default gain if no answer arrives
+within 5 seconds. `FLO_DEFAULT_MUSIC_GAIN` is an operator policy value (env now,
+admin console later), not a per-user preference.
 
 ---
 

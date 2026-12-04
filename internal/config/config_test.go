@@ -248,3 +248,159 @@ func TestLoadInvalidTTLAndBool(t *testing.T) {
 		t.Fatalf("expected error for invalid FLO_TTS_ENABLED, got nil")
 	}
 }
+
+func TestLoadMusicDefaults(t *testing.T) {
+	keyB64, _ := validKeyBase64()
+	cfg, err := LoadFrom(makeLookup(map[string]string{"FLO_DATA_KEY": keyB64}))
+	if err != nil {
+		t.Fatalf("LoadFrom returned unexpected error: %v", err)
+	}
+	if cfg.TTSVoice != "Leda" {
+		t.Errorf("TTSVoice = %q, want Leda", cfg.TTSVoice)
+	}
+	if cfg.MusicDir != "./data/music" {
+		t.Errorf("MusicDir = %q, want ./data/music", cfg.MusicDir)
+	}
+	if cfg.MusicDefaultGain != 0.25 {
+		t.Errorf("MusicDefaultGain = %v, want 0.25", cfg.MusicDefaultGain)
+	}
+	if cfg.MusicAllowHTTP {
+		t.Error("MusicAllowHTTP = true, want false")
+	}
+	if len(cfg.MusicSources) != 2 {
+		t.Fatalf("MusicSources = %+v, want two defaults", cfg.MusicSources)
+	}
+	if got := cfg.MusicSources[0]; got.ID != "tsf" || got.Label != "TSF" || got.URL != "https://directo.tsf.pt/tsfdirecto.mp3" {
+		t.Errorf("MusicSources[0] = %+v, want the TSF stream", got)
+	}
+	if got := cfg.MusicSources[1]; got.ID != "comercial" || got.Label != "Rádio Comercial" || got.URL != "https://stream-icy.bauermedia.pt/comercial.aac" {
+		t.Errorf("MusicSources[1] = %+v, want the Rádio Comercial stream", got)
+	}
+	if line := cfg.String(); !strings.Contains(line, "MusicDir:") || !strings.Contains(line, "MusicDefaultGain:0.25") {
+		t.Errorf("String() = %q, want the music fields", line)
+	}
+}
+
+func TestLoadInvalidMusicSettings(t *testing.T) {
+	keyB64, _ := validKeyBase64()
+	cases := []struct {
+		name   string
+		env    map[string]string
+		wantIn string
+	}{
+		{"gain above range", map[string]string{"FLO_DEFAULT_MUSIC_GAIN": "1.5"}, "FLO_DEFAULT_MUSIC_GAIN"},
+		{"gain not a number", map[string]string{"FLO_DEFAULT_MUSIC_GAIN": "louder"}, "FLO_DEFAULT_MUSIC_GAIN"},
+		{"allow-http not a bool", map[string]string{"FLO_MUSIC_ALLOW_HTTP": "maybe"}, "FLO_MUSIC_ALLOW_HTTP"},
+		{"malformed sources", map[string]string{"FLO_MUSIC_SOURCES": "not json"}, "FLO_MUSIC_SOURCES"},
+		{"http source without opt-in", map[string]string{
+			"FLO_MUSIC_SOURCES": `[{"id":"a","label":"A","url":"http://example.com/stream.mp3"}]`,
+		}, "FLO_MUSIC_ALLOW_HTTP"},
+		{"duplicate id", map[string]string{
+			"FLO_MUSIC_SOURCES": `[{"id":"a","label":"A","url":"https://a"},{"id":"a","label":"B","url":"https://b"}]`,
+		}, "duplicate id"},
+		{"bad id", map[string]string{
+			"FLO_MUSIC_SOURCES": `[{"id":"A B","label":"A","url":"https://a"}]`,
+		}, "id must match"},
+		{"blank label", map[string]string{
+			"FLO_MUSIC_SOURCES": `[{"id":"a","label":"  ","url":"https://a"}]`,
+		}, "label"},
+		{"relative url", map[string]string{
+			"FLO_MUSIC_SOURCES": `[{"id":"a","label":"A","url":"/stream.mp3"}]`,
+		}, "absolute URL"},
+		{"gain below range", map[string]string{"FLO_DEFAULT_MUSIC_GAIN": "-0.1"}, "FLO_DEFAULT_MUSIC_GAIN"},
+		{"somafm format not whitelisted", map[string]string{"FLO_MUSIC_SOMAFM_FORMAT": "ogg"}, "FLO_MUSIC_SOMAFM_FORMAT"},
+		{"somafm refresh garbage", map[string]string{"FLO_MUSIC_SOMAFM_REFRESH": "often"}, "FLO_MUSIC_SOMAFM_REFRESH"},
+		{"somafm refresh negative", map[string]string{"FLO_MUSIC_SOMAFM_REFRESH": "-5m"}, "FLO_MUSIC_SOMAFM_REFRESH"},
+		{"somafm host with scheme", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "https://ice5.somafm.com"}, "FLO_MUSIC_SOMAFM_HOST"},
+		{"somafm host with port", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "ice5.somafm.com:80"}, "FLO_MUSIC_SOMAFM_HOST"},
+		{"somafm host with path", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "ice5.somafm.com/stream"}, "FLO_MUSIC_SOMAFM_HOST"},
+		{"somafm host with dot-dot", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "ice5..somafm.com"}, "FLO_MUSIC_SOMAFM_HOST"},
+		{"somafm fallback host invalid", map[string]string{"FLO_MUSIC_SOMAFM_FALLBACK_HOST": "ice6.somafm.com/"}, "FLO_MUSIC_SOMAFM_FALLBACK_HOST"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := map[string]string{"FLO_DATA_KEY": keyB64}
+			for key, value := range tc.env {
+				env[key] = value
+			}
+			_, err := LoadFrom(makeLookup(env))
+			if err == nil {
+				t.Fatalf("LoadFrom accepted invalid music config")
+			}
+			if !strings.Contains(err.Error(), tc.wantIn) {
+				t.Fatalf("error = %q, want it to mention %q", err, tc.wantIn)
+			}
+		})
+	}
+}
+
+func TestLoadMusicHTTPSourceWithOptIn(t *testing.T) {
+	keyB64, _ := validKeyBase64()
+	cfg, err := LoadFrom(makeLookup(map[string]string{
+		"FLO_DATA_KEY":           keyB64,
+		"FLO_MUSIC_ALLOW_HTTP":   "true",
+		"FLO_MUSIC_SOURCES":      `[{"id":"local","label":" Local ","url":"http://192.168.1.9:8000/radio.mp3"}]`,
+		"FLO_DEFAULT_MUSIC_GAIN": "0",
+	}))
+	if err != nil {
+		t.Fatalf("LoadFrom returned unexpected error: %v", err)
+	}
+	if !cfg.MusicAllowHTTP {
+		t.Error("MusicAllowHTTP = false, want true")
+	}
+	if cfg.MusicDefaultGain != 0 {
+		t.Errorf("MusicDefaultGain = %v, want 0", cfg.MusicDefaultGain)
+	}
+	if got := cfg.MusicSources; len(got) != 1 || got[0].Label != "Local" || got[0].URL != "http://192.168.1.9:8000/radio.mp3" {
+		t.Fatalf("MusicSources = %+v, want the trimmed local stream", got)
+	}
+}
+
+func TestLoadSomaFMSettings(t *testing.T) {
+	keyB64, _ := validKeyBase64()
+	cfg, err := LoadFrom(makeLookup(map[string]string{
+		"FLO_DATA_KEY":             keyB64,
+		"FLO_MUSIC_SOMAFM_ENABLED": "false",
+		"FLO_MUSIC_SOMAFM_FORMAT":  "AAC-64",
+		"FLO_MUSIC_SOMAFM_HOST":    "ICE5.SomaFM.com",
+		"FLO_MUSIC_SOMAFM_REFRESH": "0",
+	}))
+	if err != nil {
+		t.Fatalf("LoadFrom returned unexpected error: %v", err)
+	}
+	if cfg.MusicSomaFMEnabled {
+		t.Error("MusicSomaFMEnabled = true, want false")
+	}
+	if cfg.MusicSomaFMFormat != "aac-64" {
+		t.Errorf("MusicSomaFMFormat = %q, want aac-64", cfg.MusicSomaFMFormat)
+	}
+	if cfg.MusicSomaFMHost != "ice5.somafm.com" {
+		t.Errorf("MusicSomaFMHost = %q, want the lowercased bare host", cfg.MusicSomaFMHost)
+	}
+	if cfg.MusicSomaFMRefresh != 0 {
+		t.Errorf("MusicSomaFMRefresh = %s, want 0 (repeating refresh disabled)", cfg.MusicSomaFMRefresh)
+	}
+}
+
+func TestParseSomaFMHost(t *testing.T) {
+	valid := map[string]string{
+		"ice5.somafm.com":     "ice5.somafm.com",
+		"  ICE6.SomaFM.com  ": "ice6.somafm.com",
+		"localhost":           "localhost",
+	}
+	for raw, want := range valid {
+		got, err := parseSomaFMHost(raw)
+		if err != nil {
+			t.Errorf("parseSomaFMHost(%q) error = %v", raw, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("parseSomaFMHost(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	for _, raw := range []string{"https://ice5.somafm.com", "ice5.somafm.com:80", "ice5.somafm.com/x", "ice5..somafm.com", "", " ", "-ice5.somafm.com"} {
+		if got, err := parseSomaFMHost(raw); err == nil {
+			t.Errorf("parseSomaFMHost(%q) = %q, want an error", raw, got)
+		}
+	}
+}

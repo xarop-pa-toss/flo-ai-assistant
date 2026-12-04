@@ -91,9 +91,18 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_SEARCH_MODEL` | No | Gemini-grounded search model id, default `gemini-3.5-flash-lite` |
 | `FLO_IMAGE_MODEL` | No | Gemini image generation model id, default `gemini-3.1-flash-lite-image` |
 | `FLO_LIVE_MODEL` | No | Native-audio Live model id, default `gemini-3.8-live` |
-| `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Kore` |
+| `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Leda` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |
+| `FLO_MUSIC_DIR` | No | Directory scanned at startup for playable audio (`.mp3 .m4a .aac .ogg .oga .flac .wav`, recursive, max 5,000 tracks / 200 MB each), default `./data/music`; a missing directory is an empty library, not an error |
+| `FLO_DEFAULT_MUSIC_GAIN` | No | Default playback gain in [0,1] (percent shown is `round(gain*100)`), default `0.25`; out of range fails startup |
+| `FLO_MUSIC_SOURCES` | No | JSON array of `{"id","label","url"}` radio streams, default TSF + Rádio Comercial; ids match `^[a-z0-9-]{1,32}$` and are unique, labels are 1-60 characters, URLs must be `https` unless `FLO_MUSIC_ALLOW_HTTP=true` |
+| `FLO_MUSIC_ALLOW_HTTP` | No | Allow `http://` stream sources for a LAN station, default `false` |
+| `FLO_MUSIC_SOMAFM_ENABLED` | No | Expose the 51 SomaFM channels as `somafm-<id>` sources, default `true`; `false` keeps SomaFM tools inert without failing startup |
+| `FLO_MUSIC_SOMAFM_FORMAT` | No | SomaFM stream suffix: `mp3` (default), `aac`, `aac-64`, `aac-32`; invalid values fail startup |
+| `FLO_MUSIC_SOMAFM_HOST` | No | Primary SomaFM ice host, default `ice5.somafm.com` |
+| `FLO_MUSIC_SOMAFM_FALLBACK_HOST` | No | Host probed when the primary ice host is unreachable, default `ice6.somafm.com` |
+| `FLO_MUSIC_SOMAFM_REFRESH` | No | Catalogue refresh interval (Go duration), default `12h`; `0` disables the repeat, negative or unparseable fails startup |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
 | `FLO_TRUSTED_PROXIES` | No | Comma-separated IPs/CIDRs whose forwarding headers are trusted for client-IP attribution (default empty: trust no proxy). Behind the Caddy LXC set the address Caddy connects from, e.g. `172.17.0.1` (Docker bridge gateway) or `127.0.0.1,::1` when Caddy is on the same host; without it every request reports the Caddy IP and the per-IP PIN bucket is household-global, and startup logs a warning when `FLO_SECURE_COOKIES=true` |
 | `FLO_ENV_FILE` | No | Path of the dotenv file loaded at startup, default `.env` in the working directory |
@@ -105,6 +114,54 @@ Telemetry is local-only: each chat turn, Live turn, and tool call appends a row 
 A monochrome lock screen gates the app: pick a household member and enter their PIN, or continue as guest. Session ids live only in an HttpOnly `SameSite=Strict` `flo_session` cookie, are bound to the device's `X-Flo-Device` header, and expire after `FLO_AUTH_TTL`.
 
 Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
+
+## Music
+
+Flo plays two things: your own audio files on the LXC, and radio streams. Both are
+resolved server-side and played by the browser — the Go backend only serves bytes
+(`http.ServeContent`, so Range and `If-Modified-Since` work) and never decodes or
+proxies audio.
+
+- **Library.** `FLO_MUSIC_DIR` (default `./data/music`) is scanned once at startup,
+  recursively, skipping symlinks, files over 200 MB, and anything past 5,000 tracks.
+  Track ids are `sha256(relative path)[:16]`, so they survive restarts; `GET
+  /api/music/track/{id}` serves them to signed-in members only.
+- **Streams.** `FLO_MUSIC_SOURCES` is a JSON array of `{"id","label","url"}`; the
+  default is TSF and Rádio Comercial. `GET /api/music/sources` returns ids and
+  labels only — URLs never reach the browser until the model asks to play one.
+- **SomaFM.** `FLO_MUSIC_SOMAFM_ENABLED` (default `true`) exposes all 51 SomaFM
+  channels as `somafm-<id>` sources, for example `somafm-groovesalad` labelled
+  "Groove Salad — SomaFM". The channel list is embedded in the binary and served
+  immediately; Flo refreshes it from `somafm.com/channels.json` in the background
+  every `FLO_MUSIC_SOMAFM_REFRESH` (default `12h`, `0` disables the repeat) and
+  caches it as `somafm-channels.cache.json` beside the SQLite file. A failed
+  refresh keeps the previous list and logs once; it never blocks startup.
+  `FLO_MUSIC_SOMAFM_FORMAT` picks `mp3` (default), `aac`, `aac-64`, or `aac-32`;
+  `FLO_MUSIC_SOMAFM_HOST` and `FLO_MUSIC_SOMAFM_FALLBACK_HOST` default to
+  `ice5`/`ice6.somafm.com`. SomaFM rejects non-browser clients, so Flo sends a
+  browser User-Agent for both the catalogue and the audio stream.
+- **Matching.** `music.play {"query":"soul ou jazz"}` searches the local library,
+  your configured streams, and the SomaFM catalogue together, using curated tags
+  and moods distilled from each channel's description; the result carries up to
+  three `alternatives` so Flo can mention them. `music.find` lists up to six
+  matching stations without playing anything.
+- **Favourites.** Members can save stations with `music.favourite`, list them with
+  `music.favourites`, remove them with `music.unfavourite`, and play a random one
+  with `music.play {"favourites":true}`. Favourites are per-user rows in SQLite
+  and guests are denied.
+- **Now playing.** `music.now_playing {"source":"somafm-groovesalad"}` reports the
+  current track and the last five from SomaFM's public song feed (60 s cache).
+  Local tracks and other radio streams return `unsupported` with an honest answer
+  instead of guessing.
+- **Gain.** `FLO_DEFAULT_MUSIC_GAIN` is the 25% default. Each member can store their
+  own gain with `music.set_gain`; when playback starts with a stored gain above the
+  default, Flo says the current percentage and asks whether to use the default,
+  starting at the default gain after 5 seconds without an answer. Guests always play
+  at the default.
+
+Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
+set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a
+second mount.
 
 ## Architecture
 

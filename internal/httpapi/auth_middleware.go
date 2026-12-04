@@ -78,19 +78,35 @@ func SessionFrom(c *gin.Context) (auth.AuthSession, bool) {
 }
 
 func loadRequestSession(c *gin.Context, st *store.Store, now func() time.Time) (auth.AuthSession, error) {
+	return loadSession(c, st, now, true)
+}
+
+// loadCookieSession validates only the flo_session cookie and its TTL. The
+// streamed-track route uses it because the browser plays audio.src without
+// custom headers; the signed query token supplies the device binding instead.
+func loadCookieSession(c *gin.Context, st *store.Store, now func() time.Time) (auth.AuthSession, error) {
+	return loadSession(c, st, now, false)
+}
+
+func loadSession(c *gin.Context, st *store.Store, now func() time.Time, requireDevice bool) (auth.AuthSession, error) {
 	cookie, err := c.Request.Cookie(SessionCookieName)
 	if err != nil || strings.TrimSpace(cookie.Value) == "" {
 		return auth.AuthSession{}, errSessionUnauthenticated
 	}
-	deviceID := strings.TrimSpace(c.GetHeader(DeviceHeader))
-	if deviceID == "" || len(deviceID) > maxDeviceIDLength {
-		return auth.AuthSession{}, errDeviceMismatch
+	deviceID := ""
+	if requireDevice {
+		deviceID = strings.TrimSpace(c.GetHeader(DeviceHeader))
+		if deviceID == "" || len(deviceID) > maxDeviceIDLength {
+			return auth.AuthSession{}, errDeviceMismatch
+		}
 	}
 	return validateSessionID(c.Request.Context(), st, cookie.Value, deviceID, now())
 }
 
-// validateSessionID loads a session, enforces TTL and device binding, and maps
-// it to the auth layer contract. Expired rows are deleted lazily.
+// validateSessionID loads a session, enforces TTL and (when deviceID is
+// supplied) device binding, and maps it to the auth layer contract. Expired
+// rows are deleted lazily. An empty deviceID skips the binding check: only the
+// streamed-track route does that, and its signed token carries the device.
 func validateSessionID(ctx context.Context, st *store.Store, id, deviceID string, now time.Time) (auth.AuthSession, error) {
 	row, err := st.SessionByID(ctx, id)
 	if err != nil {
@@ -100,7 +116,7 @@ func validateSessionID(ctx context.Context, st *store.Store, id, deviceID string
 		_ = st.DeleteSession(ctx, id)
 		return auth.AuthSession{}, errSessionUnauthenticated
 	}
-	if row.DeviceID != deviceID {
+	if deviceID != "" && row.DeviceID != deviceID {
 		return auth.AuthSession{}, errDeviceMismatch
 	}
 	return auth.AuthSession{

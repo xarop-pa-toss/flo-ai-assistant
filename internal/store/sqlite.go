@@ -125,7 +125,15 @@ CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(convers
 CREATE INDEX IF NOT EXISTS idx_conversations_user_last ON conversations(user_id, last_at);
 CREATE INDEX IF NOT EXISTS idx_todo_items_user_created ON todo_items(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_calendar_events_user_starts ON calendar_events(user_id, starts_at);
+CREATE TABLE IF NOT EXISTS user_music_favourites (
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	source_id TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (user_id, source_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
+CREATE INDEX IF NOT EXISTS idx_user_music_favourites_user ON user_music_favourites(user_id, created_at);
 `
 
 // RetentionResult reports the counts deleted during a retention sweep.

@@ -4,12 +4,15 @@ package adapters
 import (
 	"strings"
 
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/calendar"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/images"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/maps"
-	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/music"
+	musicadapter "github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/search"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/todo"
 )
@@ -21,6 +24,14 @@ type Config struct {
 	GeminiAPIKey string
 	SearchModel  string
 	ImageModel   string
+	// MusicLibrary is the scanned local library; nil yields an empty one.
+	MusicLibrary     *music.Library
+	MusicSources     []config.MusicSource
+	MusicCatalogue   *somafm.Catalogue
+	DefaultMusicGain float64
+	// DataKey derives the signed token on local track playback URLs. It is the
+	// deployment data key, never a separate secret.
+	DataKey []byte
 }
 
 // NewRegistry builds the full registry with its own confirmation manager.
@@ -43,7 +54,14 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 	}
 	todo.Register(r, st)
 	calendar.Register(r, st)
-	music.Register(r, st)
+	musicadapter.Register(r, musicadapter.Config{
+		Library:     cfg.MusicLibrary,
+		Sources:     cfg.MusicSources,
+		Catalogue:   cfg.MusicCatalogue,
+		DefaultGain: cfg.DefaultMusicGain,
+		Store:       st,
+		DataKey:     cfg.DataKey,
+	})
 
 	searchModel := strings.TrimSpace(cfg.SearchModel)
 	if searchModel == "" {

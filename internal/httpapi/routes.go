@@ -12,6 +12,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
@@ -46,9 +47,13 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	}
 	if deps.Tools == nil && deps.Store != nil {
 		deps.Tools = adapters.NewRegistry(adapters.Config{
-			GeminiAPIKey: cfg.GeminiAPIKey,
-			SearchModel:  cfg.SearchModel,
-			ImageModel:   cfg.ImageModel,
+			GeminiAPIKey:     cfg.GeminiAPIKey,
+			SearchModel:      cfg.SearchModel,
+			ImageModel:       cfg.ImageModel,
+			MusicLibrary:     deps.MusicLibrary,
+			MusicSources:     cfg.MusicSources,
+			DefaultMusicGain: cfg.MusicDefaultGain,
+			DataKey:          cfg.DataKey,
 		}, deps.Store)
 	}
 	if deps.Telemetry == nil && deps.Store != nil {
@@ -92,6 +97,8 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
 		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), RequireMember(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
+		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources))
+		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools, deps.Telemetry))
 		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools, deps.Telemetry))
 	} else {
@@ -149,10 +156,12 @@ func installResponseMiddleware(r *gin.Engine) {
 
 // apiResponseHeaders marks JSON API responses non-cacheable and mirrors the
 // body's requestId into X-Request-Id. It buffers only API responses so it can
-// read the id the handler wrote without changing the wire body.
+// read the id the handler wrote without changing the wire body. Track streaming
+// is exempt: buffering an audio file would hold it in memory and no-store would
+// defeat Range caching.
 func apiResponseHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !isAPIPath(c.Request.URL.Path) {
+		if !isAPIPath(c.Request.URL.Path) || isMusicTrackPath(c.Request.URL.Path) {
 			c.Next()
 			return
 		}

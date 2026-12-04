@@ -74,10 +74,24 @@ func NewToolsHandler(registry *tools.Registry, recorders ...*telemetry.Recorder)
 		// REST callers have no decoded turn, so the language comes from the
 		// request header: an English client must not queue a PT confirmation.
 		ctx := lingo.WithLang(c.Request.Context(), requestLang(c))
-		result, err := registry.Invoke(ctx, body.Tool, body.Input, actor)
-		recordToolEvent(recorder, actor, body.Tool, result, err, time.Since(start))
+		name := strings.TrimSpace(body.Tool)
+		if name == "" {
+			// Only the documented "tool" field is accepted; the old "name"
+			// alias is gone so a stale client fails loudly instead of silently.
+			writeAPIError(c, http.StatusBadRequest, "bad_request", "tool is required")
+			return
+		}
+		result, err := registry.Invoke(ctx, name, body.Input, actor)
+		recordToolEvent(recorder, actor, name, result, err, time.Since(start))
 		if err != nil {
 			writeAPIError(c, http.StatusInternalServerError, "tool_failed", "the tool could not be invoked")
+			return
+		}
+		// A guest hitting a member-only tool is an authorization failure, not
+		// a successful invocation: answer 403 so REST callers and the browser
+		// surface it as forbidden instead of a normal tool result.
+		if result.Error != nil && result.Error.Code == "guest_tool_denied" {
+			writeAPIError(c, http.StatusForbidden, result.Error.Code, result.Error.Message)
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"result": result})

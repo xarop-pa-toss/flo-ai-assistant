@@ -2,12 +2,17 @@ package config
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -27,13 +32,51 @@ const (
 	// FLO_GUEST_LIVE_MODEL.
 	DefaultLiveModel      = "gemini-3.8-live"
 	DefaultGuestLiveModel = DefaultLiveModel
-	DefaultTTSVoice       = "Kore"
+	DefaultTTSVoice       = "Leda"
 	// DefaultTTSLanguage is the BCP-47 language of the primary household
 	// language: European Portuguese. FLO_TTS_LANGUAGE overrides it.
 	DefaultTTSLanguage = "pt-PT"
 	DefaultTTSEnabled  = true
 	DataKeyLength      = 32
+
+	// DefaultMusicDir holds the operator's own audio files, served by Go.
+	DefaultMusicDir = "./data/music"
+	// DefaultMusicGain is the room gain Flo starts a fresh playback at. It is
+	// a policy value, not a per-user preference: the UI applies it on the
+	// first music request unless the actor chooses their stored gain.
+	DefaultMusicGain = 0.25
+	// DefaultMusicAllowHTTP keeps stream sources https-only unless the
+	// operator explicitly opts into a plain-http station.
+	DefaultMusicAllowHTTP = false
+	// DefaultSomaFMEnabled adds SomaFM's 51 curated channels to the music
+	// sources.
+	DefaultSomaFMEnabled = true
+	// DefaultSomaFMFormat picks the stream quality suffix. SomaFM serves the
+	// same channel at 128 kbps mp3/aac and 64/32 kbps aac.
+	DefaultSomaFMFormat = "mp3"
+	// DefaultSomaFMHost and DefaultSomaFMFallbackHost are the two ice hosts
+	// verified to answer a browser User-Agent with 206; the fallback is used
+	// when the primary fails a startup probe.
+	DefaultSomaFMHost         = "ice5.somafm.com"
+	DefaultSomaFMFallbackHost = "ice6.somafm.com"
+	// DefaultSomaFMRefresh is how often the channel catalogue is refetched.
+	DefaultSomaFMRefresh = 12 * time.Hour
+
+	// DefaultMusicSourcesJSON is the validated default station list: TSF and
+	// Rádio Comercial, both public https streams.
+	DefaultMusicSourcesJSON = `[{"id":"tsf","label":"TSF","url":"https://directo.tsf.pt/tsfdirecto.mp3"},{"id":"comercial","label":"Rádio Comercial","url":"https://stream-icy.bauermedia.pt/comercial.aac"}]`
 )
+
+// musicSourceIDPattern bounds a stream id: lowercase letters, digits, dash.
+var musicSourceIDPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// MusicSource is one configured radio stream. URLs never reach the browser
+// through GET /api/music/sources; only id and label do.
+type MusicSource struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
 
 // Config holds validated runtime configuration for the Flo backend.
 type Config struct {
@@ -56,9 +99,22 @@ type Config struct {
 	TTSVoice       string
 	TTSLanguage    string
 	TTSEnabled     bool
-	GeminiAPIKey   string
-	DataKey        []byte
-	SecureCookies  bool
+	MusicDir       string
+	// MusicDefaultGain is the default playback gain in [0,1]; the percent
+	// shown to users is round(MusicDefaultGain*100).
+	MusicDefaultGain float64
+	MusicSources     []MusicSource
+	MusicAllowHTTP   bool
+	// SomaFM catalogue settings. The snapshot is always served; these only
+	// control enrichment and the derived stream URLs.
+	MusicSomaFMEnabled      bool
+	MusicSomaFMFormat       string
+	MusicSomaFMHost         string
+	MusicSomaFMFallbackHost string
+	MusicSomaFMRefresh      time.Duration
+	GeminiAPIKey            string
+	DataKey                 []byte
+	SecureCookies           bool
 
 	BootstrapOwnerPIN  string
 	BootstrapOwnerName string
@@ -89,6 +145,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
 	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
+	cfg.MusicDir = envOrDefault(lookup, "FLO_MUSIC_DIR", DefaultMusicDir)
+	cfg.MusicDefaultGain = DefaultMusicGain
+	cfg.MusicAllowHTTP = DefaultMusicAllowHTTP
+	cfg.MusicSomaFMEnabled = DefaultSomaFMEnabled
+	cfg.MusicSomaFMFormat = DefaultSomaFMFormat
+	cfg.MusicSomaFMHost = DefaultSomaFMHost
+	cfg.MusicSomaFMFallbackHost = DefaultSomaFMFallbackHost
+	cfg.MusicSomaFMRefresh = DefaultSomaFMRefresh
 	cfg.BootstrapOwnerName = envOrDefault(lookup, "FLO_BOOTSTRAP_OWNER_NAME", "Owner")
 	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
@@ -107,6 +171,73 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	if rawKey, ok := lookup("GEMINI_API_KEY"); ok {
 		cfg.GeminiAPIKey = strings.TrimSpace(rawKey)
 	}
+
+	if rawGain, ok := lookup("FLO_DEFAULT_MUSIC_GAIN"); ok && strings.TrimSpace(rawGain) != "" {
+		gain, err := strconv.ParseFloat(strings.TrimSpace(rawGain), 64)
+		if err != nil || math.IsNaN(gain) || math.IsInf(gain, 0) || gain < 0 || gain > 1 {
+			return Config{}, errors.New("FLO_DEFAULT_MUSIC_GAIN must be a number between 0 and 1")
+		}
+		cfg.MusicDefaultGain = gain
+	}
+
+	if rawAllow, ok := lookup("FLO_MUSIC_ALLOW_HTTP"); ok && strings.TrimSpace(rawAllow) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawAllow))
+		if err != nil {
+			return Config{}, errors.New("FLO_MUSIC_ALLOW_HTTP must be a valid boolean")
+		}
+		cfg.MusicAllowHTTP = b
+	}
+
+	if rawEnabled, ok := lookup("FLO_MUSIC_SOMAFM_ENABLED"); ok && strings.TrimSpace(rawEnabled) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawEnabled))
+		if err != nil {
+			return Config{}, errors.New("FLO_MUSIC_SOMAFM_ENABLED must be a valid boolean")
+		}
+		cfg.MusicSomaFMEnabled = b
+	}
+
+	if rawFormat, ok := lookup("FLO_MUSIC_SOMAFM_FORMAT"); ok && strings.TrimSpace(rawFormat) != "" {
+		format := strings.ToLower(strings.TrimSpace(rawFormat))
+		switch format {
+		case "mp3", "aac", "aac-64", "aac-32":
+			cfg.MusicSomaFMFormat = format
+		default:
+			return Config{}, errors.New("FLO_MUSIC_SOMAFM_FORMAT must be one of mp3, aac, aac-64, aac-32")
+		}
+	}
+
+	if rawHost, ok := lookup("FLO_MUSIC_SOMAFM_HOST"); ok && strings.TrimSpace(rawHost) != "" {
+		host, err := parseSomaFMHost(rawHost)
+		if err != nil {
+			return Config{}, fmt.Errorf("FLO_MUSIC_SOMAFM_HOST %w", err)
+		}
+		cfg.MusicSomaFMHost = host
+	}
+	if rawHost, ok := lookup("FLO_MUSIC_SOMAFM_FALLBACK_HOST"); ok && strings.TrimSpace(rawHost) != "" {
+		host, err := parseSomaFMHost(rawHost)
+		if err != nil {
+			return Config{}, fmt.Errorf("FLO_MUSIC_SOMAFM_FALLBACK_HOST %w", err)
+		}
+		cfg.MusicSomaFMFallbackHost = host
+	}
+
+	if rawRefresh, ok := lookup("FLO_MUSIC_SOMAFM_REFRESH"); ok && strings.TrimSpace(rawRefresh) != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(rawRefresh))
+		if err != nil || d < 0 {
+			return Config{}, errors.New("FLO_MUSIC_SOMAFM_REFRESH must be a non-negative duration (0 disables the repeating refresh)")
+		}
+		cfg.MusicSomaFMRefresh = d
+	}
+
+	rawSources := DefaultMusicSourcesJSON
+	if v, ok := lookup("FLO_MUSIC_SOURCES"); ok && strings.TrimSpace(v) != "" {
+		rawSources = strings.TrimSpace(v)
+	}
+	sources, err := parseMusicSources(rawSources, cfg.MusicAllowHTTP)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MusicSources = sources
 
 	if rawTTL, ok := lookup("FLO_AUTH_TTL"); ok && strings.TrimSpace(rawTTL) != "" {
 		d, err := time.ParseDuration(strings.TrimSpace(rawTTL))
@@ -166,10 +297,66 @@ func (c Config) String() string {
 		}
 		return "unset"
 	}
+	musicSourceIDs := make([]string, 0, len(c.MusicSources))
+	for _, source := range c.MusicSources {
+		musicSourceIDs = append(musicSourceIDs, source.ID)
+	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
+}
+
+// somaFMHostPattern accepts a bare hostname: no scheme, port, or path, since
+// the URL is built as https://<host>/<id>-<quality>.
+var somaFMHostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+
+func parseSomaFMHost(raw string) (string, error) {
+	host := strings.ToLower(strings.TrimSpace(raw))
+	if !somaFMHostPattern.MatchString(host) || strings.Contains(host, "..") {
+		return "", errors.New("must be a bare hostname such as ice5.somafm.com")
+	}
+	return host, nil
+}
+
+// parseMusicSources validates FLO_MUSIC_SOURCES. Malformed JSON, duplicate or
+// malformed ids, out-of-range labels, and insecure URLs are startup errors so
+// a typo can never silently drop a station.
+func parseMusicSources(raw string, allowHTTP bool) ([]MusicSource, error) {
+	var sources []MusicSource
+	if err := json.Unmarshal([]byte(raw), &sources); err != nil {
+		return nil, fmt.Errorf("FLO_MUSIC_SOURCES must be a JSON array of {\"id\",\"label\",\"url\"}: %v", err)
+	}
+	seen := make(map[string]struct{}, len(sources))
+	for i := range sources {
+		source := &sources[i]
+		source.ID = strings.TrimSpace(source.ID)
+		if !musicSourceIDPattern.MatchString(source.ID) {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES[%d].id must match ^[a-z0-9-]{1,32}$", i)
+		}
+		if _, duplicate := seen[source.ID]; duplicate {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES has duplicate id %q", source.ID)
+		}
+		seen[source.ID] = struct{}{}
+
+		source.Label = strings.TrimSpace(source.Label)
+		if labelRunes := utf8.RuneCountInString(source.Label); labelRunes < 1 || labelRunes > 60 {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES[%d].label must be 1 to 60 characters", i)
+		}
+
+		parsed, err := url.Parse(strings.TrimSpace(source.URL))
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES[%d].url must be an absolute URL", i)
+		}
+		if !allowHTTP && parsed.Scheme != "https" {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES[%d].url must use https (set FLO_MUSIC_ALLOW_HTTP=true to allow http)", i)
+		}
+		if allowHTTP && parsed.Scheme != "https" && parsed.Scheme != "http" {
+			return nil, fmt.Errorf("FLO_MUSIC_SOURCES[%d].url must use http or https", i)
+		}
+		source.URL = parsed.String()
+	}
+	return sources, nil
 }
 
 // parseAllowedOrigins splits FLO_ALLOWED_ORIGINS into normalized entries:
