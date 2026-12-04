@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Mic, MicOff, MessageSquare, X } from "lucide-react";
 import {
   AvatarMode,
@@ -10,12 +11,26 @@ import {
   ToolResult,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
-import { CHAT_TIMEOUT_MS, ChatApiError, confirmTool, sendChatMessage } from "./api/client";
+import { readMusicPlayDetail, useMusicPlayer } from "./audio/useMusicPlayer";
+import {
+  MusicListItem,
+  readMusicFavouriteSource,
+  readMusicGain,
+  readMusicList,
+} from "./music/detail";
+import {
+  CHAT_TIMEOUT_MS,
+  ChatApiError,
+  confirmTool,
+  invokeTool,
+  sendChatMessage,
+} from "./api/client";
 import {
   LiveSessionStatus,
   useLiveSession,
 } from "./hooks/useLiveSession";
 import { AvatarStage } from "./components/AvatarStage";
+import { MusicGainNotice } from "./components/MusicGainNotice";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { LockScreen } from "./components/LockScreen";
@@ -34,6 +49,9 @@ import { fmt, pt } from "./ui/strings";
  * revisit can never trip that cap.
  */
 const CHAT_CONTEXT_LIMIT = 20;
+
+/** Keep the per-session tool-result dedupe set bounded (FIFO eviction). */
+const MUSIC_HANDLED_LIMIT = 200;
 
 /**
  * Every identity-related code the `/live` layer can emit (see
@@ -195,6 +213,33 @@ export default function App() {
   // Autoplay was refused; Flo must not mouth words the user cannot hear.
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
 
+  // Music is a second, independent HTMLAudioElement; it never touches the TTS
+  // context. A blocked play retries through the same tap-to-enable caption.
+  const {
+    status: musicStatus,
+    currentGain: musicCurrentGain,
+    defaultGain: musicDefaultGain,
+    askGain: musicAskGain,
+    countdown: musicCountdown,
+    play: playMusic,
+    stop: stopMusic,
+    setGain: setMusicGain,
+    resetGainMemory: resetMusicGainMemory,
+    chooseGain: chooseMusicGain,
+    dismissGain: dismissMusicGain,
+    enableOnTap: enableMusicOnTap,
+  } = useMusicPlayer();
+
+  /**
+   * Optimistic music favourites for the current member. The server is the
+   * authority; this set only decides which bracket action a row shows, and it
+   * is emptied on lock, session loss and member change so a previous user's
+   * favourites can never label the next user's rows.
+   */
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
   // Refs for real-time audio & choppy animation loop to avoid stale closures
   const liveStatusRef = useRef<LiveSessionStatus>("idle");
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -232,6 +277,8 @@ export default function App() {
   const confirmingRef = useRef(false);
   /** Request ids already answered on this client. */
   const resolvedRequestsRef = useRef<Set<string>>(new Set());
+  /** Music tool results already acted on, keyed by tool + request id. */
+  const musicHandledRequestsRef = useRef<Set<string>>(new Set());
 
   // Derived during render (not in an effect) so a pending fetch or
   // getUserMedia continuation sees a lock/identity change immediately.
@@ -305,6 +352,9 @@ export default function App() {
 
   /** User gesture that unlocks playback after an autoplay refusal. */
   const enablePlayback = useCallback(() => {
+    // Music may be the only blocked source; retry it even if the TTS context
+    // needs no resume.
+    enableMusicOnTap();
     const audio = getOutputAudioSystem();
     if (!audio) {
       return;
@@ -313,7 +363,7 @@ export default function App() {
       () => setPlaybackBlocked(audio.ctx.state !== "running"),
       () => setPlaybackBlocked(true)
     );
-  }, [getOutputAudioSystem]);
+  }, [enableMusicOnTap, getOutputAudioSystem]);
 
   // Stop all currently scheduled output audio chunks (e.g. on interruption or mic stop)
   const stopOutputPlayback = useCallback(() => {
@@ -441,9 +491,154 @@ export default function App() {
     }
   }, []);
 
-  const appendToolResult = useCallback((result: ToolResult) => {
-    setMessages((prev) => [...prev, toToolMessage(result)]);
-  }, []);
+  /**
+   * Act on a music tool result exactly once. REST results arrive both in the
+   * chat response and through the confirmation path, so the request id is the
+   * dedupe key; restored history entries never carry `toolResult`, which is
+   * why history replay cannot start playback.
+   */
+  const handleMusicToolResult = useCallback(
+    (result: ToolResult) => {
+      if (result.requestId) {
+        const key = `${result.tool}:${result.requestId}`;
+        const handled = musicHandledRequestsRef.current;
+        if (handled.has(key)) {
+          return;
+        }
+        handled.add(key);
+        if (handled.size > MUSIC_HANDLED_LIMIT) {
+          // Set iteration is insertion order: evict the oldest id first.
+          const oldest = handled.values().next().value;
+          if (oldest !== undefined) {
+            handled.delete(oldest);
+          }
+        }
+      }
+      if (result.error) {
+        return;
+      }
+      if (result.tool === "music.set_gain") {
+        const gain = readMusicGain(result.detail);
+        if (gain !== null) {
+          setMusicGain(gain);
+        }
+        return;
+      }
+      if (result.tool === "music.favourites") {
+        const items = readMusicList(result.detail, "favourites");
+        if (items) {
+          setFavouriteIds(new Set(items.map((item) => item.id)));
+        }
+        return;
+      }
+      if (
+        result.tool === "music.favourite" ||
+        result.tool === "music.unfavourite"
+      ) {
+        const source = readMusicFavouriteSource(result.detail);
+        if (source) {
+          const adding = result.tool === "music.favourite";
+          setFavouriteIds((prev) => {
+            const next = new Set(prev);
+            if (adding) {
+              next.add(source.id);
+            } else {
+              next.delete(source.id);
+            }
+            return next;
+          });
+        }
+        return;
+      }
+      if (result.tool === "music.stop") {
+        stopMusic();
+        return;
+      }
+      if (result.tool !== "music.play") {
+        return;
+      }
+      const detail = readMusicPlayDetail(result.detail);
+      if (detail) {
+        playMusic(detail);
+      }
+    },
+    [playMusic, setMusicGain, stopMusic]
+  );
+
+  const appendToolResult = useCallback(
+    (result: ToolResult) => {
+      handleMusicToolResult(result);
+      setMessages((prev) => [...prev, toToolMessage(result)]);
+    },
+    [handleMusicToolResult]
+  );
+
+  /**
+   * Click-to-play from a music tool-result list.
+   *
+   * The row never touches the audio element: it sends only the source id here,
+   * and the returned `music.play` detail goes through `appendToolResult` — the
+   * same handler the chat turn and the confirmation path use. That keeps the
+   * 5-second gain notice, the autoplay retry and the transcript in one place,
+   * so a click and a spoken request cannot behave differently. The in-flight
+   * guard lives in ToolDetail: the clicked row is disabled and a ref latches
+   * before the promise starts, because a state update alone cannot stop a
+   * second click in the same tick.
+   */
+  const playMusicSource = useCallback(
+    async (sourceId: string) => {
+      const result = await invokeTool("music.play", { source: sourceId });
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
+      appendToolResult(result);
+    },
+    [appendToolResult]
+  );
+
+  /**
+   * Optimistic favourite toggle for a tool-result row. The row flips before
+   * the POST settles; a failure restores the previous membership and rejects
+   * so ToolDetail can show its mono notice.
+   */
+  const toggleMusicFavourite = useCallback(
+    async (source: MusicListItem, favourite: boolean) => {
+      const nextFavourite = !favourite;
+      setFavouriteIds((prev) => {
+        const next = new Set(prev);
+        if (nextFavourite) {
+          next.add(source.id);
+        } else {
+          next.delete(source.id);
+        }
+        return next;
+      });
+      try {
+        const result = await invokeTool(
+          nextFavourite ? "music.favourite" : "music.unfavourite",
+          { source: source.id }
+        );
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+        // A toggle is a quiet row action: sync the authoritative set without
+        // adding a transcript entry whose detail is just `{ok, source}`.
+        handleMusicToolResult(result);
+      } catch (err: unknown) {
+        setFavouriteIds((prev) => {
+          const next = new Set(prev);
+          if (favourite) {
+            next.add(source.id);
+          } else {
+            next.delete(source.id);
+          }
+          return next;
+        });
+        throw err;
+      }
+    },
+    [handleMusicToolResult]
+  );
 
   /**
    * Non-conversational transcript line. Tool-role entries are display-only and
@@ -513,7 +708,7 @@ export default function App() {
         }
       }
     },
-    onOutputTranscript: ({ text, finished, tool }) => {
+    onOutputTranscript: ({ text, finished, tool, requestId }) => {
       if (liveEpochRef.current !== sessionEpochRef.current) {
         return;
       }
@@ -538,6 +733,16 @@ export default function App() {
         // An approved tool may speak nothing; keep a visible result line so
         // the outcome cannot vanish from the transcript.
         appendNotice(fmt(pt.errors.toolFinished, { tool }));
+      }
+      if (tool) {
+        // Live control frames carry only the tool id; `/live` has no tool
+        // detail payload, so the reader gets none.
+        handleMusicToolResult({
+          requestId: requestId ?? "",
+          tool,
+          spoken: "",
+          detail: null,
+        });
       }
     },
     onInterrupted: () => {
@@ -686,6 +891,8 @@ export default function App() {
     chatAbortRef.current = null;
     stopLiveSession();
     closeOutputAudioSystem();
+    stopMusic();
+    resetMusicGainMemory();
     setDrawer("none");
     setMessages([]);
     setTextInput("");
@@ -701,9 +908,17 @@ export default function App() {
     historyLoadedRef.current = null;
     historyPendingRef.current = null;
     resolvedRequestsRef.current.clear();
+    musicHandledRequestsRef.current.clear();
+    setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
     confirmingRef.current = false;
     void lockAuth();
-  }, [closeOutputAudioSystem, lockAuth, stopLiveSession]);
+  }, [
+    closeOutputAudioSystem,
+    lockAuth,
+    resetMusicGainMemory,
+    stopLiveSession,
+    stopMusic,
+  ]);
 
   // Session expiry (or an explicit lock from elsewhere) returns to the lock screen
   // and tears down every live resource without touching the normal mic path.
@@ -715,6 +930,8 @@ export default function App() {
       stopLiveSession();
     }
     closeOutputAudioSystem();
+    stopMusic();
+    resetMusicGainMemory();
     setDrawer("none");
     setMessages((prev) => (prev.length === 0 ? prev : []));
     setPendingConfirmation(null);
@@ -727,7 +944,29 @@ export default function App() {
     historyLoadedRef.current = null;
     historyPendingRef.current = null;
     resolvedRequestsRef.current.clear();
-  }, [closeOutputAudioSystem, isAuthorized, stopLiveSession]);
+    musicHandledRequestsRef.current.clear();
+    setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [
+    closeOutputAudioSystem,
+    isAuthorized,
+    resetMusicGainMemory,
+    stopLiveSession,
+    stopMusic,
+  ]);
+
+  // A different member (or guest) owns the screen now: music must not carry over.
+  const musicUserRef = useRef<string>("");
+  useEffect(() => {
+    const nextUser = authSession?.userId ?? "";
+    if (musicUserRef.current === nextUser) {
+      return;
+    }
+    musicUserRef.current = nextUser;
+    stopMusic();
+    resetMusicGainMemory();
+    musicHandledRequestsRef.current.clear();
+    setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [authSession?.userId, resetMusicGainMemory, stopMusic]);
 
   // Authorized sessions restore the last 15 days when the drawer first opens.
   // Guests never call /api/history and see a caption instead.
@@ -1012,6 +1251,12 @@ export default function App() {
         return next;
       });
 
+      // Music acts only on this turn's results; history restore never sets
+      // `toolResult`, so a rebuilt transcript cannot replay playback.
+      for (const toolResult of data.toolResults ?? []) {
+        handleMusicToolResult(toolResult);
+      }
+
       const nextConfirmation = findConfirmation(data.toolResults ?? []);
       if (nextConfirmation && canPromptFor(nextConfirmation)) {
         setConfirmationError(null);
@@ -1167,6 +1412,26 @@ export default function App() {
     );
   }
 
+  // The gain prompt must stay reachable while a drawer covers the stage on a
+  // narrow screen. It is floated above the drawer (z-40 > z-30) except while
+  // the confirmation sheet is open: then it renders in the drawer's flow just
+  // above the sheet, so it can never paint over the `role="alertdialog"`
+  // modal or steal its focus.
+  const musicGainNotice = musicAskGain ? (
+    <MusicGainNotice
+      currentGain={musicCurrentGain}
+      defaultGain={musicDefaultGain}
+      countdown={musicCountdown}
+      onUseDefault={() => chooseMusicGain(musicDefaultGain)}
+      onKeepCurrent={() => chooseMusicGain(musicCurrentGain)}
+      onDismiss={dismissMusicGain}
+    />
+  ) : null;
+  const gainNoticeInDrawer =
+    musicGainNotice !== null &&
+    pendingConfirmation !== null &&
+    drawer === "chat";
+
   return (
     <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col justify-between items-center select-none relative overflow-hidden">
       {/* Minimal Top Bar: identity caption, lock control, quiet error notice */}
@@ -1233,7 +1498,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {playbackBlocked && (
+        {(playbackBlocked || musicStatus === "blocked") && (
           <button
             type="button"
             onClick={enablePlayback}
@@ -1242,6 +1507,26 @@ export default function App() {
           >
             {pt.controls.enablePlayback}
           </button>
+        )}
+        {musicGainNotice && drawer === "none" && musicGainNotice}
+        {musicGainNotice &&
+          !gainNoticeInDrawer &&
+          drawer !== "none" &&
+          createPortal(
+            <div className="fixed inset-x-0 top-0 z-40 px-4 pt-3 pointer-events-none">
+              <div className="mx-auto w-full max-w-xl pointer-events-auto">
+                {musicGainNotice}
+              </div>
+            </div>,
+            document.body
+          )}
+        {musicStatus === "error" && (
+          <p
+            role="alert"
+            className="px-4 py-2 border border-neutral-900 bg-white font-mono text-xs text-neutral-900"
+          >
+            {pt.music.error}
+          </p>
         )}
       </div>
 
@@ -1330,6 +1615,11 @@ export default function App() {
           onSelectFrame={setManualFrameOverride}
           onTextInputChange={setTextInput}
           onSubmitMessage={handleSendTextMessage}
+          favouriteIds={favouriteIds}
+          onPlayMusic={playMusicSource}
+          onToggleMusicFavourite={toggleMusicFavourite}
+          notice={gainNoticeInDrawer ? musicGainNotice : null}
+          onSessionExpired={() => void refreshAuth()}
         />
       )}
       {/* Household usage in the same drawer slot; guests have no button. */}

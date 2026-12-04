@@ -29,6 +29,8 @@ export interface LiveTranscript {
   finished: boolean;
   /** Present on control transcripts that report a completed tool action. */
   tool?: string;
+  /** Present when the server includes the tool result's request id. */
+  requestId?: string;
 }
 
 export interface LiveConfirmation {
@@ -245,6 +247,7 @@ export function useLiveSession(
           case "output_transcript": {
             const text = asString(frame.text) ?? "";
             const tool = asString(frame.tool);
+            const requestId = asString(frame.requestId);
             // Approve-path tool outcomes may carry an empty spoken line; keep
             // the frame so the caller can still show the tool result.
             if (text || tool) {
@@ -252,6 +255,7 @@ export function useLiveSession(
                 text,
                 finished: tool !== undefined || !text,
                 ...(tool ? { tool } : {}),
+                ...(requestId ? { requestId } : {}),
               });
             }
             break;

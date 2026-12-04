@@ -415,6 +415,19 @@ async function postToolRequest(
   return result;
 }
 
+/**
+ * Invoke a tool directly by name. Used by the tool-result lists, which must
+ * reach the same server contract as a model-issued call. The response is
+ * normalized exactly like /api/chat tool results so one handler can consume
+ * both.
+ */
+export async function invokeTool(
+  name: string,
+  input: Record<string, unknown>
+): Promise<ToolResult> {
+  return postToolRequest("/api/tools", { tool: name, input });
+}
+
 /** Approve or decline a destructive tool request awaiting confirmation. */
 export async function confirmTool(
   requestId: string,

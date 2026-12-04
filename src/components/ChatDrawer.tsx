@@ -8,6 +8,7 @@ import {
 } from "../types";
 import { AVATAR_FRAMES } from "./AvatarStage";
 import { pt } from "../ui/strings";
+import type { MusicListItem } from "../music/detail";
 import { ToolDetail } from "./ToolDetail";
 import { ConfirmationSheet } from "./ConfirmationSheet";
 
@@ -30,6 +31,17 @@ export interface ChatDrawerProps {
   onSelectFrame: (frame: AvatarFrameKey | null) => void;
   onTextInputChange: (value: string) => void;
   onSubmitMessage: (e: React.FormEvent) => void;
+  /** Music rows in tool results share the chat path's playback handler. */
+  favouriteIds?: ReadonlySet<string>;
+  onPlayMusic?: (sourceId: string) => Promise<void>;
+  onToggleMusicFavourite?: (
+    source: MusicListItem,
+    favourite: boolean
+  ) => Promise<void>;
+  /** Slot for the music gain prompt, kept in flow above the confirmation. */
+  notice?: React.ReactNode;
+  /** A tool action found the session gone; surface the lock screen. */
+  onSessionExpired?: () => void;
 }
 
 export function ChatDrawer({
@@ -51,6 +63,11 @@ export function ChatDrawer({
   onSelectFrame,
   onTextInputChange,
   onSubmitMessage,
+  favouriteIds,
+  onPlayMusic,
+  onToggleMusicFavourite,
+  notice = null,
+  onSessionExpired,
 }: ChatDrawerProps) {
   return (
     <aside className="fixed inset-y-0 right-0 z-30 w-full sm:w-96 bg-white border-l-2 border-neutral-950 flex flex-col justify-between">
@@ -126,7 +143,13 @@ export function ChatDrawer({
               return (
                 <div key={msg.id} className="w-full min-w-0">
                   {msg.toolResult ? (
-                    <ToolDetail result={msg.toolResult} />
+                    <ToolDetail
+                      result={msg.toolResult}
+                      favouriteIds={favouriteIds}
+                      onPlay={onPlayMusic}
+                      onToggleFavourite={onToggleMusicFavourite}
+                      onSessionExpired={onSessionExpired}
+                    />
                   ) : (
                     <p className="font-mono text-xs text-neutral-600 break-words">
                       {msg.content}
@@ -204,6 +227,9 @@ export function ChatDrawer({
           )}
         </div>
       )}
+
+      {/* Gain prompt in flow above the sheet: it can never cover the modal. */}
+      {notice}
 
       {/* Destructive-action confirmation, inline above the composer */}
       {confirmation && (
