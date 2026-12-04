@@ -352,7 +352,6 @@ var toolLabels = map[string]toolLabel{
 	"calendar.add":    {"o teu calendário", "your calendar"},
 	"calendar.list":   {"o teu calendário", "your calendar"},
 	"calendar.delete": {"um evento do calendário", "a calendar event"},
-	"music.set_gain":  {"o volume da música", "the music volume"},
 	"music.play":      {"a música", "the music"},
 	"music.stop":      {"a música", "the music"},
 	"search.web":      {"a pesquisa web", "a web search"},

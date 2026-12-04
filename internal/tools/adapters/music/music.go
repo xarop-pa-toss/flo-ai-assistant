@@ -4,13 +4,11 @@ package music
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -28,15 +26,6 @@ const (
 	ToolSetGain = "music.set_gain"
 	ToolPlay    = "music.play"
 	ToolStop    = "music.stop"
-	gainKey     = "music.gain"
-	// defaultGain is the room-level gain assumed until a set_gain runs.
-	defaultGain = 0.5
-	// largeGainJump is the delta (both directions) that counts as destructive.
-	// Smaller nudges stay harmless so household members can fine-tune.
-	largeGainJump = 0.3
-	// gainNoticeSlack keeps float formatting from announcing a notice at an
-	// exact default (0.25 parses back as 0.25000000000000006 in some paths).
-	gainNoticeSlack = 0.001
 	// minQueryRunes is the shortest library query worth searching.
 	minQueryRunes = 2
 	// maxQueryRunes caps a spoken query before it reaches the tokenizer: a
@@ -45,9 +34,6 @@ const (
 	// unambiguousLead is the confidence gap above which the runner-up is so far
 	// behind that offering alternatives is noise (and costs a second match).
 	unambiguousLead = 12
-	// maxTrackedGains bounds the per-actor baseline map. Like the PIN limiter,
-	// eviction is lazy and bounded rather than a background sweep.
-	maxTrackedGains = 64
 )
 
 // sourceRef is the wire shape every music detail uses for a station: the
@@ -63,168 +49,24 @@ type SetGainInput struct {
 	Gain *float64 `json:"gain"`
 }
 
-// SetGain stores a clamped per-user playback gain and tracks the room-level
-// gain so a large jump can require confirmation. The jump is measured against
-// the last value the same actor confirmed, so two actors cannot each make a
-// sub-threshold nudge and together move the room far past the prompt; a value
-// that slipped under the threshold never becomes the next comparison point,
-// which also stops one actor walking the gain up in small steps.
-type SetGain struct {
-	Store *store.Store
-
-	mu      sync.Mutex
-	current float64
-	known   bool
-	// anchors is the per-actor comparison baseline behind the jump check; the
-	// room-wide current stays the real playback gain.
-	anchors map[string]float64
-	order   []string
-	// pending marks gains the actor was just asked to approve, so Run only
-	// moves the anchor for a value that actually went through a prompt.
-	pending map[string]float64
-}
+// SetGain is a stateless intent tool: it validates and reports the gain the
+// caller asked for, and the browser applies it to its own audio element. The
+// server keeps no playback level beyond the configured default, so there is no
+// confirmation and nothing to persist.
+type SetGain struct{}
 
 func (*SetGain) Name() string { return ToolSetGain }
 
-func (t *SetGain) Run(ctx context.Context, in SetGainInput, actor auth.AuthSession) (tools.ToolResult, error) {
+func (*SetGain) Run(ctx context.Context, in SetGainInput, _ auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
 	gain, err := clampGain(in.Gain)
 	if err != nil {
 		return adaptutil.BadInput(lang, ToolSetGain, err.Error()), nil
 	}
-	if strings.TrimSpace(actor.UserID) != "" && actor.Role != auth.RoleGuest && t.Store != nil {
-		if err := t.Store.SetSetting(ctx, actor.UserID, gainKey, strconv.FormatFloat(gain, 'f', -1, 64)); err != nil {
-			return adaptutil.Internal(lang, ToolSetGain, "could not save music volume"), nil
-		}
-	}
-	key := actorKey(actor)
-	if asked, ok := t.takePending(key); ok && asked == gain {
-		t.setAnchor(key, gain)
-	}
-	t.apply(gain)
 	percent := strconv.Itoa(int(math.Round(gain * 100)))
 	return adaptutil.Result(ToolSetGain,
 		lingo.T(lang, "Volume da música em "+percent+" por cento.", "Music volume set to "+percent+" percent."),
 		map[string]any{"gain": gain}), nil
-}
-
-// actorKey names the baseline owner: the member id when signed in, otherwise
-// the guest device. A guest has no user row, so the device is its only stable
-// identity across a session.
-func actorKey(actor auth.AuthSession) string {
-	if id := strings.TrimSpace(actor.UserID); id != "" {
-		return "u:" + id
-	}
-	return "d:" + strings.TrimSpace(actor.DeviceID)
-}
-
-// needsConfirmation treats a large gain jump in either direction as
-// destructive. The prompt names the old and new percentages.
-func (t *SetGain) needsConfirmation(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string) {
-	var in SetGainInput
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return false, ""
-	}
-	gain, err := clampGain(in.Gain)
-	if err != nil {
-		return false, ""
-	}
-	key := actorKey(actor)
-	// The prompt always names what the room is playing right now; the gate
-	// itself uses the actor's own baseline.
-	shown := t.roomGain()
-	last, tracked := t.anchor(key)
-	if !tracked {
-		if actor.Role == auth.RoleGuest {
-			// A guest has no persisted setting to fall back on, so its first
-			// write always asks.
-			t.markPending(key, gain)
-			return true, gainPrompt(ctx, shown, gain)
-		}
-		// A member's first write is measured from the process default, never
-		// from a level another actor walked the room up to.
-		last = defaultGain
-	}
-	if math.Abs(gain-last) < largeGainJump {
-		return false, ""
-	}
-	t.markPending(key, gain)
-	return true, gainPrompt(ctx, shown, gain)
-}
-
-func gainPrompt(ctx context.Context, old, gain float64) string {
-	lang := lingo.FromContext(ctx)
-	oldPercent, newPercent := int(math.Round(old*100)), int(math.Round(gain*100))
-	// PT distinguishes raising from lowering the volume; EN keeps one prompt.
-	if newPercent >= oldPercent {
-		return lingo.T(lang,
-			fmt.Sprintf("Aumentar o volume da música de %d%% para %d%%?", oldPercent, newPercent),
-			fmt.Sprintf("Set music volume from %d%% to %d%%?", oldPercent, newPercent))
-	}
-	return lingo.T(lang,
-		fmt.Sprintf("Baixar o volume da música de %d%% para %d%%?", oldPercent, newPercent),
-		fmt.Sprintf("Set music volume from %d%% to %d%%?", oldPercent, newPercent))
-}
-
-func (t *SetGain) roomGain() float64 {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.known {
-		return defaultGain
-	}
-	return t.current
-}
-
-func (t *SetGain) anchor(key string) (float64, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	gain, ok := t.anchors[key]
-	return gain, ok
-}
-
-func (t *SetGain) markPending(key string, gain float64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.pending == nil {
-		t.pending = make(map[string]float64, maxTrackedGains)
-	}
-	t.pending[key] = gain
-}
-
-func (t *SetGain) takePending(key string) (float64, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	gain, ok := t.pending[key]
-	delete(t.pending, key)
-	return gain, ok
-}
-
-// setAnchor records the value the actor just confirmed, so a rejected prompt
-// never becomes the next comparison point. Eviction is
-// first-in-first-out once the map is full, the same bounded shape as the PIN
-// limiter: bounded memory, no background sweeper.
-func (t *SetGain) setAnchor(key string, gain float64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.anchors == nil {
-		t.anchors = make(map[string]float64, maxTrackedGains)
-	}
-	if _, tracked := t.anchors[key]; !tracked {
-		if len(t.order) >= maxTrackedGains {
-			delete(t.anchors, t.order[0])
-			t.order = t.order[1:]
-		}
-		t.order = append(t.order, key)
-	}
-	t.anchors[key] = gain
-}
-
-// apply records the room-wide gain, which stays the real playback level.
-func (t *SetGain) apply(gain float64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.current = gain
-	t.known = true
 }
 
 func clampGain(raw *float64) (float64, error) {
@@ -274,16 +116,19 @@ type playDetail struct {
 	Label       string  `json:"label"`
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
-	CurrentGain float64 `json:"currentGain"`
 	DefaultGain float64 `json:"defaultGain"`
-	GainNotice  bool    `json:"gainNotice"`
 	// Alternatives lists up to three other stations the query also matched.
 	Alternatives []alternative `json:"alternatives,omitempty"`
 }
 
 func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
-	current, def, notice := t.gains(ctx, actor)
+	// The server only publishes the configured default; the browser computes
+	// its own current volume and whether to prompt from its audio element.
+	def := t.DefaultGain
+	if math.IsNaN(def) || math.IsInf(def, 0) || def < 0 || def > 1 {
+		def = config.DefaultMusicGain
+	}
 
 	if in.Favourites {
 		if actor.Role == auth.RoleGuest || strings.TrimSpace(actor.UserID) == "" {
@@ -298,7 +143,7 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 			return adaptutil.Error(ToolPlay, "not_found", "the member has no favourites",
 				lingo.T(lang, "Ainda não tens favoritos. Diz-me uma estação para guardar.", "You have no favourites yet. Tell me a station to save.")), nil
 		}
-		return streamResult(lang, source, current, def, notice, nil), nil
+		return streamResult(lang, source, def, nil), nil
 	}
 
 	if sourceID := strings.TrimSpace(in.Source); sourceID != "" {
@@ -307,7 +152,7 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 			return adaptutil.Error(ToolPlay, "bad_input", unknownSourceMessage(sourceID, t.Sources),
 				lingo.T(lang, "Não tenho essa estação. "+sourceChoicesPT(t.Sources), "I don't have that station. "+sourceChoicesEN(t.Sources))), nil
 		}
-		return streamResult(lang, source, current, def, notice, nil), nil
+		return streamResult(lang, source, def, nil), nil
 	}
 
 	if query := strings.TrimSpace(in.Query); query != "" {
@@ -322,13 +167,13 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 		}
 		top := candidates[0]
 		if top.kind == "track" {
-			return t.trackResult(lang, top.track, actor, current, def, notice, t.alternativesFor(query, top, candidates)), nil
+			return t.trackResult(lang, top.track, actor, def, t.alternativesFor(query, top, candidates)), nil
 		}
-		return streamResult(lang, top.source, current, def, notice, t.alternativesFor(query, top, candidates)), nil
+		return streamResult(lang, top.source, def, t.alternativesFor(query, top, candidates)), nil
 	}
 
 	if len(t.Sources) == 1 {
-		return streamResult(lang, t.Sources[0], current, def, notice, nil), nil
+		return streamResult(lang, t.Sources[0], def, nil), nil
 	}
 	if len(t.Sources) == 0 {
 		return adaptutil.Error(ToolPlay, "bad_input", "no stream sources are configured and no query was given",
@@ -336,27 +181,6 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 	}
 	return adaptutil.Error(ToolPlay, "bad_input", "say which source to play; available source ids: "+sourceIDs(t.Sources),
 		lingo.T(lang, "Diz-me o que queres ouvir. "+sourceChoicesPT(t.Sources), "Tell me what to play. "+sourceChoicesEN(t.Sources))), nil
-}
-
-// gains resolves the actor's stored gain. Guests always hear the default and
-// never trigger the notice.
-func (t *Play) gains(ctx context.Context, actor auth.AuthSession) (current, def float64, notice bool) {
-	def = t.DefaultGain
-	if math.IsNaN(def) || math.IsInf(def, 0) || def < 0 || def > 1 {
-		def = config.DefaultMusicGain
-	}
-	current = def
-	if actor.Role == auth.RoleGuest {
-		return def, def, false
-	}
-	if strings.TrimSpace(actor.UserID) != "" && t.Store != nil {
-		if raw, err := t.Store.GetSetting(ctx, actor.UserID, gainKey); err == nil {
-			if stored, err := strconv.ParseFloat(strings.TrimSpace(raw), 64); err == nil && !math.IsNaN(stored) && !math.IsInf(stored, 0) {
-				current = math.Min(math.Max(stored, 0), 1)
-			}
-		}
-	}
-	return current, def, current > def+gainNoticeSlack
 }
 
 // sourceByID resolves a configured station. The live catalogue is consulted
@@ -398,16 +222,14 @@ func (t *Play) randomFavourite(ctx context.Context, userID string) (config.Music
 	return known[rand.IntN(len(known))], true, nil
 }
 
-func streamResult(lang lingo.Lang, source config.MusicSource, current, def float64, notice bool, alternatives []alternative) tools.ToolResult {
+func streamResult(lang lingo.Lang, source config.MusicSource, def float64, alternatives []alternative) tools.ToolResult {
 	return adaptutil.Result(ToolPlay,
 		withAlternatives(lang, lingo.T(lang, "A tocar "+source.Label+".", "Playing "+source.Label+"."), alternatives),
 		playDetail{
 			Kind:         "stream",
 			URL:          source.URL,
 			Label:        source.Label,
-			CurrentGain:  current,
 			DefaultGain:  def,
-			GainNotice:   notice,
 			Alternatives: alternatives,
 		})
 }
@@ -430,7 +252,7 @@ func withAlternatives(lang lingo.Lang, spoken string, alternatives []alternative
 // what lets the browser play audio.src: it cannot attach the X-Flo-Device
 // header, so the URL itself proves the track, user, and device for five
 // minutes.
-func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.AuthSession, current, def float64, notice bool, alternatives []alternative) tools.ToolResult {
+func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.AuthSession, def float64, alternatives []alternative) tools.ToolResult {
 	label := track.Title
 	if track.Artist != "" {
 		label = track.Title + " — " + track.Artist
@@ -449,9 +271,7 @@ func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.Aut
 		Label:        label,
 		Title:        track.Title,
 		Artist:       track.Artist,
-		CurrentGain:  current,
 		DefaultGain:  def,
-		GainNotice:   notice,
 		Alternatives: alternatives,
 	})
 }
@@ -535,12 +355,11 @@ func Register(r *tools.Registry, cfg Config) {
 	if r == nil {
 		return
 	}
-	gain := &SetGain{Store: cfg.Store}
+	gain := &SetGain{}
 	tools.Register(r, gain, tools.Spec{
-		Name:              ToolSetGain,
-		Description:       "Set the current user's music playback gain between 0 and 1.",
-		GuestAllowed:      true,
-		NeedsConfirmation: gain.needsConfirmation,
+		Name:         ToolSetGain,
+		Description:  "Ask the browser to set its music playback gain between 0 and 1; the server stores nothing.",
+		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

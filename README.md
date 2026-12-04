@@ -153,11 +153,10 @@ proxies audio.
   current track and the last five from SomaFM's public song feed (60 s cache).
   Local tracks and other radio streams return `unsupported` with an honest answer
   instead of guessing.
-- **Gain.** `FLO_DEFAULT_MUSIC_GAIN` is the 25% default. Each member can store their
-  own gain with `music.set_gain`; when playback starts with a stored gain above the
-  default, Flo says the current percentage and asks whether to use the default,
-  starting at the default gain after 5 seconds without an answer. Guests always play
-  at the default.
+- **Gain.** `FLO_DEFAULT_MUSIC_GAIN` is the 25% default and the only gain the
+  server publishes (`music.play` returns `defaultGain`). `music.set_gain` is a
+  stateless intent: it returns the validated value and the client owns the
+  applied volume and its own prompt.
 
 Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
 set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a

@@ -300,8 +300,8 @@ decodes or proxies a stream. Stream URLs stay server-side except for the one URL
 
 | Tool | Confirmation | Input | Result `detail` |
 |------|--------------|-------|-----------------|
-| `music.set_gain` | Large jump (> 0.3 either way) from the same actor's confirmed value; a guest's first write always asks | `{"gain": 0.0–1.0}` (clamped) | `{"gain": 0.25}`; persisted per member, and the room-wide value is what the next `music.play` reports as `currentGain` |
-| `music.play` | None (harmless read) | `{"source"?: string, "query"?: string, "favourites"?: bool}` | `{"kind":"stream"|"track","url":"…","label":"…","title":"…","artist":"…","currentGain":0.8,"defaultGain":0.25,"gainNotice":true,"alternatives":[{"id","label","why"}]}` |
+| `music.set_gain` | None (stateless intent; the browser applies it) | `{"gain": 0.0–1.0}` (clamped) | `{"gain": 0.25}` |
+| `music.play` | None (harmless read) | `{"source"?: string, "query"?: string, "favourites"?: bool}` | `{"kind":"stream"|"track","url":"…","label":"…","title":"…","artist":"…","defaultGain":0.25,"alternatives":[{"id","label","why"}]}` |
 | `music.find` | None (harmless read) | `{"query": string}` | `{"results":[{"id","label","genre","description","mood"}]}` (max 6, no playback) |
 | `music.favourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":true}` |
 | `music.unfavourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":false,"removed":bool}` |
@@ -344,14 +344,13 @@ cache) and returns `unsupported` for local tracks and other streams rather than
 guessing. Favourites live in `user_music_favourites` with FK cascade; guests are
 denied by the registry policy.
 
-Gain notice rule: `currentGain` is the actor's stored `music.gain` (falling back to
-`FLO_DEFAULT_MUSIC_GAIN`), and `gainNotice` is true only for a signed-in member whose
-stored gain exceeds the default by more than 0.001. Guests always hear the default
-and never see a notice. The notice itself is resolved client-side, because only the
-browser knows whether audio is already playing: Flo says the current percentage,
-asks whether to use the default, and starts at the default gain if no answer arrives
-within 5 seconds. `FLO_DEFAULT_MUSIC_GAIN` is an operator policy value (env now,
-admin console later), not a per-user preference.
+Gain rule: the server publishes only `defaultGain` (the `FLO_DEFAULT_MUSIC_GAIN`
+policy value, or 0.25). `music.set_gain` is a stateless intent tool: it validates
+and clamps 0–1, returns `{"gain": …}`, and persists nothing, so it never needs
+confirmation and guests may call it. The client owns the applied `audio.volume`
+and its own prompt, because only the browser knows whether audio is already
+playing. `FLO_DEFAULT_MUSIC_GAIN` is an operator policy value (env now, admin
+console later), not a per-user preference.
 
 ---
 

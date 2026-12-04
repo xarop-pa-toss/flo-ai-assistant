@@ -66,9 +66,7 @@ type playDetail struct {
 	Label       string  `json:"label"`
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
-	CurrentGain float64 `json:"currentGain"`
 	DefaultGain float64 `json:"defaultGain"`
-	GainNotice  bool    `json:"gainNotice"`
 }
 
 func invokePlay(t *testing.T, r *tools.Registry, ctx context.Context, input string, actor auth.AuthSession) (tools.ToolResult, playDetail) {
@@ -98,7 +96,7 @@ func TestPlayStreamBySourceID(t *testing.T) {
 	if want := "A tocar TSF."; result.Spoken != want {
 		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
 	}
-	want := playDetail{Kind: "stream", URL: testSources[0].URL, Label: "TSF", CurrentGain: 0.25, DefaultGain: 0.25}
+	want := playDetail{Kind: "stream", URL: testSources[0].URL, Label: "TSF", DefaultGain: 0.25}
 	if detail != want {
 		t.Fatalf("detail = %+v, want %+v", detail, want)
 	}
@@ -223,39 +221,41 @@ func TestPlayShortQueryIsBadInput(t *testing.T) {
 	}
 }
 
-func TestPlayGainNoticeForStoredHighGain(t *testing.T) {
-	repo, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+// TestPlayDetailPublishesOnlyTheDefaultGain is the wire-shape guard: the browser
+// owns the applied volume, so play must not advertise a server-side current gain
+// or a gain notice.
+func TestPlayDetailPublishesOnlyTheDefaultGain(t *testing.T) {
+	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-	if err := repo.SetSetting(context.Background(), "u_owner", "music.gain", "0.8"); err != nil {
-		t.Fatalf("set gain: %v", err)
-	}
 
-	_, detail := invokePlay(t, r, context.Background(), `{"source":"tsf"}`, owner)
-	if detail.CurrentGain != 0.8 || detail.DefaultGain != 0.25 || !detail.GainNotice {
-		t.Fatalf("detail = %+v, want current 0.8 with a notice", detail)
+	result, err := r.Invoke(context.Background(), music.ToolPlay, json.RawMessage(`{"source":"tsf"}`), owner)
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("unexpected error: %+v", result.Error)
+	}
+	var detail map[string]json.RawMessage
+	if err := json.Unmarshal(result.Detail, &detail); err != nil {
+		t.Fatalf("decode detail: %v", err)
+	}
+	if got := string(detail["defaultGain"]); got != "0.25" {
+		t.Fatalf("defaultGain = %s, want 0.25", got)
+	}
+	for _, gone := range []string{"currentGain", "gainNotice"} {
+		if _, ok := detail[gone]; ok {
+			t.Fatalf("detail has %q, want the browser to own that state: %s", gone, result.Detail)
+		}
 	}
 }
 
-func TestPlayNoNoticeAtStoredDefault(t *testing.T) {
-	repo, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
-	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-	if err := repo.SetSetting(context.Background(), "u_owner", "music.gain", "0.25"); err != nil {
-		t.Fatalf("set gain: %v", err)
-	}
-
-	_, detail := invokePlay(t, r, context.Background(), `{"source":"tsf"}`, owner)
-	if detail.GainNotice {
-		t.Fatalf("detail = %+v, want no notice at the default gain", detail)
-	}
-}
-
-func TestPlayGuestAlwaysUsesDefaultGain(t *testing.T) {
+func TestPlayGuestGetsDefaultGain(t *testing.T) {
 	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
 	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
 
 	_, detail := invokePlay(t, r, context.Background(), `{"source":"comercial"}`, guest)
-	if detail.CurrentGain != 0.25 || detail.DefaultGain != 0.25 || detail.GainNotice {
-		t.Fatalf("guest detail = %+v, want the default gain and no notice", detail)
+	if detail.DefaultGain != 0.25 {
+		t.Fatalf("guest detail = %+v, want the default gain", detail)
 	}
 }
 
@@ -307,29 +307,5 @@ func TestPlayIsNotConfirmationGated(t *testing.T) {
 	result, _ := invokePlay(t, r, context.Background(), `{"source":"tsf"}`, owner)
 	if result.Confirmation != nil {
 		t.Fatalf("confirmation = %+v, want none for a harmless read", result.Confirmation)
-	}
-}
-
-// TestPlayReportsTheGainJustSet proves a confirmed volume change is what the
-// next play reports as currentGain, and that it announces itself.
-func TestPlayReportsTheGainJustSet(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
-	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-	ctx := context.Background()
-
-	set, err := r.Invoke(ctx, music.ToolSetGain, json.RawMessage(`{"gain":0.8}`), owner)
-	if err != nil {
-		t.Fatalf("set_gain: %v", err)
-	}
-	if set.Confirmation == nil {
-		t.Fatalf("set_gain result = %+v, want a prompt for the jump", set)
-	}
-	if _, err := r.Manager().Approve(set.Confirmation.RequestID, owner); err != nil {
-		t.Fatalf("Approve: %v", err)
-	}
-
-	_, detail := invokePlay(t, r, ctx, `{"source":"tsf"}`, owner)
-	if detail.CurrentGain != 0.8 || detail.DefaultGain != 0.25 || !detail.GainNotice {
-		t.Fatalf("detail = %+v, want the stored 0.8 with a notice", detail)
 	}
 }
