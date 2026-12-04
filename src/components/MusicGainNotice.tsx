@@ -2,10 +2,13 @@ import React, { useEffect } from "react";
 import { fmt, pt } from "../ui/strings";
 
 export interface MusicGainNoticeProps {
+  /** "default": offer the session default; "jump": confirm a large change. */
+  kind: "default" | "jump";
   currentGain: number;
-  defaultGain: number;
+  targetGain: number;
   countdown: number;
-  onUseDefault: () => void;
+  /** Affirmative action: use the default or apply the new volume. */
+  onApplyTarget: () => void;
   onKeepCurrent: () => void;
   onDismiss: () => void;
 }
@@ -15,16 +18,19 @@ function percent(gain: number): number {
 }
 
 /**
- * The single music prompt: current vs. default gain, with a client-owned
+ * The single music prompt: current vs. offered gain, with a client-owned
  * countdown. App decides where it lives: in the top notice area, floated above
- * an open drawer, or in the drawer's flow above the confirmation sheet. Escape
- * keeps the current gain (the same as the second button).
+ * an open drawer, or in the drawer's flow above the confirmation sheet.
+ *
+ * Both kinds keep the current volume on Escape and on timeout; the difference
+ * is the affirmative button (default gain vs. a large jump).
  */
 export function MusicGainNotice({
+  kind,
   currentGain,
-  defaultGain,
+  targetGain,
   countdown,
-  onUseDefault,
+  onApplyTarget,
   onKeepCurrent,
   onDismiss,
 }: MusicGainNoticeProps) {
@@ -40,7 +46,11 @@ export function MusicGainNotice({
   }, [onDismiss]);
 
   const current = percent(currentGain);
-  const fallback = percent(defaultGain);
+  const target = percent(targetGain);
+  const question =
+    kind === "jump"
+      ? fmt(pt.music.gainJump, { current, next: target })
+      : fmt(pt.music.gainNotice, { current, default: target });
 
   return (
     <div
@@ -52,7 +62,7 @@ export function MusicGainNotice({
         {pt.music.label}
       </span>
       <p className="flex-1 leading-snug">
-        {fmt(pt.music.gainNotice, { current, default: fallback })}{" "}
+        {question}{" "}
         <span
           aria-live="polite"
           aria-label={fmt(pt.music.countdownAria, { seconds: countdown })}
@@ -64,10 +74,12 @@ export function MusicGainNotice({
       <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
-          onClick={onUseDefault}
+          onClick={onApplyTarget}
           className="border border-neutral-900 bg-white px-2 py-1 font-mono text-xs text-neutral-900 hover:bg-neutral-100 cursor-pointer"
         >
-          {fmt(pt.music.useDefault, { default: fallback })}
+          {kind === "jump"
+            ? fmt(pt.music.applyGain, { next: target })
+            : fmt(pt.music.useDefault, { default: target })}
         </button>
         <button
           type="button"

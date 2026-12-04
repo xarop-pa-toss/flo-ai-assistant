@@ -217,9 +217,7 @@ export default function App() {
   // context. A blocked play retries through the same tap-to-enable caption.
   const {
     status: musicStatus,
-    currentGain: musicCurrentGain,
-    defaultGain: musicDefaultGain,
-    askGain: musicAskGain,
+    gainPrompt: musicGainPrompt,
     countdown: musicCountdown,
     play: playMusic,
     stop: stopMusic,
@@ -1417,17 +1415,18 @@ export default function App() {
   // the confirmation sheet is open: then it renders in the drawer's flow just
   // above the sheet, so it can never paint over the `role="alertdialog"`
   // modal or steal its focus.
-  const musicGainNotice = musicAskGain ? (
+  const musicGainNotice = musicGainPrompt ? (
     <MusicGainNotice
-      currentGain={musicCurrentGain}
-      defaultGain={musicDefaultGain}
+      kind={musicGainPrompt.kind}
+      currentGain={musicGainPrompt.current}
+      targetGain={musicGainPrompt.target}
       countdown={musicCountdown}
-      onUseDefault={() => chooseMusicGain(musicDefaultGain)}
-      onKeepCurrent={() => chooseMusicGain(musicCurrentGain)}
+      onApplyTarget={() => chooseMusicGain(musicGainPrompt.target)}
+      onKeepCurrent={() => chooseMusicGain(musicGainPrompt.current)}
       onDismiss={dismissMusicGain}
     />
   ) : null;
-  const gainNoticeInDrawer =
+  const musicPromptInDrawer =
     musicGainNotice !== null &&
     pendingConfirmation !== null &&
     drawer === "chat";
@@ -1510,7 +1509,7 @@ export default function App() {
         )}
         {musicGainNotice && drawer === "none" && musicGainNotice}
         {musicGainNotice &&
-          !gainNoticeInDrawer &&
+          !musicPromptInDrawer &&
           drawer !== "none" &&
           createPortal(
             <div className="fixed inset-x-0 top-0 z-40 px-4 pt-3 pointer-events-none">
@@ -1618,7 +1617,7 @@ export default function App() {
           favouriteIds={favouriteIds}
           onPlayMusic={playMusicSource}
           onToggleMusicFavourite={toggleMusicFavourite}
-          notice={gainNoticeInDrawer ? musicGainNotice : null}
+          notice={musicPromptInDrawer ? musicGainNotice : null}
           onSessionExpired={() => void refreshAuth()}
         />
       )}

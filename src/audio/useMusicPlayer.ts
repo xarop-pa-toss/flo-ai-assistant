@@ -3,27 +3,46 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /**
  * Music playback for the `music.play` / `music.stop` tool results.
  *
+ * The browser owns the applied volume end to end: `audio.volume` plus one
+ * in-memory gain for the page session. The server only supplies the default
+ * (`detail.defaultGain`) and echoes the gain of an explicit `music.set_gain`.
+ *
  * State machine
  * ─────────────
- *   idle ──play(url, gainNotice=false)──▶ loading ──audio.play()──▶ playing
- *                                              └─NotAllowedError──▶ blocked
- *                                              └─other error──────▶ error
+ *   idle ──play()──▶ loading ──audio.play()──▶ playing
+ *                        └─NotAllowedError──▶ blocked
+ *                        └─other error──────▶ error
  *
- *   idle ──play(url, gainNotice=true, unresolved)──▶ loading + askGain
- *          askGain ──5 s countdown──▶ chooseGain(defaultGain) ──▶ loading ──▶ playing
- *          askGain ──[ usar ] / [ manter ] / Escape──▶ loading ──▶ playing
+ *   play() with currentGain > defaultGain + 0.05 and no decision yet:
+ *     loading + prompt(default) ──5 s / [ usar ]──────────▶ loading ──▶ playing (default)
+ *                               ──[ manter ] / Escape────▶ loading ──▶ playing (current)
  *
- *   any ──stop() / unmount / lock (caller calls stop)──▶ idle
+ *   setGain() with |new − currentGain| > 0.3:
+ *     prompt(jump) ──5 s / [ manter ] / Escape──▶ unchanged
+ *                  ──[ aplicar ]───────────────▶ new volume
  *
- * The 5-second countdown is client-owned. The gain question is asked at most
- * once per page session: `gainResolvedRef` is set by the first decision (or by
- * the first play that carries no notice), and every later `music.play` reuses
- * the chosen gain without showing the notice again. `enableOnTap` retries the
- * exact action the browser refused so an autoplay block can be recovered from
- * a real user gesture.
+ *   any ──stop() / lock / unmount──▶ idle (gain memory is reset by the caller)
+ *
+ * The default prompt is asked at most once per session, and only when the
+ * current gain sits above the default: the first play of a session starts at
+ * `defaultGain` without asking. A jump prompt never stops playback; it only
+ * defers a large volume change. `enableOnTap` retries the exact action the
+ * browser refused so an autoplay block can be recovered from a real user
+ * gesture.
  */
 
 export type MusicStatus = "idle" | "loading" | "playing" | "blocked" | "error";
+
+export type MusicGainPromptKind = "default" | "jump";
+
+/** A client-side gain question with its two candidate volumes (0..1). */
+export interface MusicGainPrompt {
+  kind: MusicGainPromptKind;
+  /** The volume in force when the question opened. */
+  current: number;
+  /** The volume the affirmative button applies. */
+  target: number;
+}
 
 /** The `detail` object of a `music.play` tool result. */
 export interface MusicPlayDetail {
@@ -32,9 +51,9 @@ export interface MusicPlayDetail {
   label?: string;
   title?: string;
   artist?: string;
-  currentGain?: number;
   defaultGain?: number;
-  gainNotice?: boolean;
+  // A stale server may still send the former `currentGain` / `gainNotice`
+  // fields; they are deliberately ignored because the browser owns volume.
 }
 
 export interface UseMusicPlayerResult {
@@ -44,23 +63,29 @@ export interface UseMusicPlayerResult {
   currentGain: number;
   /** Fraction 0..1, formatted as a percentage by the caller. */
   defaultGain: number;
-  askGain: boolean;
-  /** Seconds left before the default gain is applied. */
+  /** The open gain question, if any. */
+  gainPrompt: MusicGainPrompt | null;
+  /** Seconds left before the prompt resolves itself. */
   countdown: number;
   play: (detail: MusicPlayDetail) => void;
   stop: () => void;
-  /** Apply a gain the server reports from `music.set_gain`. */
+  /** Apply a gain the server returns from `music.set_gain`. */
   setGain: (gain: number) => void;
-  /** Forget the once-per-session decision and the last server gain. */
+  /** Forget the session's gain and the once-per-session prompt decision. */
   resetGainMemory: () => void;
+  /** Resolve the open prompt with this gain. */
   chooseGain: (gain: number) => void;
+  /** Resolve the open prompt by keeping the current volume. */
   dismissGain: () => void;
   enableOnTap: () => void;
 }
 
 const DEFAULT_GAIN = 0.25;
-const FULL_GAIN = 1;
 const GAIN_NOTICE_SECONDS = 5;
+/** How far above the default the current gain must sit before asking. */
+const GAIN_DEFAULT_SLACK = 0.05;
+/** A jump larger than this is never applied without a prompt. */
+const GAIN_JUMP_LIMIT = 0.3;
 
 function clampGain(value: number | undefined, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -103,14 +128,8 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
   if (typeof record.artist === "string") {
     detail.artist = record.artist;
   }
-  if (typeof record.currentGain === "number" && Number.isFinite(record.currentGain)) {
-    detail.currentGain = record.currentGain;
-  }
   if (typeof record.defaultGain === "number" && Number.isFinite(record.defaultGain)) {
     detail.defaultGain = record.defaultGain;
-  }
-  if (typeof record.gainNotice === "boolean") {
-    detail.gainNotice = record.gainNotice;
   }
   return detail;
 }
@@ -125,31 +144,41 @@ function createAudioElement(): HTMLAudioElement {
 export function useMusicPlayer(): UseMusicPlayerResult {
   const [status, setStatus] = useState<MusicStatus>("idle");
   const [label, setLabel] = useState("");
-  const [currentGain, setCurrentGain] = useState(FULL_GAIN);
+  const [currentGain, setCurrentGain] = useState(DEFAULT_GAIN);
   const [defaultGain, setDefaultGain] = useState(DEFAULT_GAIN);
-  const [askGain, setAskGain] = useState(false);
+  const [gainPrompt, setGainPromptState] = useState<MusicGainPrompt | null>(
+    null
+  );
   const [countdown, setCountdown] = useState(GAIN_NOTICE_SECONDS);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
+  /** What the current countdown does when it reaches zero. */
+  const countdownExpireRef = useRef<(() => void) | null>(null);
   /** The action a browser autoplay refusal is waiting to retry. */
   const pendingActionRef = useRef<{ url: string; gain: number } | null>(null);
-  /** The play detail currently waiting for a gain decision. */
-  const pendingAskRef = useRef<{ url: string } | null>(null);
-  /** Once-per-page-session guard for the gain notice. */
-  const gainResolvedRef = useRef(false);
-  const chosenGainRef = useRef<number | null>(null);
-  /** The gain the server last reported; a change outranks the local choice. */
-  const lastServerGainRef = useRef<number | null>(null);
+  /** The play currently waiting for a default-gain decision. */
+  const pendingPlayRef = useRef<{ url: string } | null>(null);
+  /** The open prompt, readable from timers and keyboard callbacks. */
+  const gainPromptRef = useRef<MusicGainPrompt | null>(null);
+  /** Once-per-page-session guard for the default-gain question; only an
+   * answered, dismissed or superseded default prompt sets it. */
+  const defaultPromptResolvedRef = useRef(false);
+  /** False until this session has applied any gain; the first play is at default. */
+  const hasGainRef = useRef(false);
   /** Invalidates a late play() settlement after stop/new play/unmount. */
   const playEpochRef = useRef(0);
 
   const currentGainRef = useRef(currentGain);
-  const defaultGainRef = useRef(defaultGain);
   currentGainRef.current = currentGain;
-  defaultGainRef.current = defaultGain;
+
+  const setGainPrompt = useCallback((next: MusicGainPrompt | null) => {
+    gainPromptRef.current = next;
+    setGainPromptState(next);
+  }, []);
 
   const clearCountdown = useCallback(() => {
+    countdownExpireRef.current = null;
     if (countdownTimerRef.current !== null) {
       window.clearInterval(countdownTimerRef.current);
       countdownTimerRef.current = null;
@@ -170,6 +199,18 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     });
     audioRef.current = audio;
     return audio;
+  }, []);
+
+  /** Make `next` the session volume and the element's live volume. */
+  const applyGain = useCallback((gain: number) => {
+    const next = clampGain(gain, DEFAULT_GAIN);
+    currentGainRef.current = next;
+    hasGainRef.current = true;
+    setCurrentGain(next);
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = next;
+    }
   }, []);
 
   const beginPlayback = useCallback(
@@ -207,36 +248,42 @@ export function useMusicPlayer(): UseMusicPlayerResult {
 
   const chooseGain = useCallback(
     (gain: number) => {
+      const prompt = gainPromptRef.current;
+      if (!prompt) {
+        return;
+      }
       clearCountdown();
-      setAskGain(false);
-      const next = clampGain(gain, defaultGainRef.current);
-      gainResolvedRef.current = true;
-      chosenGainRef.current = next;
-      setCurrentGain(next);
-      const pending = pendingAskRef.current;
-      pendingAskRef.current = null;
+      setGainPrompt(null);
+      if (prompt.kind === "default") {
+        defaultPromptResolvedRef.current = true;
+      }
+      const next = clampGain(gain, currentGainRef.current);
+      applyGain(next);
+      const pending = pendingPlayRef.current;
+      pendingPlayRef.current = null;
       if (pending) {
         beginPlayback(pending.url, next);
       }
     },
-    [beginPlayback, clearCountdown]
+    [applyGain, beginPlayback, clearCountdown, setGainPrompt]
   );
 
-  /** Latest chooseGain for the interval closure. */
+  /** Latest chooseGain for timers. */
   const chooseGainRef = useRef(chooseGain);
   chooseGainRef.current = chooseGain;
 
   const startCountdown = useCallback(
-    (fallbackGain: number) => {
+    (onExpire: () => void) => {
       clearCountdown();
+      countdownExpireRef.current = onExpire;
       setCountdown(GAIN_NOTICE_SECONDS);
       let remaining = GAIN_NOTICE_SECONDS;
       countdownTimerRef.current = window.setInterval(() => {
         remaining -= 1;
         if (remaining <= 0) {
+          const expire = countdownExpireRef.current;
           clearCountdown();
-          // Timed out: apply the default gain and start playback.
-          chooseGainRef.current(fallbackGain);
+          expire?.();
           return;
         }
         setCountdown(remaining);
@@ -252,52 +299,58 @@ export function useMusicPlayer(): UseMusicPlayerResult {
         setStatus("error");
         return;
       }
-      const nextCurrent = clampGain(detail.currentGain, FULL_GAIN);
       const nextDefault = clampGain(detail.defaultGain, DEFAULT_GAIN);
-      // Only a gain the server *changed* since the last play outranks the
-      // remembered choice. The once-per-session prompt decision binds plays
-      // that still report the same server gain.
-      const serverGainChanged =
-        detail.currentGain !== undefined &&
-        (lastServerGainRef.current === null ||
-          nextCurrent !== lastServerGainRef.current);
-      if (detail.currentGain !== undefined) {
-        lastServerGainRef.current = nextCurrent;
-      }
       clearCountdown();
-      setAskGain(false);
+      setGainPrompt(null);
+      pendingPlayRef.current = null;
       pendingActionRef.current = null;
-      pendingAskRef.current = null;
       setLabel(detail.label?.trim() ?? "");
       setDefaultGain(nextDefault);
 
-      if (detail.gainNotice === true && !gainResolvedRef.current) {
-        // Do not start audio until the household answers or the timer expires.
-        setCurrentGain(nextCurrent);
-        pendingAskRef.current = { url };
-        setStatus("loading");
-        setAskGain(true);
-        startCountdown(nextDefault);
+      // First play of the session: use the default and never ask.
+      if (!hasGainRef.current) {
+        applyGain(nextDefault);
+        beginPlayback(url, nextDefault);
         return;
       }
 
-      gainResolvedRef.current = true;
-      const gain = serverGainChanged
-        ? nextCurrent
-        : chosenGainRef.current ?? nextCurrent;
-      chosenGainRef.current = gain;
-      setCurrentGain(gain);
-      beginPlayback(url, gain);
+      const current = currentGainRef.current;
+      if (
+        current > nextDefault + GAIN_DEFAULT_SLACK &&
+        !defaultPromptResolvedRef.current
+      ) {
+        // Do not start audio until the household answers or the timer expires.
+        pendingPlayRef.current = { url };
+        const prompt: MusicGainPrompt = {
+          kind: "default",
+          current,
+          target: nextDefault,
+        };
+        setGainPrompt(prompt);
+        setStatus("loading");
+        // Timed out: accept the default gain.
+        startCountdown(() => chooseGainRef.current(nextDefault));
+        return;
+      }
+
+      // No question to ask: play at the volume the session already chose.
+      beginPlayback(url, current);
     },
-    [beginPlayback, clearCountdown, startCountdown]
+    [
+      applyGain,
+      beginPlayback,
+      clearCountdown,
+      setGainPrompt,
+      startCountdown,
+    ]
   );
 
   const stop = useCallback(() => {
     clearCountdown();
     playEpochRef.current += 1;
     pendingActionRef.current = null;
-    pendingAskRef.current = null;
-    setAskGain(false);
+    pendingPlayRef.current = null;
+    setGainPrompt(null);
     setStatus("idle");
     setLabel("");
     const audio = audioRef.current;
@@ -307,29 +360,71 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       // Releases the network stream; a cleared source is not an error state.
       audio.load();
     }
-  }, [clearCountdown]);
+  }, [clearCountdown, setGainPrompt]);
 
-  const setGain = useCallback((gain: number) => {
-    const next = clampGain(gain, defaultGainRef.current);
-    gainResolvedRef.current = true;
-    chosenGainRef.current = next;
-    lastServerGainRef.current = next;
-    setCurrentGain(next);
-    const audio = audioRef.current;
-    if (audio) {
-      audio.volume = next;
-    }
-  }, []);
+  const setGain = useCallback(
+    (gain: number) => {
+      const target = clampGain(gain, DEFAULT_GAIN);
+      // An explicit set_gain supersedes an open prompt; a deferred play
+      // resumes at the instructed gain instead of waiting for the timer.
+      const pending = pendingPlayRef.current;
+      pendingPlayRef.current = null;
+      if (gainPromptRef.current) {
+        clearCountdown();
+        setGainPrompt(null);
+      }
+      if (pending) {
+        defaultPromptResolvedRef.current = true;
+        applyGain(target);
+        beginPlayback(pending.url, target);
+        return;
+      }
+      const current = currentGainRef.current;
+      if (Math.abs(target - current) > GAIN_JUMP_LIMIT) {
+        const prompt: MusicGainPrompt = {
+          kind: "jump",
+          current,
+          target,
+        };
+        setGainPrompt(prompt);
+        // Timed out or dismissed: keep the volume that is playing.
+        startCountdown(() => chooseGainRef.current(current));
+        return;
+      }
+      applyGain(target);
+    },
+    [
+      applyGain,
+      beginPlayback,
+      clearCountdown,
+      setGainPrompt,
+      startCountdown,
+    ]
+  );
 
   const resetGainMemory = useCallback(() => {
-    gainResolvedRef.current = false;
-    chosenGainRef.current = null;
-    lastServerGainRef.current = null;
-  }, []);
+    clearCountdown();
+    setGainPrompt(null);
+    pendingPlayRef.current = null;
+    defaultPromptResolvedRef.current = false;
+    hasGainRef.current = false;
+    currentGainRef.current = DEFAULT_GAIN;
+    setCurrentGain(DEFAULT_GAIN);
+    setDefaultGain(DEFAULT_GAIN);
+    // Keep the element (and its source); only the remembered volume is gone.
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = DEFAULT_GAIN;
+    }
+  }, [clearCountdown, setGainPrompt]);
 
   const dismissGain = useCallback(() => {
-    // Escape keeps the gain Flo already had, and counts as the one decision.
-    chooseGainRef.current(currentGainRef.current);
+    // Escape keeps the gain Flo already had, and counts as the decision.
+    const prompt = gainPromptRef.current;
+    if (!prompt) {
+      return;
+    }
+    chooseGainRef.current(prompt.current);
   }, []);
 
   const enableOnTap = useCallback(() => {
@@ -346,7 +441,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       clearCountdown();
       playEpochRef.current += 1;
       pendingActionRef.current = null;
-      pendingAskRef.current = null;
+      pendingPlayRef.current = null;
       const audio = audioRef.current;
       audioRef.current = null;
       if (audio) {
@@ -362,7 +457,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     label,
     currentGain,
     defaultGain,
-    askGain,
+    gainPrompt,
     countdown,
     play,
     stop,
