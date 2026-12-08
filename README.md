@@ -6,7 +6,7 @@ Flo is becoming a private, multi-user household appliance: recognition suggests 
 
 ## Features
 
-- **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation, server-side `google_search` grounding for fresh answers, and a voice tool bridge that lets her call Flo's own non-destructive tools (music, reads, maps) inside the same audio turn.
+- **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation, server-side `google_search` grounding for fresh answers, and a voice tool bridge that lets her call Flo's own non-destructive tools (music, reads, maps) inside the same audio turn. Live bills per second of streamed audio, silence included, so ten seconds with no speech, no model audio and no transcript closes the session on its own and returns the avatar to "toca no microfone para falar"; an unanswered confirmation pauses that watchdog, because reading is not an empty room.
 - **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV.
 - **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
 - **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.

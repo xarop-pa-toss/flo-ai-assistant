@@ -55,6 +55,17 @@ const CHAT_CONTEXT_LIMIT = 20;
 const MUSIC_HANDLED_LIMIT = 200;
 
 /**
+ * Live bills per second of streamed audio, silence included, so an open
+ * microphone must not outlive a quiet room. Ten seconds with no mic speech, no
+ * model audio and no transcript closes the session and returns to the idle
+ * prompt instead of paying for an empty room.
+ */
+const LIVE_IDLE_TIMEOUT_MS = 10_000;
+
+/** Mic RMS that counts as speech for the idle watchdog. */
+const LIVE_SPEECH_RMS = 0.03;
+
+/**
  * Every identity-related code the `/live` layer can emit (see
  * internal/httpapi/live.go and internal/httpapi/frames.go) plus the REST
  * session codes. A socket that dies with one of these must re-check the cookie
@@ -252,6 +263,11 @@ export default function App() {
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
   const micRmsRef = useRef<number>(0);
+  // Last moment something audible or spoken happened; drives the idle watchdog.
+  const liveActivityRef = useRef<number>(0);
+  const idleWatchdogRef = useRef<number | null>(null);
+  // The watchdog must not fire while a confirmation is waiting on the reader.
+  const pendingConfirmationRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const historyLoadedRef = useRef<string | null>(null);
   /** In-flight history key, so a retry does not double-fetch. */
@@ -681,11 +697,15 @@ export default function App() {
       if (liveEpochRef.current !== sessionEpochRef.current) {
         return;
       }
+      liveActivityRef.current = Date.now();
       schedulePcm24kChunk(base64Pcm16ToFloat32(base64Pcm16));
     },
     onInputTranscript: ({ text, finished }) => {
       if (liveEpochRef.current !== sessionEpochRef.current) {
         return;
+      }
+      if (text) {
+        liveActivityRef.current = Date.now();
       }
       liveUserTranscriptRef.current += text;
       if (finished && liveUserTranscriptRef.current.trim()) {
@@ -711,6 +731,9 @@ export default function App() {
     onOutputTranscript: ({ text, finished, tool, requestId }) => {
       if (liveEpochRef.current !== sessionEpochRef.current) {
         return;
+      }
+      if (text) {
+        liveActivityRef.current = Date.now();
       }
       liveModelTranscriptRef.current += text;
       if (finished && liveModelTranscriptRef.current.trim()) {
@@ -862,16 +885,29 @@ export default function App() {
   }, []);
 
   // Cleanly tear down microphone capture and the Live WebSocket connection
+  useEffect(() => {
+    pendingConfirmationRef.current = pendingConfirmation !== null;
+  }, [pendingConfirmation]);
+
+  const clearIdleWatchdog = useCallback(() => {
+    if (idleWatchdogRef.current !== null) {
+      window.clearInterval(idleWatchdogRef.current);
+      idleWatchdogRef.current = null;
+    }
+  }, []);
+
   const stopLiveSession = useCallback(() => {
     // Invalidates any in-flight getUserMedia continuation: a permission prompt
     // that resolves after Stop must not leave the microphone hot.
+    clearIdleWatchdog();
     captureEpochRef.current += 1;
     releaseInputCapture();
     disconnect();
     stopOutputPlayback();
     micRmsRef.current = 0;
+    liveActivityRef.current = 0;
     setAvatarMode("idle");
-  }, [disconnect, releaseInputCapture, stopOutputPlayback]);
+  }, [clearIdleWatchdog, disconnect, releaseInputCapture, stopOutputPlayback]);
 
   // A server close or error tears down mic + playback through the normal stop path.
   useEffect(() => {
@@ -1130,6 +1166,9 @@ export default function App() {
         }
         const rms = Math.sqrt(sum / inputChannel.length);
         micRmsRef.current = rms;
+        if (rms >= LIVE_SPEECH_RMS) {
+          liveActivityRef.current = Date.now();
+        }
 
         sendAudio(float32ToBase64Pcm16(inputChannel));
       };
@@ -1138,6 +1177,27 @@ export default function App() {
       processor.connect(inputCtx.destination);
 
       connect({ deviceId: getDeviceId(), mode: liveMode });
+
+      // Silence is billed like speech, so the room gets ten seconds to say
+      // something before the microphone closes itself.
+      liveActivityRef.current = Date.now();
+      clearIdleWatchdog();
+      idleWatchdogRef.current = window.setInterval(() => {
+        if (liveEpochRef.current !== sessionEpochRef.current) {
+          return;
+        }
+        // An unanswered confirmation is the reader thinking, not an empty room.
+        if (pendingConfirmationRef.current) {
+          liveActivityRef.current = Date.now();
+          return;
+        }
+        if (Date.now() - liveActivityRef.current < LIVE_IDLE_TIMEOUT_MS) {
+          return;
+        }
+        clearIdleWatchdog();
+        appendNotice(pt.live.idleClosed);
+        stopLiveSession();
+      }, 1000);
     } catch (err: unknown) {
       if (epoch !== sessionEpochRef.current) {
         // A lock owns the teardown; never report or re-play into a new session.
@@ -1156,6 +1216,8 @@ export default function App() {
       startingRef.current = false;
     }
   }, [
+    appendNotice,
+    clearIdleWatchdog,
     closeOutputAudioSystem,
     connect,
     getOutputAudioSystem,

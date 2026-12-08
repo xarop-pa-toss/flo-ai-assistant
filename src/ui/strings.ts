@@ -67,6 +67,15 @@ export const pt = Object.freeze({
     chatCloseTitle: "Esconder conversa de texto",
   },
 
+  live: {
+    /**
+     * Live audio is billed per second, so an open microphone that hears nothing
+     * closes itself. The notice explains why the session ended by itself.
+     */
+    idleClosed:
+      "Desliguei o microfone: não ouvi nada durante 10 segundos. Toca em Ouvir para continuar.",
+  },
+
   chat: {
     title: "Texto e fotogramas",
     closeAria: "Fechar a conversa",
