@@ -37,7 +37,10 @@ const (
 	// language: European Portuguese. FLO_TTS_LANGUAGE overrides it.
 	DefaultTTSLanguage = "pt-PT"
 	DefaultTTSEnabled  = true
-	DataKeyLength      = 32
+	// DefaultLiveGrounding keeps spoken answers current out of the box; the
+	// dialer falls back to an ungrounded session when the model refuses.
+	DefaultLiveGrounding = true
+	DataKeyLength        = 32
 
 	// DefaultMusicDir holds the operator's own audio files, served by Go.
 	DefaultMusicDir = "./data/music"
@@ -111,7 +114,11 @@ type Config struct {
 	TTSVoice       string
 	TTSLanguage    string
 	TTSEnabled     bool
-	MusicDir       string
+	// LiveGrounding enables the google_search tool on the Gemini Live session,
+	// so spoken turns can answer fresh questions without leaving the low-latency
+	// audio path. A model that rejects the tool retries once without it.
+	LiveGrounding bool
+	MusicDir      string
 	// MusicDefaultGain is the default playback gain in [0,1]; the percent
 	// shown to users is round(MusicDefaultGain*100).
 	MusicDefaultGain float64
@@ -151,17 +158,18 @@ func Load() (Config, error) {
 // LoadFrom reads and validates configuration using the supplied env lookup function.
 func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
-		Addr:        envOrDefault(lookup, "FLO_ADDR", DefaultAddr),
-		DBPath:      envOrDefault(lookup, "FLO_DB_PATH", DefaultDBPath),
-		WebDir:      envOrDefault(lookup, "FLO_WEB_DIR", DefaultWebDir),
-		AuthTTL:     DefaultAuthTTL,
-		ChatModel:   envOrDefault(lookup, "FLO_CHAT_MODEL", DefaultChatModel),
-		GuestModel:  envOrDefault(lookup, "FLO_GUEST_MODEL", DefaultGuestModel),
-		TTSModel:    envOrDefault(lookup, "FLO_TTS_MODEL", DefaultTTSModel),
-		LiveModel:   envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
-		TTSVoice:    envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
-		TTSLanguage: envOrDefault(lookup, "FLO_TTS_LANGUAGE", DefaultTTSLanguage),
-		TTSEnabled:  DefaultTTSEnabled,
+		Addr:          envOrDefault(lookup, "FLO_ADDR", DefaultAddr),
+		DBPath:        envOrDefault(lookup, "FLO_DB_PATH", DefaultDBPath),
+		WebDir:        envOrDefault(lookup, "FLO_WEB_DIR", DefaultWebDir),
+		AuthTTL:       DefaultAuthTTL,
+		ChatModel:     envOrDefault(lookup, "FLO_CHAT_MODEL", DefaultChatModel),
+		GuestModel:    envOrDefault(lookup, "FLO_GUEST_MODEL", DefaultGuestModel),
+		TTSModel:      envOrDefault(lookup, "FLO_TTS_MODEL", DefaultTTSModel),
+		LiveModel:     envOrDefault(lookup, "FLO_LIVE_MODEL", DefaultLiveModel),
+		TTSVoice:      envOrDefault(lookup, "FLO_TTS_VOICE", DefaultTTSVoice),
+		TTSLanguage:   envOrDefault(lookup, "FLO_TTS_LANGUAGE", DefaultTTSLanguage),
+		TTSEnabled:    DefaultTTSEnabled,
+		LiveGrounding: DefaultLiveGrounding,
 	}
 	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
@@ -308,6 +316,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		cfg.TTSEnabled = b
 	}
 
+	if rawGrounding, ok := lookup("FLO_LIVE_GROUNDING"); ok && strings.TrimSpace(rawGrounding) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawGrounding))
+		if err != nil {
+			return Config{}, errors.New("FLO_LIVE_GROUNDING must be a valid boolean")
+		}
+		cfg.LiveGrounding = b
+	}
+
 	if rawSecure, ok := lookup("FLO_SECURE_COOKIES"); ok && strings.TrimSpace(rawSecure) != "" {
 		b, err := strconv.ParseBool(strings.TrimSpace(rawSecure))
 		if err != nil {
@@ -359,8 +375,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

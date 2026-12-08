@@ -64,20 +64,20 @@ export function selectAvatarFrame({
   }
 
   if (mode === "thinking") {
-    // Alternate slightly between thinking and an attentive blink every ~1.2s
-    return tick % 9 === 0 ? "listening" : "thinking";
+    // Alternate slightly between thinking and an attentive blink every ~2.6s
+    return tick % 18 === 0 ? "listening" : "thinking";
   }
 
   if (mode === "listening") {
     // React when user's voice hits the microphone or blink warmly every few beats
     if (micRms > 0.035) {
-      return tick % 3 === 0 ? "listening" : "base";
+      return tick % 6 === 0 ? "listening" : "base";
     }
-    return tick % 12 === 0 || tick % 12 === 1 ? "listening" : "base";
+    return tick % 24 === 0 || tick % 24 === 1 ? "listening" : "base";
   }
 
   // Idle mode: mostly base smile with an occasional crisp stop-motion blink
-  return tick % 26 === 0 ? "listening" : "base";
+  return tick % 52 === 0 ? "listening" : "base";
 }
 
 export interface AvatarStageProps {

@@ -41,7 +41,29 @@ func main() {
 	probeModels := flag.Bool("probe-models", false, "probe the configured text and Live models (Gemini and the active OpenCode selection) and exit non-zero if any fails; add -probe-media to cover the image and TTS models too")
 	probeMedia := flag.Bool("probe-media", false, "with -probe-models, also probe the image and TTS models (image generation is billable); ignored on its own")
 	telemetryReport := flag.Bool("telemetry-report", false, "print the local telemetry summary and exit (optional day count follows, e.g. -telemetry-report 1)")
+	probeLiveSearch := flag.Bool("probe-live-search", false, "ask the Live model one current-events question with google_search grounding and report whether grounding metadata came back, then exit")
 	flag.Parse()
+
+	if *probeLiveSearch {
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+			os.Exit(1)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		grounded, err := gemini.ProbeLiveGrounding(ctx, cfg.GeminiAPIKey, cfg.LiveModel, cfg.TTSVoice, cfg.TTSLanguage)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "live search probe FAIL %s: %v\n", cfg.LiveModel, err)
+			os.Exit(1)
+		}
+		if !grounded {
+			fmt.Printf("live %-30s NO GROUNDING (the turn completed without grounding metadata)\n", cfg.LiveModel)
+			os.Exit(1)
+		}
+		fmt.Printf("live %-30s GROUNDED (server-side google_search returned metadata)\n", cfg.LiveModel)
+		os.Exit(0)
+	}
 
 	if *telemetryReport {
 		days, err := telemetryReportDays(flag.Arg(0))
@@ -270,7 +292,7 @@ func runModelProbes(cfg config.Config, withMedia bool) bool {
 // probeLiveModel performs a cheap Live handshake and closes it immediately.
 func probeLiveModel(ctx context.Context, cfg config.Config, model string) error {
 	dialer := gemini.NewFloLiveDialer(cfg.GeminiAPIKey)
-	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice})
+	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice, Language: cfg.TTSLanguage, Grounding: cfg.LiveGrounding})
 	if err != nil {
 		return err
 	}

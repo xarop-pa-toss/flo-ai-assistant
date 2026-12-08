@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"strings"
 	"sync"
@@ -40,6 +41,10 @@ type LiveConnectConfig struct {
 	// Language is the SpeechConfig.LanguageCode for the session
 	// (FLO_TTS_LANGUAGE, pt-PT by default). Empty omits the field.
 	Language string
+	// Grounding enables the google_search tool for the session so spoken turns
+	// can answer fresh questions without a separate search round trip. A model
+	// that refuses the tool is retried once with it disabled.
+	Grounding bool
 }
 
 // LiveEvent is one normalized event received from a Gemini Live session.
@@ -108,6 +113,13 @@ func (d *FloLiveDialer) Dial(ctx context.Context, cfg LiveConnectConfig) (LiveSe
 	}
 
 	session, err := d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
+	if err != nil && cfg.Grounding && isGroundingRejection(err) {
+		// A Live model that does not accept google_search must not cost the
+		// household the session: fall back to an ungrounded voice session.
+		log.Printf("warning: live model %s rejected google_search grounding (%v); retrying without it", cfg.Model, err)
+		cfg.Grounding = false
+		session, err = d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
+	}
 	if err != nil && strings.TrimSpace(cfg.Language) != "" && isLanguageRejection(err) {
 		// An unrecognized language code must not cost the household the
 		// session: retry once with the field omitted.
@@ -141,7 +153,7 @@ func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
 	if code := strings.TrimSpace(cfg.Language); code != "" {
 		speech.LanguageCode = code
 	}
-	return &genai.LiveConnectConfig{
+	connectCfg := &genai.LiveConnectConfig{
 		ResponseModalities: []genai.Modality{genai.ModalityAudio},
 		SpeechConfig:       speech,
 		SystemInstruction: &genai.Content{
@@ -150,6 +162,25 @@ func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
 		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 	}
+	if cfg.Grounding {
+		// google_search runs server-side inside the Live session: the model
+		// searches and answers in the same audio turn, so voice keeps its
+		// sub-200ms handoff instead of waiting on an external tool loop.
+		connectCfg.Tools = []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}}
+	}
+	return connectCfg
+}
+
+// isGroundingRejection reports whether a Live connect error looks like the
+// model or API refusing the google_search tool rather than a transport problem.
+func isGroundingRejection(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{"google_search", "grounding", "google search", "tool"} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // floLivSession adapts *genai.Session to LiveSession and normalizes server
@@ -351,5 +382,57 @@ func usageFromLiveMessage(message *genai.LiveServerMessage) Usage {
 	return Usage{
 		InputTokens:  int(meta.PromptTokenCount),
 		OutputTokens: output,
+	}
+}
+
+// ProbeLiveGrounding asks one current-events question through a grounded Live
+// session and reports whether the server returned grounding metadata. It is the
+// only way to know whether a given Live model accepts google_search: the field
+// exists in the handshake either way, and the API rejects it at connect time.
+func ProbeLiveGrounding(ctx context.Context, apiKey, model, voice, language string) (bool, error) {
+	key := strings.TrimSpace(apiKey)
+	if key == "" {
+		return false, fmt.Errorf("%w: %w", ErrLiveNotConfigured, ErrMissingAPIKey)
+	}
+	client, err := genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:  key,
+		Backend: genai.BackendGeminiAPI,
+	})
+	if err != nil {
+		return false, fmt.Errorf("init gemini live client: %w", err)
+	}
+	cfg := liveSessionConfig(LiveConnectConfig{
+		Model:     model,
+		Voice:     voice,
+		Language:  language,
+		Grounding: true,
+	})
+	session, err := client.Live.Connect(ctx, model, cfg)
+	if err != nil {
+		return false, fmt.Errorf("connect gemini live: %w", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	if err := session.SendClientContent(genai.LiveClientContentInput{
+		Turns:        []*genai.Content{genai.NewContentFromText("What is the weather in Lisbon right now?", genai.RoleUser)},
+		TurnComplete: genai.Ptr(true),
+	}); err != nil {
+		return false, fmt.Errorf("send live turn: %w", err)
+	}
+
+	for {
+		msg, err := session.Receive()
+		if err != nil {
+			return false, fmt.Errorf("receive live message: %w", err)
+		}
+		if msg == nil || msg.ServerContent == nil {
+			continue
+		}
+		if msg.ServerContent.GroundingMetadata != nil {
+			return true, nil
+		}
+		if msg.ServerContent.TurnComplete {
+			return false, nil
+		}
 	}
 }

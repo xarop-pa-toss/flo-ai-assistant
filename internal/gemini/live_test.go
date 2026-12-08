@@ -303,3 +303,49 @@ func TestDialWithoutAPIKeyReturnsSentinels(t *testing.T) {
 		t.Fatalf("Dial err = %v, want ErrMissingAPIKey", err)
 	}
 }
+
+// TestLiveSessionConfigGrounding guards the handshake shape: google_search is
+// only declared when the session asks for it, and the persona/transcription
+// fields survive either way.
+func TestLiveSessionConfigGrounding(t *testing.T) {
+	plain := liveSessionConfig(LiveConnectConfig{Model: "m", Voice: "Leda"})
+	if len(plain.Tools) != 0 {
+		t.Fatalf("ungrounded session tools = %d, want 0", len(plain.Tools))
+	}
+	if plain.SystemInstruction == nil {
+		t.Error("system instruction missing from the ungrounded handshake")
+	}
+	if plain.InputAudioTranscription == nil || plain.OutputAudioTranscription == nil {
+		t.Error("transcription config missing from the ungrounded handshake")
+	}
+
+	grounded := liveSessionConfig(LiveConnectConfig{Model: "m", Voice: "Leda", Grounding: true})
+	if len(grounded.Tools) != 1 || grounded.Tools[0] == nil || grounded.Tools[0].GoogleSearch == nil {
+		t.Fatalf("grounded session tools = %+v, want one google_search tool", grounded.Tools)
+	}
+	if grounded.Tools[0].GoogleSearch.SearchTypes != nil {
+		t.Error("search types left set; the server default (web) is what we want")
+	}
+}
+
+// TestIsGroundingRejection keeps the retry trigger narrow: transport errors must
+// not be mistaken for a tool refusal, or a live session would be retried twice
+// for every network blip.
+func TestIsGroundingRejection(t *testing.T) {
+	cases := []struct {
+		msg  string
+		want bool
+	}{
+		{"Unknown name \"google_search\" at 'setup.tools'", true},
+		{"google search is not supported by this model", true},
+		{"tool is not supported for this model", true},
+		{"grounding is disabled for native audio models", true},
+		{"dial tcp 10.0.0.1:443: connect: connection refused", false},
+		{"websocket: close 1008 (policy violation)", false},
+	}
+	for _, tc := range cases {
+		if got := isGroundingRejection(errors.New(tc.msg)); got != tc.want {
+			t.Errorf("isGroundingRejection(%q) = %v, want %v", tc.msg, got, tc.want)
+		}
+	}
+}
