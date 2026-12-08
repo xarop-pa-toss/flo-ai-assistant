@@ -151,10 +151,6 @@ export const pt = Object.freeze({
         "Uma pessoa de cada vez; a Flo pergunta quem fala antes de agir.",
       open: "Todos podem falar; cada pessoa autoriza as suas ações privadas.",
     },
-    roles: {
-      owner: "dono",
-      wife: "esposa",
-    },
   },
 
   usage: {
@@ -248,7 +244,7 @@ export const pt = Object.freeze({
     },
     elevation: {
       heading: "desbloquear definições",
-      caption: "PIN do dono",
+      caption: "PIN",
       hint: "A sessão de operador expira ao fim de alguns minutos.",
       busy: "a desbloquear…",
       failed: "Não foi possível desbloquear as definições.",

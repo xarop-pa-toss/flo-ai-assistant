@@ -70,13 +70,6 @@ export function IdentityPicker({
                 <span className="font-sans text-sm font-semibold">
                   {user.displayName}
                 </span>
-                <span
-                  className={`font-mono text-[10px] uppercase tracking-wide ${
-                    selected ? "text-neutral-300" : "text-neutral-500"
-                  }`}
-                >
-                  {pt.identity.roles[user.role]}
-                </span>
               </button>
             );
           })}
