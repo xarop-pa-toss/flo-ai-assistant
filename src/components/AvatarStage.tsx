@@ -11,7 +11,7 @@ export const AVATAR_FRAMES: Record<
   { src: string; label: string }
 > = {
   base: {
-    src: "/assets/aistudio/FLO_body_2a25ba3d.png",
+    src: "/assets/aistudio/flo_body.png",
     label: pt.avatar.frames.base,
   },
   talk_mid: {
