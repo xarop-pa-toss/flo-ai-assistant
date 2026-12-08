@@ -187,7 +187,37 @@ Browser (src/App.tsx, TypeScript)
 
 ## Deployment
 
-Draft artifacts (`Dockerfile`, `.dockerignore`, `compose.yaml`, `.github/workflows/ci.yml`) are being prepared for operator review before commit. They build the frontend with Bun, build the Go binary with CGO, and run a slim image with a persistent `/data` volume. Do not commit or push them until the operator has seen them.
+One app container plus one SQLite volume on the Flo LXC; the home's existing Caddy owns ingress. `Dockerfile`, `.dockerignore`, `compose.yaml` and `.github/workflows/ci.yml` build the frontend with Bun, build the Go binary with CGO, and run a slim image with a persistent `/data` volume.
+
+```sh
+git clone <repo> flo-ai-assistant && cd flo-ai-assistant
+cp .env.example .env          # FLO_DATA_KEY, GEMINI_API_KEY, bootstrap PINs
+docker compose up -d --build
+docker compose ps             # flo should be healthy
+docker compose exec flo /app/flo -probe-models   # every model, one live turn each
+```
+
+Set `FLO_BIND_IP` to the LXC's IP when another host (the Caddy LXC) proxies to it, and `FLO_SECURE_COOKIES=true` because the public origin is HTTPS even though Flo itself speaks plain HTTP. `FLO_TRUSTED_PROXIES` must contain the address Caddy connects from *as Flo sees it* (the Caddy LXC's IP, or the Docker bridge gateway `172.17.0.1` when the proxy is on the same host); without it every request looks like the same client and the per-IP PIN bucket becomes household-wide.
+
+Caddy site block on the ingress host (Caddy v2 proxies WebSocket upgrades for `/live` with no extra config):
+
+```caddyfile
+flo.home {
+    tls internal
+    reverse_proxy FLO_LXC_IP:3000
+}
+```
+
+Reload, then verify from a machine that resolves `flo.home`:
+
+```sh
+docker exec caddy caddy reload --config /etc/caddy/Caddyfile   # or: systemctl reload caddy
+curl -sI https://flo.home/healthz                              # 200
+```
+
+`tls internal` signs with Caddy's local CA, so every client needs that root once: `docker exec caddy cat /data/caddy/pki/authorities/local/root.crt > caddy-root.crt` and install it on the Surface and the phones — otherwise the certificate warning also costs the microphone, because `getUserMedia` needs a trusted secure context.
+
+Backups: `docker run --rm -v flo-ai-assistant_flo-data:/data -v "$PWD":/backup alpine tar czf /backup/flo-data-$(date +%F).tgz -C /data .` (the volume holds SQLite and the encrypted keys; `FLO_DATA_KEY` must be backed up separately — without it the stored credentials cannot be read).
 
 ## Documentation
 
