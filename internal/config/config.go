@@ -62,6 +62,18 @@ const (
 	// DefaultSomaFMRefresh is how often the channel catalogue is refetched.
 	DefaultSomaFMRefresh = 12 * time.Hour
 
+	// DefaultAIProvider selects the text-chat backend: gemini or opencode.
+	DefaultAIProvider = "gemini"
+	// DefaultOpenCodeBaseURL is the Go-plan inference base URL.
+	DefaultOpenCodeBaseURL = "https://opencode.ai/inference/go"
+	// DefaultOpenCodePlan is the Go plan tier used for allowance math.
+	DefaultOpenCodePlan = "go"
+	// DefaultAdminElevationTTL is how long an owner PIN unlock lasts.
+	DefaultAdminElevationTTL = 15 * time.Minute
+	// MinAdminElevationTTL and MaxAdminElevationTTL clamp the configured value.
+	MinAdminElevationTTL = time.Minute
+	MaxAdminElevationTTL = time.Hour
+
 	// DefaultMusicSourcesJSON is the validated default station list: TSF and
 	// Rádio Comercial, both public https streams.
 	DefaultMusicSourcesJSON = `[{"id":"tsf","label":"TSF","url":"https://directo.tsf.pt/tsfdirecto.mp3"},{"id":"comercial","label":"Rádio Comercial","url":"https://stream-icy.bauermedia.pt/comercial.aac"}]`
@@ -113,8 +125,17 @@ type Config struct {
 	MusicSomaFMFallbackHost string
 	MusicSomaFMRefresh      time.Duration
 	GeminiAPIKey            string
-	DataKey                 []byte
-	SecureCookies           bool
+	// AIProvider is the text-chat backend: "gemini" or "opencode".
+	AIProvider string
+	// OpenCode settings drive the Go-plan client and the settings panel.
+	OpenCodeBaseURL       string
+	OpenCodePlan          string
+	OpenCodeFallbackModel string
+	OpenCodeAPIKey        string
+	// AdminElevationTTL bounds how long an owner PIN unlock lasts.
+	AdminElevationTTL time.Duration
+	DataKey           []byte
+	SecureCookies     bool
 
 	BootstrapOwnerPIN  string
 	BootstrapOwnerName string
@@ -155,6 +176,12 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.MusicSomaFMRefresh = DefaultSomaFMRefresh
 	cfg.BootstrapOwnerName = envOrDefault(lookup, "FLO_BOOTSTRAP_OWNER_NAME", "Owner")
 	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")
+	cfg.AIProvider = strings.ToLower(envOrDefault(lookup, "FLO_AI_PROVIDER", DefaultAIProvider))
+	cfg.OpenCodeBaseURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_BASE_URL", DefaultOpenCodeBaseURL)), "/")
+	cfg.OpenCodePlan = strings.ToLower(envOrDefault(lookup, "FLO_OPENCODE_PLAN", DefaultOpenCodePlan))
+	cfg.OpenCodeFallbackModel = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_FALLBACK_MODEL", ""))
+	cfg.OpenCodeAPIKey = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_API_KEY", ""))
+	cfg.AdminElevationTTL = DefaultAdminElevationTTL
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
 		cfg.AllowedOrigins = parseAllowedOrigins(raw)
 	}
@@ -170,6 +197,32 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 
 	if rawKey, ok := lookup("GEMINI_API_KEY"); ok {
 		cfg.GeminiAPIKey = strings.TrimSpace(rawKey)
+	}
+
+	switch cfg.AIProvider {
+	case "gemini", "opencode":
+	default:
+		return Config{}, fmt.Errorf("FLO_AI_PROVIDER must be one of gemini, opencode (got %q)", cfg.AIProvider)
+	}
+
+	switch cfg.OpenCodePlan {
+	case "go", "go-plus", "go-teams":
+	default:
+		return Config{}, fmt.Errorf("FLO_OPENCODE_PLAN must be one of go, go-plus, go-teams (got %q)", cfg.OpenCodePlan)
+	}
+
+	if rawElevation, ok := lookup("FLO_ADMIN_ELEVATION_TTL"); ok && strings.TrimSpace(rawElevation) != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(rawElevation))
+		if err != nil {
+			return Config{}, errors.New("FLO_ADMIN_ELEVATION_TTL must be a duration such as 15m")
+		}
+		if d < MinAdminElevationTTL {
+			d = MinAdminElevationTTL
+		}
+		if d > MaxAdminElevationTTL {
+			d = MaxAdminElevationTTL
+		}
+		cfg.AdminElevationTTL = d
 	}
 
 	if rawGain, ok := lookup("FLO_DEFAULT_MUSIC_GAIN"); ok && strings.TrimSpace(rawGain) != "" {
@@ -291,6 +344,10 @@ func (c Config) String() string {
 	if len(c.DataKey) > 0 {
 		dataKeyStatus = "[REDACTED]"
 	}
+	openCodeKeyStatus := "unset"
+	if c.OpenCodeAPIKey != "" {
+		openCodeKeyStatus = "set"
+	}
 	bootstrapStatus := func(pin string) string {
 		if pin != "" {
 			return "[REDACTED]"
@@ -302,8 +359,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

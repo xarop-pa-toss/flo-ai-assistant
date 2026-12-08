@@ -1,0 +1,835 @@
+import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import {
+  ChatApiError,
+  elevateSettings,
+  fetchProviderSettings,
+  fetchProviderUsage,
+  saveProviderKey,
+  updateProviderSettings,
+} from "../api/client";
+import { SessionExpiredError } from "../auth/session";
+import { fmt, pt } from "../ui/strings";
+import {
+  ProviderId,
+  ProviderModel,
+  ProviderPlan,
+  ProviderSettings,
+  ProviderSettingsPatch,
+  ProviderUsage,
+} from "../types";
+import { PinPad } from "./PinPad";
+
+export interface SettingsPanelProps {
+  open: boolean;
+  onClose: () => void;
+  onSessionExpired?: () => void;
+}
+
+type Section = "model" | "usage";
+
+interface PanelFailure {
+  code?: string;
+  message: string;
+  scope: Section;
+}
+
+const PROVIDERS: ProviderId[] = ["opencode", "gemini"];
+
+function captionClass(): string {
+  return "font-mono text-[10px] uppercase tracking-wide text-neutral-500";
+}
+
+function selectClass(): string {
+  return (
+    "w-full min-h-[36px] px-2 py-1 border border-black/20 bg-white font-mono " +
+    "text-[11px] text-neutral-900 cursor-pointer focus:outline-none " +
+    "focus:border-neutral-950"
+  );
+}
+
+function miniButtonClass(): string {
+  return (
+    "font-mono text-[11px] px-2 py-1 border border-black/20 bg-white " +
+    "text-neutral-900 hover:bg-neutral-50 cursor-pointer"
+  );
+}
+
+function formatUsd(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+function formatThousands(value: number): number {
+  return Math.round(value / 1000);
+}
+
+function modelById(models: ProviderModel[], id: string | undefined): string {
+  if (!id) {
+    return "";
+  }
+  const match = models.find((model) => model.id === id);
+  return match ? match.name : id;
+}
+
+function planById(plans: ProviderPlan[], id: string): ProviderPlan | undefined {
+  return plans.find((plan) => plan.id === id);
+}
+
+/**
+ * Locale-independent operator timestamp: "YYYY-MM-DD HH:MM" in local time.
+ * Falls back to the raw value when it cannot be parsed.
+ */
+function formatOperatorTimestamp(value: string): string {
+  if (!value) {
+    return value;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return (
+    `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ` +
+    `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
+  );
+}
+
+function HeadCell({
+  children,
+  align = "left",
+}: {
+  children: React.ReactNode;
+  align?: "left" | "right";
+}) {
+  return (
+    <th
+      scope="col"
+      className={`py-1 pr-2 font-normal ${align === "right" ? "text-right" : "text-left"}`}
+    >
+      {children}
+    </th>
+  );
+}
+
+function Gauge({
+  label,
+  used,
+  limit,
+}: {
+  label: string;
+  used: number;
+  limit: number;
+}) {
+  const percent =
+    limit > 0
+      ? Math.min(100, Math.max(0, Math.round((used / limit) * 100)))
+      : 0;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={captionClass()}>{label}</span>
+        <span className="font-mono text-[10px] text-neutral-900 tabular-nums">
+          {fmt(pt.settings.gaugeValue, {
+            used: formatUsd(used),
+            limit: formatUsd(limit),
+            percent,
+          })}
+        </span>
+      </div>
+      <div
+        className="h-1.5 w-full bg-neutral-200"
+        role="progressbar"
+        aria-label={fmt(pt.settings.gaugeAria, { label })}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+      >
+        <div className="h-full bg-neutral-950" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function UsageTable({ usage }: { usage: ProviderUsage }) {
+  return (
+    <table className="w-full border-collapse font-mono text-[11px] text-neutral-900 tabular-nums">
+      <thead>
+        <tr className="border-b border-black/20 text-[10px] uppercase tracking-wide text-neutral-500">
+          <HeadCell>{pt.settings.headers.day}</HeadCell>
+          <HeadCell>{pt.settings.headers.model}</HeadCell>
+          <HeadCell align="right">{pt.settings.headers.requests}</HeadCell>
+          <HeadCell align="right">{pt.settings.headers.cost}</HeadCell>
+        </tr>
+      </thead>
+      <tbody>
+        {usage.rows.length === 0 ? (
+          <tr className="border-b border-black/20">
+            <td colSpan={4} className="py-1 pr-2 text-neutral-500">
+              {pt.settings.none}
+            </td>
+          </tr>
+        ) : (
+          usage.rows.map((row, index) => (
+            <tr
+              key={`${row.day}:${row.model}:${index}`}
+              className="border-b border-black/20"
+            >
+              <td className="py-1 pr-2 whitespace-nowrap">{row.day}</td>
+              <td className="py-1 pr-2 break-words">{row.model}</td>
+              <td className="py-1 pr-2 text-right">{row.requests}</td>
+              <td className="py-1 pr-2 text-right whitespace-nowrap">
+                {formatUsd(row.costUsd)}
+              </td>
+            </tr>
+          ))
+        )}
+      </tbody>
+      <tfoot>
+        <tr className="border-t-2 border-neutral-950 text-[11px]">
+          <td className="py-1 pr-2" colSpan={2}>
+            {pt.settings.headers.total}
+          </td>
+          <td className="py-1 pr-2 text-right">{usage.totals.requests}</td>
+          <td className="py-1 pr-2 text-right whitespace-nowrap">
+            {formatUsd(usage.totals.costUsd)}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
+/**
+ * Owner-only settings drawer. Shared right-hand slot with chat and usage; the
+ * provider call is loaded when the panel mounts and the usage call when its
+ * section is first shown. Both are owner+PIN-elevated server-side, so a
+ * `elevation_required` failure swaps the body for a PIN step and the failed
+ * call is retried once after unlocking.
+ */
+export function SettingsPanel({
+  open,
+  onClose,
+  onSessionExpired,
+}: SettingsPanelProps) {
+  const [section, setSection] = useState<Section>("model");
+  const [settings, setSettings] = useState<ProviderSettings | null>(null);
+  const [usage, setUsage] = useState<ProviderUsage | null>(null);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<PanelFailure | null>(null);
+  const [needsElevation, setNeedsElevation] = useState(false);
+  const [elevationBusy, setElevationBusy] = useState(false);
+  const [elevationError, setElevationError] = useState<string | null>(null);
+  const [settingsToken, setSettingsToken] = useState(0);
+  const [usageToken, setUsageToken] = useState(0);
+  const [keyEditing, setKeyEditing] = useState(false);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [keySaving, setKeySaving] = useState(false);
+  const [keyNotice, setKeyNotice] = useState<string | null>(null);
+  const retryRef = useRef<(() => void) | null>(null);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+
+  useEffect(() => {
+    onSessionExpiredRef.current = onSessionExpired;
+  }, [onSessionExpired]);
+
+  useEffect(() => {
+    if (!open || needsElevation) {
+      return;
+    }
+
+    let cancelled = false;
+    setSettingsLoading(true);
+
+    void (async () => {
+      try {
+        const data = await fetchProviderSettings();
+        if (cancelled) {
+          return;
+        }
+        setSettings(data);
+        setFailure(null);
+      } catch (err: unknown) {
+        if (cancelled) {
+          return;
+        }
+        if (err instanceof ChatApiError && err.code === "elevation_required") {
+          retryRef.current = () => setSettingsToken((token) => token + 1);
+          setNeedsElevation(true);
+          setFailure(null);
+        } else if (err instanceof SessionExpiredError) {
+          setFailure({ code: err.code, message: err.message, scope: "model" });
+          onSessionExpiredRef.current?.();
+        } else if (err instanceof ChatApiError) {
+          setFailure({ code: err.code, message: err.message, scope: "model" });
+        } else {
+          setFailure({
+            message:
+              err instanceof Error ? err.message : pt.settings.fallbackError,
+            scope: "model",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setSettingsLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, needsElevation, settingsToken]);
+
+  useEffect(() => {
+    if (!open || needsElevation || section !== "usage") {
+      return;
+    }
+
+    let cancelled = false;
+    setUsageLoading(true);
+
+    void (async () => {
+      try {
+        const data = await fetchProviderUsage();
+        if (cancelled) {
+          return;
+        }
+        setUsage(data);
+        setFailure(null);
+      } catch (err: unknown) {
+        if (cancelled) {
+          return;
+        }
+        if (err instanceof ChatApiError && err.code === "elevation_required") {
+          retryRef.current = () => setUsageToken((token) => token + 1);
+          setNeedsElevation(true);
+          setFailure(null);
+        } else if (err instanceof SessionExpiredError) {
+          setFailure({ code: err.code, message: err.message, scope: "usage" });
+          onSessionExpiredRef.current?.();
+        } else if (err instanceof ChatApiError) {
+          setFailure({ code: err.code, message: err.message, scope: "usage" });
+        } else {
+          setFailure({
+            message:
+              err instanceof Error ? err.message : pt.settings.fallbackError,
+            scope: "usage",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setUsageLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, needsElevation, section, usageToken]);
+
+  if (!open) {
+    return null;
+  }
+
+  const reportSettingsFailure = (err: unknown, retry: () => void) => {
+    if (err instanceof ChatApiError && err.code === "elevation_required") {
+      retryRef.current = retry;
+      setNeedsElevation(true);
+      setFailure(null);
+      return;
+    }
+    if (err instanceof SessionExpiredError) {
+      setFailure({ code: err.code, message: err.message, scope: "model" });
+      onSessionExpiredRef.current?.();
+      return;
+    }
+    if (err instanceof ChatApiError) {
+      setFailure({ code: err.code, message: err.message, scope: "model" });
+      return;
+    }
+    setFailure({
+      message: err instanceof Error ? err.message : pt.settings.fallbackError,
+      scope: "model",
+    });
+  };
+
+  const applyPatch = (patch: ProviderSettingsPatch) => {
+    setSaving(true);
+    void (async () => {
+      try {
+        const data = await updateProviderSettings(patch);
+        setSettings(data);
+        setFailure(null);
+      } catch (err: unknown) {
+        reportSettingsFailure(err, () => applyPatch(patch));
+      } finally {
+        setSaving(false);
+      }
+    })();
+  };
+
+  const submitKey = (key: string) => {
+    if (!key.trim()) {
+      return;
+    }
+    setKeySaving(true);
+    setKeyNotice(null);
+    void (async () => {
+      try {
+        await saveProviderKey(key.trim());
+        setSettings((prev) =>
+          prev ? { ...prev, keyConfigured: true } : prev
+        );
+        setKeyDraft("");
+        setKeyEditing(false);
+        setKeyNotice(pt.settings.keySaved);
+        setFailure(null);
+      } catch (err: unknown) {
+        reportSettingsFailure(err, () => submitKey(key));
+      } finally {
+        setKeySaving(false);
+      }
+    })();
+  };
+
+  const handleElevate = (pin: string) => {
+    setElevationBusy(true);
+    setElevationError(null);
+    void (async () => {
+      try {
+        await elevateSettings(pin);
+        setNeedsElevation(false);
+        const retry = retryRef.current;
+        retryRef.current = null;
+        retry?.();
+      } catch (err: unknown) {
+        if (err instanceof ChatApiError && err.code === "invalid_pin") {
+          setElevationError(pt.errors.invalidPin);
+        } else if (err instanceof ChatApiError && err.code === "rate_limited") {
+          setElevationError(pt.errors.tooMany);
+        } else if (err instanceof SessionExpiredError) {
+          setElevationError(err.message);
+          onSessionExpiredRef.current?.();
+        } else if (err instanceof ChatApiError) {
+          setElevationError(err.message);
+        } else {
+          setElevationError(
+            err instanceof Error ? err.message : pt.settings.elevation.failed
+          );
+        }
+      } finally {
+        setElevationBusy(false);
+      }
+    })();
+  };
+
+  const chatModels = settings
+    ? settings.models.filter((model) => model.toolsSupported)
+    : [];
+
+  const failureBlock = (scope: Section) =>
+    failure && failure.scope === scope ? (
+      <div className="space-y-1">
+        <p className="font-mono text-xs text-neutral-900">
+          {pt.settings.unavailable}
+        </p>
+        <p className="font-mono text-[10px] text-neutral-500 break-words">
+          {[failure.code, failure.message].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+    ) : null;
+
+  return (
+    <aside
+      className="fixed inset-y-0 right-0 z-30 w-full sm:w-96 bg-white border-l-2 border-neutral-950 flex flex-col"
+      aria-label={pt.settings.aria}
+    >
+      <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
+        <span className="font-sans text-sm font-semibold text-neutral-950">
+          {pt.settings.title}
+        </span>
+        <button
+          onClick={onClose}
+          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+          aria-label={pt.settings.closeAria}
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div
+        className="px-5 py-3 border-b border-neutral-200 flex items-center gap-2"
+        role="group"
+        aria-label={pt.settings.sectionsAria}
+      >
+        {(["model", "usage"] as Section[]).map((value) => {
+          const selected = value === section;
+          return (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setSection(value)}
+              aria-pressed={selected}
+              className={`font-mono text-[11px] px-2 py-1 border cursor-pointer ${
+                selected
+                  ? "border-neutral-950 bg-neutral-950 text-white"
+                  : "border-black/20 bg-white text-neutral-900 hover:bg-neutral-50"
+              }`}
+            >
+              {value === "model"
+                ? pt.settings.sectionModel
+                : pt.settings.sectionUsage}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-5 space-y-5 select-text">
+        {needsElevation && (
+          <section aria-label={pt.settings.elevation.heading} className="space-y-3">
+            <h2 className="font-sans text-sm font-semibold text-neutral-950">
+              {pt.settings.elevation.heading}
+            </h2>
+            <p className="font-mono text-[10px] text-neutral-500 leading-relaxed">
+              {pt.settings.elevation.hint}
+            </p>
+            <PinPad
+              onSubmit={handleElevate}
+              busy={elevationBusy}
+              caption={pt.settings.elevation.caption}
+            />
+            {elevationBusy && (
+              <p className="font-mono text-[10px] text-neutral-500">
+                {pt.settings.elevation.busy}
+              </p>
+            )}
+            {elevationError && (
+              <p role="alert" className="font-mono text-[11px] text-neutral-900">
+                {elevationError}
+              </p>
+            )}
+          </section>
+        )}
+
+        {!needsElevation && section === "model" && (
+          <>
+            {(settingsLoading || (!settings && !failure)) && (
+              <p className="font-mono text-xs text-neutral-500">
+                {pt.settings.loading}
+              </p>
+            )}
+
+            {!settingsLoading && failureBlock("model")}
+
+            {!settingsLoading &&
+              (!failure || failure.scope !== "model") &&
+              settings && (
+              <>
+                {settings.fallbackState.active && (
+                  <div
+                    role="status"
+                    className="border border-neutral-950 px-3 py-2 space-y-1"
+                  >
+                    <p className="font-mono text-[11px] text-neutral-900 break-words">
+                      {fmt(pt.settings.fallbackBanner, {
+                        from: modelById(
+                          settings.models,
+                          settings.fallbackState.from
+                        ),
+                        to: modelById(
+                          settings.models,
+                          settings.fallbackState.to
+                        ),
+                      })}
+                    </p>
+                    {settings.fallbackState.reason && (
+                      <p className="font-mono text-[10px] text-neutral-500 break-words">
+                        {fmt(pt.settings.fallbackReason, {
+                          reason: settings.fallbackState.reason,
+                        })}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <fieldset className="space-y-1" disabled={saving}>
+                  <legend className={captionClass()}>
+                    {pt.settings.providerHeading}
+                  </legend>
+                  {PROVIDERS.map((id) => (
+                    <label
+                      key={id}
+                      className="flex items-center gap-2 font-mono text-[11px] text-neutral-900 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="flo-provider"
+                        value={id}
+                        checked={settings.provider === id}
+                        onChange={() => applyPatch({ provider: id })}
+                        aria-label={pt.settings.providers[id]}
+                        className="accent-neutral-950"
+                      />
+                      <span>{pt.settings.providers[id]}</span>
+                    </label>
+                  ))}
+                </fieldset>
+
+                <label className="block space-y-1">
+                  <span className={captionClass()}>
+                    {pt.settings.planHeading}
+                  </span>
+                  <select
+                    aria-label={pt.settings.planAria}
+                    value={settings.plan}
+                    onChange={(event) => {
+                      const plan = planById(settings.plans, event.target.value);
+                      if (plan) {
+                        applyPatch({ plan: plan.id });
+                      }
+                    }}
+                    disabled={saving}
+                    className={selectClass()}
+                  >
+                    {settings.plans.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {fmt(pt.settings.planOption, {
+                          name: plan.label,
+                          price: fmt(pt.settings.monthly, {
+                            amount: formatUsd(plan.monthlyUsd),
+                          }),
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={captionClass()}>
+                    {pt.settings.modelHousehold}
+                  </span>
+                  <select
+                    aria-label={pt.settings.modelHouseholdAria}
+                    value={settings.selected.chat}
+                    onChange={(event) =>
+                      applyPatch({ modelChat: event.target.value })
+                    }
+                    disabled={saving}
+                    className={selectClass()}
+                  >
+                    {!chatModels.some(
+                      (model) => model.id === settings.selected.chat
+                    ) &&
+                      settings.selected.chat && (
+                        <option value={settings.selected.chat}>
+                          {settings.selected.chat}
+                        </option>
+                      )}
+                    {chatModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {fmt(pt.settings.modelOption, {
+                          name: model.name,
+                          price: fmt(pt.settings.monthly, {
+                            amount: formatUsd(model.monthlyUsd),
+                          }),
+                          context: formatThousands(model.contextLimit),
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={captionClass()}>
+                    {pt.settings.modelGuest}
+                  </span>
+                  <select
+                    aria-label={pt.settings.modelGuestAria}
+                    value={settings.selected.guest}
+                    onChange={(event) =>
+                      applyPatch({ modelGuest: event.target.value })
+                    }
+                    disabled={saving}
+                    className={selectClass()}
+                  >
+                    {!chatModels.some(
+                      (model) => model.id === settings.selected.guest
+                    ) &&
+                      settings.selected.guest && (
+                        <option value={settings.selected.guest}>
+                          {settings.selected.guest}
+                        </option>
+                      )}
+                    {chatModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {fmt(pt.settings.modelOption, {
+                          name: model.name,
+                          price: fmt(pt.settings.monthly, {
+                            amount: formatUsd(model.monthlyUsd),
+                          }),
+                          context: formatThousands(model.contextLimit),
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <section className="space-y-2">
+                  <h2 className={captionClass()}>
+                    {pt.settings.keyHeading}
+                  </h2>
+                  {settings.keyConfigured && !keyEditing ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-neutral-900">
+                        {pt.settings.keyConfigured}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKeyNotice(null);
+                          setKeyEditing(true);
+                        }}
+                        className={miniButtonClass()}
+                      >
+                        {pt.settings.keyReplace}
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      className="space-y-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        submitKey(keyDraft);
+                      }}
+                    >
+                      <input
+                        type="password"
+                        value={keyDraft}
+                        onChange={(event) => setKeyDraft(event.target.value)}
+                        placeholder={pt.settings.keyPlaceholder}
+                        aria-label={pt.settings.keyAria}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full min-h-[36px] px-2 py-1 border border-black/20 bg-white font-mono text-[11px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-950"
+                      />
+                      <button
+                        type="submit"
+                        disabled={keySaving || keyDraft.trim().length === 0}
+                        className={`${miniButtonClass()} disabled:opacity-40 disabled:cursor-default`}
+                      >
+                        {keySaving ? pt.settings.keySaving : pt.settings.keySave}
+                      </button>
+                    </form>
+                  )}
+                  {keyNotice && (
+                    <p className="font-mono text-[10px] text-neutral-500">
+                      {keyNotice}
+                    </p>
+                  )}
+                </section>
+
+                <section className="space-y-1">
+                  <h2 className={captionClass()}>
+                    {pt.settings.fallbackHeading}
+                  </h2>
+                  <ul className="font-mono text-[11px] text-neutral-900 space-y-0.5">
+                    {settings.fallback.map((id) => (
+                      <li key={id} className="break-words">
+                        {modelById(settings.models, id)}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="font-mono text-[10px] text-neutral-500 leading-relaxed">
+                    {pt.settings.fallbackHint}
+                  </p>
+                </section>
+              </>
+            )}
+          </>
+        )}
+
+        {!needsElevation && section === "usage" && (
+          <>
+            {(usageLoading || (!usage && !failure)) && (
+              <p className="font-mono text-xs text-neutral-500">
+                {pt.settings.loading}
+              </p>
+            )}
+
+            {!usageLoading && failureBlock("usage")}
+
+            {!usageLoading && failure?.scope === "usage" && (
+              <button
+                type="button"
+                onClick={() => setUsageToken((token) => token + 1)}
+                aria-label={pt.settings.usageRefreshAria}
+                className={miniButtonClass()}
+              >
+                {pt.settings.usageRefresh}
+              </button>
+            )}
+
+            {!usageLoading &&
+              (!failure || failure.scope !== "usage") &&
+              usage && (
+              <>
+                <section className="space-y-3">
+                  <p className="font-mono text-[11px] text-neutral-900">
+                    {fmt(pt.settings.planLine, {
+                      plan: usage.plan,
+                      amount: formatUsd(usage.monthlyUsd),
+                    })}
+                  </p>
+                  <Gauge
+                    label={pt.settings.gaugeFiveHour}
+                    used={usage.windows.fiveHour.used}
+                    limit={usage.windows.fiveHour.limit}
+                  />
+                  <Gauge
+                    label={pt.settings.gaugeWeek}
+                    used={usage.windows.week.used}
+                    limit={usage.windows.week.limit}
+                  />
+                  <Gauge
+                    label={pt.settings.gaugeMonth}
+                    used={usage.windows.month.used}
+                    limit={usage.windows.month.limit}
+                  />
+                </section>
+
+                <section
+                  aria-label={pt.settings.usageRowsAria}
+                  className="space-y-1"
+                >
+                  <h2 className={captionClass()}>
+                    {pt.settings.usageHeading}
+                  </h2>
+                  <UsageTable usage={usage} />
+                </section>
+
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] text-neutral-500 break-words">
+                    {fmt(pt.settings.asOf, {
+                      timestamp: formatOperatorTimestamp(usage.asOf),
+                    })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setUsageToken((token) => token + 1)}
+                    aria-label={pt.settings.usageRefreshAria}
+                    className={miniButtonClass()}
+                  >
+                    {pt.settings.usageRefresh}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

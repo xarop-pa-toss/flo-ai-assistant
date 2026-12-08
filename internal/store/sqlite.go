@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 	mode TEXT NOT NULL,
 	expires_at TEXT NOT NULL,
 	authorized_at TEXT NOT NULL,
-	created_at TEXT NOT NULL
+	created_at TEXT NOT NULL,
+	admin_elevated_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -119,6 +120,22 @@ CREATE TABLE IF NOT EXISTS settings (
 	PRIMARY KEY (user_id, key)
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	dtype TEXT NOT NULL DEFAULT 'string',
+	updated_by TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS provider_usage (
+	id TEXT PRIMARY KEY,
+	at TEXT NOT NULL,
+	model TEXT NOT NULL,
+	allowance REAL NOT NULL DEFAULT 0,
+	cost_usd REAL NOT NULL DEFAULT 0
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_id, mode);
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
@@ -134,6 +151,7 @@ CREATE TABLE IF NOT EXISTS user_music_favourites (
 
 CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_user_music_favourites_user ON user_music_favourites(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_provider_usage_at ON provider_usage(at);
 `
 
 // RetentionResult reports the counts deleted during a retention sweep.
@@ -201,8 +219,14 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := migrateUsageEvents(ctx, db); err != nil {
 		return err
 	}
+	if err := migrateAppSettings(ctx, db); err != nil {
+		return err
+	}
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
+	}
+	if err := migrateSessionElevation(ctx, db); err != nil {
+		return err
 	}
 	if err := migrateConversationDays(ctx, db); err != nil {
 		return err
@@ -237,6 +261,52 @@ func migrateConversationDays(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err := db.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_user_day ON conversations(user_id, day)`); err != nil {
 		return fmt.Errorf("create conversations user/day index: %w", err)
+	}
+	return nil
+}
+
+// migrateAppSettings creates the deployment-wide settings table and the local
+// per-turn allowance records. Both statements are idempotent, so opening a
+// database created before this phase adds the tables without touching rows.
+func migrateAppSettings(ctx context.Context, db *sql.DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS app_settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	dtype TEXT NOT NULL DEFAULT 'string',
+	updated_by TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+)`,
+		`CREATE TABLE IF NOT EXISTS provider_usage (
+	id TEXT PRIMARY KEY,
+	at TEXT NOT NULL,
+	model TEXT NOT NULL,
+	allowance REAL NOT NULL DEFAULT 0,
+	cost_usd REAL NOT NULL DEFAULT 0
+)`,
+		`CREATE INDEX IF NOT EXISTS idx_provider_usage_at ON provider_usage(at)`,
+	}
+	for _, stmt := range statements {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate app settings: %w", err)
+		}
+	}
+	return nil
+}
+
+// migrateSessionElevation adds the admin elevation timestamp to an existing
+// sessions table. A missing table is skipped: schemaSQL creates it with the
+// column already in place.
+func migrateSessionElevation(ctx context.Context, db *sql.DB) error {
+	columns, err := tableColumns(ctx, db, "sessions")
+	if err != nil {
+		return err
+	}
+	if len(columns) == 0 || columns["admin_elevated_at"] {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN admin_elevated_at TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add sessions.admin_elevated_at: %w", err)
 	}
 	return nil
 }

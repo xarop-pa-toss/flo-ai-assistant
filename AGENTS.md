@@ -30,11 +30,11 @@ Build a private, self-hosted, multi-user voice/chat home appliance where the mon
 
 - Frontend: React 19 + TypeScript + Vite 6 + Tailwind CSS 4 (utility-only, monochrome), packaged as a PWA for Surface Pro 4 and Android phones.
 - Backend: Go with Gin for REST/static serving, `gorilla/websocket` for `/live`, and CGO-backed `mattn/go-sqlite3` for one SQLite file. Node/Bun exists only in the frontend build stage, not in the production image.
-- AI: official Google Gen AI Go SDK where supported, with thin raw REST/WS adapters for Live/TTS gaps. Guest model id is configurable.
+- AI: official Google Gen AI Go SDK where supported, with thin raw REST/WS adapters for Live/TTS gaps. Text chat and its tool loop run behind the `internal/llm` provider interface, so `FLO_AI_PROVIDER=opencode` moves just that path to the operator's OpenCode Go plan (`internal/opencode`, OpenAI-compatible, `x-opencode-session` header) while voice, TTS, grounded search, maps and images stay on Gemini. Provider choice, per-role models, the plan tier and the encrypted key live in `app_settings`, edited from the owner settings drawer. Guest model id is configurable.
 - Audio: browser wake-word spike with push-to-talk fallback; 16 kHz mic PCM into `/live`, 24 kHz output PCM playback; app-level gain only.
 - Identity: Flo-local SQLite users, hashed PINs, sessions with device binding, encrypted biometric templates and per-user tool credentials.
 - Tools: six live REST adapters (`todo`, `calendar`, `music`, `search.web`, `maps.search`, `images.generate`) behind a typed Go `Tool[In,Out]` contract and the confirmation gate; MCP deferred, no MCP server processes now.
-- Config: `cmd/flo` loads `.env` from the working directory (or `FLO_ENV_FILE`); real process environment values always win, and `-config-check` / `-probe-models` diagnose the effective config.
+- Config: `cmd/flo` loads `.env` from the working directory (or `FLO_ENV_FILE`); real process environment values always win, and `-config-check` / `-probe-models` diagnose the effective config (`-probe-models` probes Gemini plus the resolved OpenCode models, one live turn each).
 - Deployment: Docker on Proxmox LXC; existing Caddy routes `flo.home` to the app; GitHub Actions builds and checks frontend, backend, and image.
 
 ## Conventions

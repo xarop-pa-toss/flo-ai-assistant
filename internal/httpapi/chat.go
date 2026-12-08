@@ -17,7 +17,10 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -59,6 +62,9 @@ type RouterDeps struct {
 	Auth          *AuthHandlers
 	Tools         *tools.Registry
 	Telemetry     *telemetry.Recorder
+	// ProviderSettings drives the owner settings panel. A nil value makes the
+	// /api/settings routes answer 503 provider_unavailable.
+	ProviderSettings *provider.Settings
 	// MusicLibrary is the scanned local audio library. It is injected by
 	// cmd/flo; a nil library makes track requests 404 and music.play fall back
 	// to streams.
@@ -155,10 +161,8 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		}
 
 		actor := resolveActor(c)
-		model := cfg.ChatModel
-		if actor.Role == auth.RoleGuest {
-			model = cfg.GuestModel
-		}
+		turn := resolveChatTurn(c.Request.Context(), cfg, deps, actor)
+		model := turn.model
 
 		// One context carries both the turn language (for tools) and the
 		// configured TTS language code (for spoken audio).
@@ -173,12 +177,34 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		var usage gemini.Usage
 		var err error
 		usedTools := false
-		if deps.Tools != nil {
-			if caller, ok := client.(gemini.FunctionCaller); ok {
-				decls := deps.Tools.Declarations(actor)
-				if len(decls) > 0 {
+		if turn.provider != nil {
+			var specs []llm.ToolSpec
+			if deps.Tools != nil {
+				specs = deps.Tools.ToolSpecs(actor)
+			}
+			usedTools = true
+			reply, toolResults, usage, err = runToolChat(replyCtx, turn.provider, model, messages, specs, deps.Tools, actor, deps.Telemetry)
+			// A model that vanished from the plan between catalog refresh and the
+			// call is recoverable: refresh the catalog, re-resolve and retry once.
+			if err != nil && retryableModelError(err) && deps.ProviderSettings != nil {
+				if refreshErr := deps.ProviderSettings.RefreshCatalog(replyCtx); refreshErr == nil {
+					if retryTurn := resolveChatTurn(replyCtx, cfg, deps, actor); retryTurn.provider != nil && retryTurn.model != model {
+						model = retryTurn.model
+						turn = retryTurn
+						if deps.Tools != nil {
+							specs = deps.Tools.ToolSpecs(actor)
+						}
+						reply, toolResults, usage, err = runToolChat(replyCtx, turn.provider, model, messages, specs, deps.Tools, actor, deps.Telemetry)
+					}
+				}
+			}
+		}
+		if !usedTools {
+			if caller, ok := client.(gemini.FunctionCaller); ok && deps.Tools != nil {
+				specs := deps.Tools.ToolSpecs(actor)
+				if len(specs) > 0 {
 					usedTools = true
-					reply, toolResults, usage, err = runToolChat(replyCtx, caller, model, messages, decls, deps.Tools, actor, deps.Telemetry)
+					reply, toolResults, usage, err = runToolChat(replyCtx, llm.NewGeminiProvider(caller, model), model, messages, specs, deps.Tools, actor, deps.Telemetry)
 				}
 			}
 		}
@@ -201,12 +227,17 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 						"Flo's AI backend is not configured yet. Please ask the household operator to add the Gemini API key."))
 				return
 			}
-			code, msg := gemini.ClassifyUpstreamError(err)
-			log.Printf("chat upstream error requestId=%s model=%s code=%s: %s", requestID, model, code, redactSecrets(err.Error(), cfg))
+			code, msg := classifyChatError(turn.provider, err)
+			log.Printf("chat upstream error requestId=%s model=%s provider=%s code=%s: %s", requestID, model, turn.providerName(), code, redactSecrets(err.Error(), cfg))
 			recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, code)
 			status := http.StatusBadGateway
-			if code == gemini.CodeTimeout {
+			switch code {
+			case gemini.CodeTimeout:
 				status = http.StatusGatewayTimeout
+			case "rate_limited", "quota_exceeded":
+				status = http.StatusTooManyRequests
+			case "model_unavailable":
+				status = http.StatusServiceUnavailable
 			}
 			// The household hears a short sentence in the turn language, never
 			// the operator diagnostic naming env vars and models: that stays in
@@ -305,5 +336,89 @@ func redactSecrets(text string, cfg config.Config) string {
 	if cfg.GeminiAPIKey != "" {
 		text = strings.ReplaceAll(text, cfg.GeminiAPIKey, "[REDACTED]")
 	}
+	if cfg.OpenCodeAPIKey != "" {
+		text = strings.ReplaceAll(text, cfg.OpenCodeAPIKey, "[REDACTED]")
+	}
 	return text
+}
+
+// chatTurn is the provider + model pair resolved for one request. provider is
+// nil when the turn runs on the Gemini client (the pre-Phase-13 path).
+type chatTurn struct {
+	provider llm.Provider
+	model    string
+}
+
+func (t chatTurn) providerName() string {
+	if t.provider == nil {
+		return "gemini"
+	}
+	return t.provider.Name()
+}
+
+// resolveChatTurn picks the provider and model for the actor. Any settings
+// failure degrades to the configured Gemini model instead of failing the turn:
+// a broken settings row must never make Flo mute.
+func resolveChatTurn(ctx context.Context, cfg config.Config, deps RouterDeps, actor auth.AuthSession) chatTurn {
+	model := cfg.ChatModel
+	if actor.Role == auth.RoleGuest {
+		model = cfg.GuestModel
+	}
+	if deps.ProviderSettings == nil {
+		return chatTurn{model: model}
+	}
+	role := provider.RoleChat
+	if actor.Role == auth.RoleGuest {
+		role = provider.RoleGuest
+	}
+	selection, err := deps.ProviderSettings.Resolve(ctx, role)
+	if err != nil {
+		log.Printf("chat provider resolve warning: %v", err)
+		return chatTurn{model: model}
+	}
+	if selection.Provider != "opencode" {
+		return chatTurn{model: selection.Model}
+	}
+	key, err := deps.ProviderSettings.Key(ctx)
+	if err != nil || key == "" {
+		if err != nil {
+			log.Printf("chat provider key warning: %v", err)
+		}
+		return chatTurn{model: selection.Model}
+	}
+	sessionID := "flo-" + strings.TrimSpace(actor.UserID)
+	if strings.TrimSpace(actor.UserID) == "" {
+		sessionID = "flo-local"
+	}
+	settings := deps.ProviderSettings
+	client := opencode.New(opencode.Config{
+		BaseURL: cfg.OpenCodeBaseURL,
+		APIKey:  key,
+	})
+	turn := chatTurn{
+		model: selection.Model,
+		provider: llm.NewOpenCodeProvider(client, sessionID, selection.Model, func(model string, allowance, listCost float64) {
+			if err := settings.RecordTurn(context.Background(), model, allowance, listCost); err != nil {
+				log.Printf("chat usage record warning model=%s: %v", model, err)
+			}
+		}),
+	}
+	return turn
+}
+
+// classifyChatError maps a provider failure to the code and household-facing
+// sentence /api/chat returns. Provider diagnostics stay in the log line.
+func classifyChatError(turnProvider llm.Provider, err error) (string, string) {
+	if turnProvider != nil && turnProvider.Name() == "opencode" {
+		code, _ := opencode.ClassifyError(err)
+		return code, upstreamSpokenPT
+	}
+	return gemini.ClassifyUpstreamError(err)
+}
+
+// retryableModelError reports whether a failed turn is worth one retry after a
+// catalog refresh: only a model the plan no longer includes.
+func retryableModelError(err error) bool {
+	code, _ := opencode.ClassifyError(err)
+	return code == "model_unavailable"
 }

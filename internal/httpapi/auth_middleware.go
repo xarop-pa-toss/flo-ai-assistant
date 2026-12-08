@@ -67,6 +67,44 @@ func RequireMember() gin.HandlerFunc {
 	}
 }
 
+// RequireOwner rejects every session whose account role is not owner. It runs
+// after RequireSession, which enforces TTL and device binding.
+func RequireOwner() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		sess, ok := SessionFrom(c)
+		if !ok {
+			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
+			return
+		}
+		if sess.Role != auth.RoleOwner {
+			writeAPIError(c, http.StatusForbidden, "admin_forbidden", "owner role is required")
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireElevation rejects an owner session that has not unlocked the settings
+// panel within ttl with its PIN.
+func RequireElevation(ttl time.Duration) gin.HandlerFunc {
+	return requireElevationAt(ttl, time.Now)
+}
+
+func requireElevationAt(ttl time.Duration, now func() time.Time) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		sess, ok := SessionFrom(c)
+		if !ok {
+			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
+			return
+		}
+		if !sess.AllowsElevated(ttl, now()) {
+			writeAPIError(c, http.StatusForbidden, "elevation_required", "re-enter the owner PIN to unlock settings")
+			return
+		}
+		c.Next()
+	}
+}
+
 // SessionFrom returns the validated session attached by RequireSession.
 func SessionFrom(c *gin.Context) (auth.AuthSession, bool) {
 	value, ok := c.Get(authSessionContextKey)
@@ -127,6 +165,7 @@ func validateSessionID(ctx context.Context, st *store.Store, id, deviceID string
 		Mode:         row.Mode,
 		ExpiresAt:    row.ExpiresAt,
 		AuthorizedAt: row.AuthorizedAt,
+		ElevatedAt:   row.ElevatedAt,
 	}, nil
 }
 

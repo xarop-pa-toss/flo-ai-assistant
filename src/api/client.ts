@@ -3,6 +3,18 @@ import {
   ChatErrorDetail,
   Confirmation,
   Message,
+  ProviderFallbackState,
+  ProviderId,
+  ProviderModel,
+  ProviderPlan,
+  ProviderPlanId,
+  ProviderSettings,
+  ProviderSettingsPatch,
+  ProviderUsage,
+  ProviderUsageRow,
+  ProviderUsageTotals,
+  ProviderUsageWindow,
+  SettingsElevation,
   TelemetryDay,
   TelemetryErrorRow,
   TelemetryModelRow,
@@ -441,4 +453,299 @@ export function buildLiveWebSocketUrl(
 ): string {
   const protocol = loc.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${loc.host}/live`;
+}
+
+/**
+ * One owner-only settings request. Elevation is a normal typed failure (401
+ * `elevation_required`) so the panel can ask for the PIN, while an expired
+ * session still crosses into `SessionExpiredError` like every other call.
+ */
+async function settingsRequest(
+  path: string,
+  method: "GET" | "POST" | "PUT" | "PATCH",
+  body?: Record<string, unknown>
+): Promise<unknown> {
+  const headers: Record<string, string> = { "X-Flo-Device": getDeviceId() };
+  if (body) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    const error = extractChatError(payload, response.status);
+    if (error.code === "unauthenticated" || error.code === "device_mismatch") {
+      throw new SessionExpiredError(error.code, error.message, response.status);
+    }
+    throw error;
+  }
+
+  return payload;
+}
+
+function asBoolean(value: unknown): boolean {
+  return value === true;
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const list: string[] = [];
+  for (const item of value) {
+    const entry = asNonEmptyString(item);
+    if (entry) {
+      list.push(entry);
+    }
+  }
+  return list;
+}
+
+function asProviderId(value: unknown): ProviderId {
+  return value === "opencode" ? "opencode" : "gemini";
+}
+
+function asProviderPlanId(value: unknown): ProviderPlanId {
+  switch (value) {
+    case "go":
+    case "go-plus":
+    case "go-teams":
+      return value;
+    default:
+      return "go";
+  }
+}
+
+function normalizeProviderPlan(value: unknown): ProviderPlan | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  const id = asNonEmptyString(record.id);
+  if (!id) {
+    return null;
+  }
+  return {
+    id: asProviderPlanId(id),
+    label: asNonEmptyString(record.label) ?? id,
+    monthlyUsd: asFiniteNumber(record.monthlyUsd),
+  };
+}
+
+function normalizeProviderModel(value: unknown): ProviderModel | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  const id = asNonEmptyString(record.id);
+  if (!id) {
+    return null;
+  }
+  return {
+    id,
+    name: asNonEmptyString(record.name) ?? id,
+    family: asNonEmptyString(record.family) ?? "",
+    contextLimit: asFiniteNumber(record.contextLimit),
+    outputLimit: asFiniteNumber(record.outputLimit),
+    monthlyUsd: asFiniteNumber(record.monthlyUsd),
+    featured: asBoolean(record.featured),
+    toolsSupported: asBoolean(record.toolsSupported),
+  };
+}
+
+function normalizeFallbackState(value: unknown): ProviderFallbackState {
+  const record = asRecord(value);
+  if (!record || !asBoolean(record.active)) {
+    return { active: false };
+  }
+  const state: ProviderFallbackState = { active: true };
+  const from = asNonEmptyString(record.from);
+  const to = asNonEmptyString(record.to);
+  const reason = asNonEmptyString(record.reason);
+  if (from) {
+    state.from = from;
+  }
+  if (to) {
+    state.to = to;
+  }
+  if (reason) {
+    state.reason = reason;
+  }
+  return state;
+}
+
+function normalizeProviderSettings(payload: unknown, status: number): ProviderSettings {
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status,
+      code: "invalid_response",
+    });
+  }
+
+  const selected = asRecord(data.selected) ?? {};
+  const plans: ProviderPlan[] = [];
+  if (Array.isArray(data.plans)) {
+    for (const item of data.plans) {
+      const plan = normalizeProviderPlan(item);
+      if (plan) {
+        plans.push(plan);
+      }
+    }
+  }
+
+  return {
+    provider: asProviderId(data.provider),
+    keyConfigured: asBoolean(data.keyConfigured),
+    plan: asProviderPlanId(data.plan),
+    plans,
+    selected: {
+      chat: asNonEmptyString(selected.chat) ?? "",
+      guest: asNonEmptyString(selected.guest) ?? "",
+    },
+    fallback: asStringList(data.fallback),
+    models: normalizeTelemetryList(data.models, normalizeProviderModel),
+    fallbackState: normalizeFallbackState(data.fallbackState),
+  };
+}
+
+function normalizeUsageWindow(value: unknown): ProviderUsageWindow {
+  const record = asRecord(value) ?? {};
+  return {
+    used: asFiniteNumber(record.used),
+    limit: asFiniteNumber(record.limit),
+  };
+}
+
+function normalizeUsageRow(value: unknown): ProviderUsageRow | null {
+  const record = asRecord(value);
+  if (!record) {
+    return null;
+  }
+  return {
+    day: asNonEmptyString(record.day) ?? "",
+    model: asNonEmptyString(record.model) ?? "",
+    requests: asFiniteNumber(record.requests),
+    inputTokens: asFiniteNumber(record.inputTokens),
+    outputTokens: asFiniteNumber(record.outputTokens),
+    cacheRead: asFiniteNumber(record.cacheRead),
+    costUsd: asFiniteNumber(record.costUsd),
+  };
+}
+
+function normalizeUsageTotals(value: unknown): ProviderUsageTotals {
+  const record = asRecord(value) ?? {};
+  return {
+    requests: asFiniteNumber(record.requests),
+    costUsd: asFiniteNumber(record.costUsd),
+    inputTokens: asFiniteNumber(record.inputTokens),
+    outputTokens: asFiniteNumber(record.outputTokens),
+    cacheRead: asFiniteNumber(record.cacheRead),
+  };
+}
+
+function normalizeProviderUsage(payload: unknown, status: number): ProviderUsage {
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status,
+      code: "invalid_response",
+    });
+  }
+
+  const spent = asRecord(data.spent) ?? {};
+  const windows = asRecord(data.windows) ?? {};
+  const rows: ProviderUsageRow[] = [];
+  if (Array.isArray(data.rows)) {
+    for (const item of data.rows) {
+      const row = normalizeUsageRow(item);
+      if (row) {
+        rows.push(row);
+      }
+    }
+  }
+
+  // The design doc calls the allowance `monthlyAllowance`; the frozen panel
+  // contract calls it `monthlyUsd`. Accept either and prefer the panel key.
+  const monthlyUsd =
+    typeof data.monthlyUsd === "number"
+      ? asFiniteNumber(data.monthlyUsd)
+      : asFiniteNumber(data.monthlyAllowance);
+
+  return {
+    asOf: asNonEmptyString(data.asOf) ?? "",
+    plan: asNonEmptyString(data.plan) ?? "",
+    monthlyUsd,
+    spent: {
+      month: asFiniteNumber(spent.month),
+      week: asFiniteNumber(spent.week),
+      fiveHour: asFiniteNumber(spent.fiveHour),
+    },
+    windows: {
+      fiveHour: normalizeUsageWindow(windows.fiveHour),
+      week: normalizeUsageWindow(windows.week),
+      month: normalizeUsageWindow(windows.month),
+    },
+    rows,
+    totals: normalizeUsageTotals(data.totals),
+  };
+}
+
+/** Owner-only: unlock the settings surface for the elevation TTL. */
+export async function elevateSettings(pin: string): Promise<SettingsElevation> {
+  const payload = await settingsRequest("/api/settings/elevate", "POST", {
+    pin,
+  });
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return { elevatedUntil: asNonEmptyString(data.elevatedUntil) ?? "" };
+}
+
+export async function fetchProviderSettings(): Promise<ProviderSettings> {
+  const payload = await settingsRequest("/api/settings/provider", "GET");
+  return normalizeProviderSettings(payload, 200);
+}
+
+export async function saveProviderKey(
+  key: string
+): Promise<{ keyConfigured: boolean }> {
+  const payload = await settingsRequest("/api/settings/provider/key", "PUT", {
+    key,
+  });
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return { keyConfigured: asBoolean(data.keyConfigured) };
+}
+
+export async function updateProviderSettings(
+  patch: ProviderSettingsPatch
+): Promise<ProviderSettings> {
+  const payload = await settingsRequest(
+    "/api/settings/provider",
+    "PATCH",
+    patch as Record<string, unknown>
+  );
+  return normalizeProviderSettings(payload, 200);
+}
+
+export async function fetchProviderUsage(): Promise<ProviderUsage> {
+  const payload = await settingsRequest("/api/settings/usage", "GET");
+  return normalizeProviderUsage(payload, 200);
 }

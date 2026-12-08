@@ -21,6 +21,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
@@ -37,7 +38,7 @@ func main() {
 
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against FLO_ADDR and exit")
 	configCheck := flag.Bool("config-check", false, "load config, print it with secrets redacted, and exit")
-	probeModels := flag.Bool("probe-models", false, "probe every configured Gemini model and exit non-zero if any fails")
+	probeModels := flag.Bool("probe-models", false, "probe every configured model (Gemini and the active OpenCode selection) and exit non-zero if any fails")
 	telemetryReport := flag.Bool("telemetry-report", false, "print the local telemetry summary and exit (optional day count follows, e.g. -telemetry-report 1)")
 	flag.Parse()
 
@@ -60,7 +61,9 @@ func main() {
 			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 			os.Exit(1)
 		}
-		if !runModelProbes(cfg) {
+		okGemini := runModelProbes(cfg)
+		okOpenCode := runOpenCodeProbes(cfg)
+		if !okGemini || !okOpenCode {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -151,10 +154,11 @@ func main() {
 	}, repo)
 	recorder := telemetry.NewRecorder(db)
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
-		Store:        repo,
-		Tools:        registry,
-		Telemetry:    recorder,
-		MusicLibrary: library,
+		Store:            repo,
+		Tools:            registry,
+		Telemetry:        recorder,
+		MusicLibrary:     library,
+		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
 	})
 	srv := newHTTPServer(cfg.Addr, router)
 

@@ -24,6 +24,9 @@ type AuthSession struct {
 	Mode         string    `json:"mode"` // dialogue | open
 	ExpiresAt    time.Time `json:"expiresAt"`
 	AuthorizedAt time.Time `json:"authorizedAt"`
+	// ElevatedAt is when the owner last re-entered their PIN for the settings
+	// panel. It is never serialized to JavaScript.
+	ElevatedAt time.Time `json:"-"`
 }
 
 // Allows reports whether the session is permitted to perform an action at the
@@ -53,4 +56,16 @@ func (s AuthSession) CanResume(recognizedUserID string, now time.Time) bool {
 		return false
 	}
 	return s.UserID != "" && recognizedUserID != "" && s.UserID == recognizedUserID
+}
+
+// AllowsElevated reports whether an owner session still holds a fresh PIN
+// unlock. Only owners can elevate, and a zero ElevationAt never qualifies.
+func (s AuthSession) AllowsElevated(ttl time.Duration, now time.Time) bool {
+	if s.Role != RoleOwner || ttl <= 0 || s.ElevatedAt.IsZero() {
+		return false
+	}
+	if now.Before(s.ElevatedAt) {
+		return false
+	}
+	return now.Before(s.ElevatedAt.Add(ttl))
 }

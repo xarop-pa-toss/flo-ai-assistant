@@ -33,6 +33,7 @@ import { AvatarStage } from "./components/AvatarStage";
 import { MusicGainNotice } from "./components/MusicGainNotice";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
 import { LockScreen } from "./components/LockScreen";
 import {
   AuthApiError,
@@ -77,7 +78,7 @@ function isLiveAuthErrorCode(code: string | undefined): boolean {
 }
 
 /** The right-hand drawer slot; only one panel may occupy it. */
-type Drawer = "none" | "chat" | "usage";
+type Drawer = "none" | "chat" | "usage" | "settings";
 
 /** Stable identity for de-duplicating a restored history turn. */
 function turnDedupeKey(
@@ -192,10 +193,11 @@ export default function App() {
   const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
   const [manualFrameOverride, setManualFrameOverride] =
     useState<AvatarFrameKey | null>(null);
-  // Exactly one drawer can be mounted: chat and usage share one slot.
+  // Exactly one drawer can be mounted: chat, usage and settings share one slot.
   const [drawer, setDrawer] = useState<Drawer>("none");
   const chatOpen = drawer === "chat";
   const usageOpen = drawer === "usage";
+  const settingsOpen = drawer === "settings";
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [isSendingText, setIsSendingText] = useState(false);
@@ -1397,6 +1399,10 @@ export default function App() {
     setDrawer((prev) => (prev === "chat" ? "none" : "chat"));
   }, []);
 
+  const handleToggleSettings = useCallback(() => {
+    setDrawer((prev) => (prev === "settings" ? "none" : "settings"));
+  }, []);
+
   if (!isAuthorized) {
     return (
       <LockScreen
@@ -1451,6 +1457,19 @@ export default function App() {
                 }`}
               >
                 {pt.controls.usage}
+              </button>
+            )}
+            {authSession?.role === "owner" && (
+              <button
+                type="button"
+                onClick={handleToggleSettings}
+                aria-label={pt.controls.settingsAria}
+                aria-pressed={settingsOpen}
+                className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
+                  settingsOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
+                }`}
+              >
+                {pt.controls.settings}
               </button>
             )}
             <button
@@ -1624,6 +1643,14 @@ export default function App() {
       {/* Household usage in the same drawer slot; guests have no button. */}
       {drawer === "usage" && (
         <TelemetryPanel
+          open
+          onClose={() => setDrawer("none")}
+          onSessionExpired={() => void refreshAuth()}
+        />
+      )}
+      {/* Owner-only provider settings in the same drawer slot. */}
+      {drawer === "settings" && (
+        <SettingsPanel
           open
           onClose={() => setDrawer("none")}
           onSessionExpired={() => void refreshAuth()}

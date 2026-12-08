@@ -46,6 +46,9 @@ type Session struct {
 	ExpiresAt    time.Time
 	AuthorizedAt time.Time
 	CreatedAt    time.Time
+	// ElevatedAt is when the owner last re-entered their PIN to unlock the
+	// settings panel. Zero means the session is not elevated.
+	ElevatedAt time.Time
 }
 
 // Conversation is a per-user history container.

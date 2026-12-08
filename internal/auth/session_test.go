@@ -242,3 +242,30 @@ func TestExpiredSessionDeniesPrivateAccess(t *testing.T) {
 		t.Fatal("expired session Allows(true) = true, want false")
 	}
 }
+
+func TestAllowsElevated(t *testing.T) {
+	now := time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC)
+	ttl := 15 * time.Minute
+
+	cases := []struct {
+		name  string
+		sess  AuthSession
+		ttl   time.Duration
+		now   time.Time
+		allow bool
+	}{
+		{"owner just elevated", AuthSession{Role: RoleOwner, ElevatedAt: now.Add(-time.Minute)}, ttl, now, true},
+		{"owner at boundary end", AuthSession{Role: RoleOwner, ElevatedAt: now.Add(-ttl)}, ttl, now, false},
+		{"owner expired", AuthSession{Role: RoleOwner, ElevatedAt: now.Add(-ttl - time.Second)}, ttl, now, false},
+		{"owner never elevated", AuthSession{Role: RoleOwner}, ttl, now, false},
+		{"owner elevated in the future", AuthSession{Role: RoleOwner, ElevatedAt: now.Add(time.Minute)}, ttl, now, false},
+		{"wife elevated", AuthSession{Role: RoleWife, ElevatedAt: now}, ttl, now, false},
+		{"guest elevated", AuthSession{Role: RoleGuest, ElevatedAt: now}, ttl, now, false},
+		{"zero ttl disables elevation", AuthSession{Role: RoleOwner, ElevatedAt: now}, 0, now, false},
+	}
+	for _, tc := range cases {
+		if got := tc.sess.AllowsElevated(tc.ttl, tc.now); got != tc.allow {
+			t.Errorf("%s: AllowsElevated = %v, want %v", tc.name, got, tc.allow)
+		}
+	}
+}

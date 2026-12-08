@@ -13,6 +13,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"google.golang.org/genai"
 )
 
@@ -140,6 +141,41 @@ func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclara
 		})
 	}
 	return decls
+}
+
+// ToolSpecs returns the provider-neutral declarations for tools the actor may
+// use: the same role filtering and the same JSON Schema as Declarations, for
+// the text tool loop instead of the Live/Gemini path.
+func (r *Registry) ToolSpecs(actor auth.AuthSession) []llm.ToolSpec {
+	if r == nil || !knownRole(actor.Role) {
+		return nil
+	}
+	r.mu.RLock()
+	specs := make([]Spec, 0, len(r.tools))
+	for _, tool := range r.tools {
+		specs = append(specs, tool.spec)
+	}
+	r.mu.RUnlock()
+
+	sort.Slice(specs, func(i, j int) bool { return specs[i].Name < specs[j].Name })
+	out := make([]llm.ToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		if !allowsSpec(spec, actor) {
+			continue
+		}
+		parameters := json.RawMessage("{}")
+		if len(spec.Schema) > 0 {
+			if encoded, err := json.Marshal(spec.Schema); err == nil {
+				parameters = encoded
+			}
+		}
+		out = append(out, llm.ToolSpec{
+			Name:        spec.Name,
+			Description: spec.Description,
+			Parameters:  parameters,
+		})
+	}
+	return out
 }
 
 // Invoke validates and runs a tool. Tool-level failures are returned as

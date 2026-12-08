@@ -87,6 +87,12 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_BOOTSTRAP_WIFE_NAME` | No | Display name for the bootstrapped wife, default `Wife` |
 | `FLO_CHAT_MODEL` | No | Model id for signed-in household members, default `gemini-3.5-flash-lite` |
 | `FLO_GUEST_MODEL` | No | Lower-cost model id for guests, default `gemini-3.5-flash-lite` |
+| `FLO_AI_PROVIDER` | No | `gemini` (default) keeps every model on Gemini; `opencode` moves only text chat and its tool turns to an OpenCode Go plan — voice, TTS, grounded search, maps, and images stay on Gemini |
+| `FLO_OPENCODE_BASE_URL` | No | OpenCode inference base URL, default `https://opencode.ai/inference/go` |
+| `FLO_OPENCODE_PLAN` | No | Allowance tier used for the Go math: `go` (default), `go-plus`, `go-teams` |
+| `FLO_OPENCODE_FALLBACK_MODEL` | No | Last-resort model id when the selected model disappears from the catalog; empty picks the cheapest featured tool-capable model |
+| `FLO_OPENCODE_API_KEY` | No | Boot-time OpenCode key; a key saved in the owner settings panel always wins, and neither copy is printed by `-config-check` or written to logs |
+| `FLO_ADMIN_ELEVATION_TTL` | No | How long an owner PIN unlock of the settings panel lasts, default `15m` (clamped to `1m`-`1h`) |
 | `FLO_TTS_MODEL` | No | Text-to-speech model id, default `gemini-3.8-flash-lite-tts` |
 | `FLO_SEARCH_MODEL` | No | Gemini-grounded search model id, default `gemini-3.5-flash-lite` |
 | `FLO_IMAGE_MODEL` | No | Gemini image generation model id, default `gemini-3.1-flash-lite-image` |
@@ -114,6 +120,8 @@ Telemetry is local-only: each chat turn, Live turn, and tool call appends a row 
 A monochrome lock screen gates the app: pick a household member and enter their PIN, or continue as guest. Session ids live only in an HttpOnly `SameSite=Strict` `flo_session` cookie, are bound to the device's `X-Flo-Device` header, and expire after `FLO_AUTH_TTL`.
 
 Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
+
+Owners get a settings panel (the `[ definições ]` button, after re-entering their PIN) with two tabs: **modelo** chooses the provider, the plan tier, and the model for household members and for guests, and accepts a new OpenCode key (written once, never displayed again); **utilização** shows the monthly cap, spend so far, three gauges (5-hour, weekly, monthly allowance) and a 30-day table from the provider's usage export. Both tabs are owner-only (`/api/settings/provider`, `/api/settings/usage`). For guests, any text-capable catalog model can be selected, and an unusable model falls back to another featured tool-capable model with a banner instead of failing. `-probe-models` checks both backends and, for OpenCode, prints the catalog, the models each role resolved to, and one live turn per model.
 
 ## Music
 

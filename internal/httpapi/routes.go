@@ -13,6 +13,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
@@ -59,6 +60,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.Telemetry == nil && deps.Store != nil {
 		deps.Telemetry = telemetry.NewRecorder(deps.Store.DB())
 	}
+	if deps.ProviderSettings == nil && deps.Store != nil {
+		deps.ProviderSettings = provider.NewSettings(deps.Store, cfg.DataKey, cfg)
+	}
 
 	r := gin.New()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
@@ -101,6 +105,22 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools, deps.Telemetry))
 		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools, deps.Telemetry))
+
+		// Owner settings. Every route requires a live session, the owner role,
+		// and a PIN elevation no older than FLO_ADMIN_ELEVATION_TTL. Unlock
+		// itself is owner-only but cannot require elevation (it grants it).
+		if deps.ProviderSettings != nil {
+			settings := NewProviderSettingsHandlers(cfg, deps.Store, deps.ProviderSettings)
+			r.POST("/api/settings/elevate", deps.Auth.RequireSession(), RequireOwner(), settings.Elevate)
+			r.GET("/api/settings/provider", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.GetProvider)
+			r.PUT("/api/settings/provider/key", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.SetProviderKey)
+			r.PATCH("/api/settings/provider", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.PatchProvider)
+			r.GET("/api/settings/usage", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.GetUsage)
+		} else {
+			for _, route := range settingsRouteFallbacks() {
+				route(r)
+			}
+		}
 	} else {
 		r.POST("/api/chat", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
@@ -114,6 +134,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/telemetry/summary", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
 		})
+		for _, route := range settingsRouteFallbacks() {
+			route(r)
+		}
 	}
 
 	liveAuth := deps.LiveAuth
@@ -142,6 +165,29 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 func isAPIPath(p string) bool {
 	p = strings.ToLower(p)
 	return p == "/api" || strings.HasPrefix(p, "/api/")
+}
+
+// settingsRouteFallbacks registers the owner settings paths when provider
+// wiring is absent, so they answer a typed 503 instead of the generic 404.
+func settingsRouteFallbacks() []func(*gin.Engine) {
+	paths := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/settings/elevate"},
+		{http.MethodGet, "/api/settings/provider"},
+		{http.MethodPut, "/api/settings/provider/key"},
+		{http.MethodPatch, "/api/settings/provider"},
+		{http.MethodGet, "/api/settings/usage"},
+	}
+	routes := make([]func(*gin.Engine), 0, len(paths))
+	for _, path := range paths {
+		route := path
+		routes = append(routes, func(r *gin.Engine) {
+			r.Handle(route.method, route.path, providerUnavailable)
+		})
+	}
+	return routes
 }
 
 // installResponseMiddleware wires response buffering ahead of panic recovery so

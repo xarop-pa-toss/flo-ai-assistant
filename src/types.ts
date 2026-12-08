@@ -106,6 +106,117 @@ export interface TelemetrySummary {
   errors: TelemetryErrorRow[];
 }
 
+export type ProviderId = "opencode" | "gemini";
+
+export type ProviderPlanId = "go" | "go-plus" | "go-teams";
+
+/** One purchasable plan of the selected provider. */
+export interface ProviderPlan {
+  id: ProviderPlanId;
+  label: string;
+  monthlyUsd: number;
+}
+
+/** One chat model in the provider catalog. */
+export interface ProviderModel {
+  id: string;
+  name: string;
+  family: string;
+  contextLimit: number;
+  outputLimit: number;
+  monthlyUsd: number;
+  featured: boolean;
+  toolsSupported: boolean;
+}
+
+/** Provider chosen per audience: household and guests. */
+export interface ProviderSelection {
+  chat: string;
+  guest: string;
+}
+
+/** Set while the server is serving a fallback model instead of the chosen one. */
+export interface ProviderFallbackState {
+  active: boolean;
+  from?: string;
+  to?: string;
+  reason?: string;
+}
+
+/** `GET/PATCH /api/settings/provider` payload. */
+export interface ProviderSettings {
+  provider: ProviderId;
+  keyConfigured: boolean;
+  plan: ProviderPlanId;
+  plans: ProviderPlan[];
+  selected: ProviderSelection;
+  fallback: string[];
+  models: ProviderModel[];
+  fallbackState: ProviderFallbackState;
+}
+
+/** Partial update accepted by `PATCH /api/settings/provider`. */
+export interface ProviderSettingsPatch {
+  provider?: ProviderId;
+  modelChat?: string;
+  modelGuest?: string;
+  plan?: ProviderPlanId;
+  fallback?: string[];
+}
+
+/** Response of `POST /api/settings/elevate`. */
+export interface SettingsElevation {
+  elevatedUntil: string;
+}
+
+/** One day/model spend row of `GET /api/settings/usage`. */
+export interface ProviderUsageRow {
+  day: string;
+  model: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  costUsd: number;
+}
+
+/** Used-vs-limit pair for one spending window. */
+export interface ProviderUsageWindow {
+  used: number;
+  limit: number;
+}
+
+/** Spend already booked in each rolling window. */
+export interface ProviderSpent {
+  month: number;
+  week: number;
+  fiveHour: number;
+}
+
+/** Totals of the 30-day usage rows. */
+export interface ProviderUsageTotals {
+  requests: number;
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+}
+
+/** `GET /api/settings/usage` payload: allowance, gauges, 30-day rows. */
+export interface ProviderUsage {
+  asOf: string;
+  plan: string;
+  monthlyUsd: number;
+  spent: ProviderSpent;
+  windows: {
+    fiveHour: ProviderUsageWindow;
+    week: ProviderUsageWindow;
+    month: ProviderUsageWindow;
+  };
+  rows: ProviderUsageRow[];
+  totals: ProviderUsageTotals;
+}
+
 export interface ChatApiResponse {
   reply: string;
   audioWavBase64?: string | null;
