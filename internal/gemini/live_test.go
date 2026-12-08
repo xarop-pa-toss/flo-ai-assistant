@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"google.golang.org/genai"
@@ -347,5 +348,82 @@ func TestIsGroundingRejection(t *testing.T) {
 		if got := isGroundingRejection(errors.New(tc.msg)); got != tc.want {
 			t.Errorf("isGroundingRejection(%q) = %v, want %v", tc.msg, got, tc.want)
 		}
+	}
+}
+
+// TestLiveEventsFromToolCall keeps the mapping exact: the bridge answers with
+// the same id and name it received, so a dropped or renamed field would leave
+// the model waiting on a response it cannot match.
+func TestLiveEventsFromToolCall(t *testing.T) {
+	message := &genai.LiveServerMessage{
+		ToolCall: &genai.LiveServerToolCall{
+			FunctionCalls: []*genai.FunctionCall{
+				{ID: "call-1", Name: "music.play", Args: map[string]any{"query": "fado"}},
+				{ID: "call-2", Name: "todo.add", Args: nil},
+				{ID: "call-3", Name: ""}, // nameless calls are dropped
+			},
+		},
+	}
+	events := liveEventsFromMessage(message)
+	if len(events) != 1 || events[0].Kind != LiveEventToolCall {
+		t.Fatalf("events = %+v, want one tool_call", events)
+	}
+	calls := events[0].ToolCalls
+	if len(calls) != 2 {
+		t.Fatalf("calls = %+v, want 2 (nameless dropped)", calls)
+	}
+	if calls[0].ID != "call-1" || calls[0].Name != "music.play" {
+		t.Errorf("first call = %+v", calls[0])
+	}
+	if !strings.Contains(calls[0].Args, `"fado"`) {
+		t.Errorf("first call args = %q, want the model's arguments preserved", calls[0].Args)
+	}
+	if calls[1].Args != "{}" {
+		t.Errorf("call without args = %q, want {}", calls[1].Args)
+	}
+}
+
+// TestLiveInstructionMentionsToolsOnlyWhenPresent guards the persona: a model
+// told about tools it was not given stalls or invents results.
+func TestLiveInstructionMentionsToolsOnlyWhenPresent(t *testing.T) {
+	plain := liveInstruction(LiveConnectConfig{Language: "pt-PT"})
+	if strings.Contains(plain, "Flo's own tools") {
+		t.Error("ungrounded session advertises tools it does not have")
+	}
+	if !strings.Contains(plain, FloSystemInstruction) {
+		t.Error("shared persona missing from the live instruction")
+	}
+	if !strings.Contains(plain, "português europeu") {
+		t.Error("session language not restated for a pt-PT session")
+	}
+
+	withTools := liveInstruction(LiveConnectConfig{
+		Language: "en-US",
+		Tools:    []*genai.FunctionDeclaration{{Name: "music.play"}},
+	})
+	if !strings.Contains(withTools, "Flo's own tools") {
+		t.Error("tool directive missing when declarations are sent")
+	}
+	if !strings.Contains(withTools, "Conversation language: English.") {
+		t.Error("English session language not restated")
+	}
+}
+
+// TestLiveSessionConfigCarriesToolDeclarations checks the handshake, not the
+// behaviour: declarations must reach the API under a FunctionDeclarations tool.
+func TestLiveSessionConfigCarriesToolDeclarations(t *testing.T) {
+	decls := []*genai.FunctionDeclaration{{Name: "music.play", Description: "play music"}}
+	cfg := liveSessionConfig(LiveConnectConfig{Model: "m", Voice: "Leda", Grounding: true, Tools: decls})
+	if len(cfg.Tools) != 2 {
+		t.Fatalf("tools = %d, want google_search plus the function declarations", len(cfg.Tools))
+	}
+	var found bool
+	for _, tool := range cfg.Tools {
+		if tool != nil && len(tool.FunctionDeclarations) == 1 && tool.FunctionDeclarations[0].Name == "music.play" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("function declarations missing from handshake: %+v", cfg.Tools)
 	}
 }

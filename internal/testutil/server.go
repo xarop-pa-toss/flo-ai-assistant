@@ -29,6 +29,8 @@ func TestConfig(webDir string) config.Config {
 		LiveModel:      config.DefaultLiveModel,
 		TTSVoice:       config.DefaultTTSVoice,
 		TTSEnabled:     config.DefaultTTSEnabled,
+		LiveGrounding:  config.DefaultLiveGrounding,
+		LiveTools:      config.DefaultLiveTools,
 		DataKey:        bytes.Repeat([]byte{0x42}, config.DataKeyLength),
 	}
 }

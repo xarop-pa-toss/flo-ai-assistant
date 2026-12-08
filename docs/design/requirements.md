@@ -1,6 +1,6 @@
 # Flo — Requirements Workpaper (DRAFT)
 
-Status: Phase 1 requirements baseline reached (R-01…R-26, D-001…D-029); runtime decisions updated for Go backend.
+Status: Phase 1 requirements baseline reached (R-01…R-27, D-001…D-029); runtime decisions updated for Go backend.
 Source: operator answers in this design session, 2026-12-02.
 
 ## Mission
@@ -37,6 +37,7 @@ A private, self-hosted, multi-user voice/chat home appliance that can safely act
 | R-24 | Frontend remains TypeScript/React/Vite; backend is implemented in Go. | Production image contains the Go binary and built static assets, with no Node runtime serving requests. |
 | R-25 | Endpoint-by-endpoint migration from the existing Express prototype. | `/api/chat` and `/live` are moved to Go and proven before `server.ts` is deleted; UI behavior stays compatible. |
 | R-26 | Flo speaks the language of the last user turn, European Portuguese by default, never Brazilian Portuguese when speaking Portuguese; UI captions are European Portuguese. | A Portuguese turn gets pt-PT text and speech; an English turn is mirrored; a reply never mixes languages; `FLO_TTS_LANGUAGE` matches the spoken language and the localized fallback line plays per turn. |
+| R-27 | Voice turns can use Flo tools without leaving the Live audio session. | The voice model receives the actor's live-safe tool declarations (`music.*`, reads, `maps.search`); a `toolCall` is executed by the same registry the typed path uses and answered with `toolResponse` carrying the same call id; destructive tools and tools whose destructiveness depends on their input are never advertised on the voice socket (no approval surface), guests get only guest-allowed tools; `FLO_LIVE_TOOLS=false` removes every declaration; a tool error is spoken honestly and never closes the session. |
 
 ## Constraints and non-functional notes
 

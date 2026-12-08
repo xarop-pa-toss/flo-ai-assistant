@@ -11,6 +11,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
+	"google.golang.org/genai"
 )
 
 type echoInput struct {
@@ -359,5 +360,52 @@ func TestGenericConfirmationPromptUsesHumanLabel(t *testing.T) {
 	}
 	if want := "Go ahead with a web search?"; en.Spoken != want {
 		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
+	}
+}
+
+// TestLiveDeclarationsExcludeGatedTools keeps voice honest: a tool that can
+// require approval must never be advertised to a socket with no approval
+// surface, or the model would call it and the registry would refuse mid-turn.
+func TestLiveDeclarationsExcludeGatedTools(t *testing.T) {
+	r := tools.NewRegistry()
+	tools.Register(r, echoTool{}, tools.Spec{
+		Name:   "test.read",
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	tools.Register(r, writeTool{}, tools.Spec{
+		Name:          "test.write",
+		Destructive:   true,
+		GuestAllowed:  true,
+		ConfirmPrompt: func(context.Context, json.RawMessage) string { return "Confirm?" },
+		Schema:        map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	tools.Register(r, writeTool{}, tools.Spec{
+		Name:              "test.dynamic",
+		NeedsConfirmation: func(context.Context, json.RawMessage, auth.AuthSession) (bool, string) { return true, "Confirm?" },
+		Schema:            map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+
+	owner := auth.AuthSession{UserID: "owner", Role: auth.RoleOwner}
+	all := r.Declarations(owner)
+	live := r.LiveDeclarations(owner)
+
+	namesOf := func(decls []*genai.FunctionDeclaration) []string {
+		out := make([]string, 0, len(decls))
+		for _, d := range decls {
+			out = append(out, d.Name)
+		}
+		return out
+	}
+	if got := namesOf(all); len(got) != 3 {
+		t.Fatalf("typed declarations = %v, want all three tools", got)
+	}
+	if got, want := namesOf(live), []string{"test.read"}; len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("live declarations = %v, want only test.read", got)
+	}
+
+	guest := auth.AuthSession{UserID: "g", Role: auth.RoleGuest}
+	guestLive := namesOf(r.LiveDeclarations(guest))
+	if len(guestLive) != 0 {
+		t.Fatalf("guest live declarations = %v, want none (test.read is not guest-allowed)", guestLive)
 	}
 }

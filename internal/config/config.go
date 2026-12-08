@@ -40,7 +40,10 @@ const (
 	// DefaultLiveGrounding keeps spoken answers current out of the box; the
 	// dialer falls back to an ungrounded session when the model refuses.
 	DefaultLiveGrounding = true
-	DataKeyLength        = 32
+	// DefaultLiveTools turns the voice tool bridge on: the operator can fall
+	// back to a pure conversation session with FLO_LIVE_TOOLS=false.
+	DefaultLiveTools = true
+	DataKeyLength    = 32
 
 	// DefaultMusicDir holds the operator's own audio files, served by Go.
 	DefaultMusicDir = "./data/music"
@@ -118,7 +121,11 @@ type Config struct {
 	// so spoken turns can answer fresh questions without leaving the low-latency
 	// audio path. A model that rejects the tool retries once without it.
 	LiveGrounding bool
-	MusicDir      string
+	// LiveTools lets the voice model call the non-destructive Flo tools
+	// (music, todo reads, calendar reads, maps). Destructive tools stay on the
+	// typed path, which has an approval surface.
+	LiveTools bool
+	MusicDir  string
 	// MusicDefaultGain is the default playback gain in [0,1]; the percent
 	// shown to users is round(MusicDefaultGain*100).
 	MusicDefaultGain float64
@@ -170,6 +177,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		TTSLanguage:   envOrDefault(lookup, "FLO_TTS_LANGUAGE", DefaultTTSLanguage),
 		TTSEnabled:    DefaultTTSEnabled,
 		LiveGrounding: DefaultLiveGrounding,
+		LiveTools:     DefaultLiveTools,
 	}
 	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
@@ -316,6 +324,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		cfg.TTSEnabled = b
 	}
 
+	if rawLiveTools, ok := lookup("FLO_LIVE_TOOLS"); ok && strings.TrimSpace(rawLiveTools) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawLiveTools))
+		if err != nil {
+			return Config{}, errors.New("FLO_LIVE_TOOLS must be a valid boolean")
+		}
+		cfg.LiveTools = b
+	}
+
 	if rawGrounding, ok := lookup("FLO_LIVE_GROUNDING"); ok && strings.TrimSpace(rawGrounding) != "" {
 		b, err := strconv.ParseBool(strings.TrimSpace(rawGrounding))
 		if err != nil {
@@ -375,8 +391,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

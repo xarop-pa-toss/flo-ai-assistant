@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"google.golang.org/genai"
 )
 
@@ -735,5 +737,118 @@ func TestTrySendDropsAudioButBlocksOnControlFrames(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("cancelled context did not unblock the control send")
+	}
+}
+
+type liveEchoInput struct {
+	Text string `json:"text"`
+}
+
+type liveEchoTool struct{}
+
+func (liveEchoTool) Name() string { return "test.live_echo" }
+
+func (liveEchoTool) Run(_ context.Context, in liveEchoInput, _ auth.AuthSession) (tools.ToolResult, error) {
+	return tools.ToolResult{
+		Tool:   "test.live_echo",
+		Spoken: "Echo: " + in.Text,
+		Detail: json.RawMessage(`{"text":` + strconv.Quote(in.Text) + `}`),
+	}, nil
+}
+
+func mockLiveServerWithRegistry(t *testing.T, cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, registry *tools.Registry) *httptest.Server {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/live", UpgradeLiveHandlerWithTimeout(cfg, dialer, validate, time.Second, registry))
+	server := httptest.NewServer(r)
+	t.Cleanup(server.Close)
+	return server
+}
+
+// TestLiveToolCallIsExecutedAndAnswered is the whole voice tool contract in one
+// test: a live-safe tool is advertised at dial, the model's call is executed by
+// the shared registry, and the model gets an answer for that exact call id.
+func TestLiveToolCallIsExecutedAndAnswered(t *testing.T) {
+	registry := tools.NewRegistry()
+	tools.Register(registry, liveEchoTool{}, tools.Spec{
+		Name:         "test.live_echo",
+		GuestAllowed: true,
+		Schema:       map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}},
+	})
+	tools.Register(registry, liveEchoTool{}, tools.Spec{
+		Name:        "test.delete_everything",
+		Destructive: true,
+		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+
+	dialer := &testutil.ScriptedLiveDialer{}
+	server := mockLiveServerWithRegistry(t, testutil.TestConfig(t.TempDir()), dialer, ownerAuth, registry)
+	conn := dialMockLive(t, server)
+
+	writeLiveFrame(t, conn, liveAuthFrame(auth.ModeDialogue))
+	readLiveFrame(t, conn)
+	session := waitForSession(t, dialer)
+
+	configs := dialer.DialedConfigs()
+	if len(configs) != 1 {
+		t.Fatalf("dial configs = %d", len(configs))
+	}
+	var advertised []string
+	for _, decl := range configs[0].Tools {
+		advertised = append(advertised, decl.Name)
+	}
+	if len(advertised) != 1 || advertised[0] != "test.live_echo" {
+		t.Fatalf("advertised tools = %v, want only test.live_echo", advertised)
+	}
+
+	session.Push(gemini.LiveEvent{
+		Kind:      gemini.LiveEventToolCall,
+		ToolCalls: []gemini.LiveFunctionCall{{ID: "call-1", Name: "test.live_echo", Args: `{"text":"olá"}`}},
+	})
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := session.ToolResponses(); len(got) > 0 {
+			if len(got[0]) != 1 {
+				t.Fatalf("responses = %+v, want one", got[0])
+			}
+			resp := got[0][0]
+			if resp.ID != "call-1" || resp.Name != "test.live_echo" {
+				t.Fatalf("response identity = %+v, want the call's id and name", resp)
+			}
+			if ok, _ := resp.Response["ok"].(bool); !ok {
+				t.Fatalf("response = %+v, want ok true", resp.Response)
+			}
+			if spoken, _ := resp.Response["spoken"].(string); !strings.Contains(spoken, "olá") {
+				t.Fatalf("spoken = %q, want the tool's spoken summary", spoken)
+			}
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatal("no tool response was sent to the model")
+}
+
+// TestLiveToolCallsStayOffWhenDisabled proves the kill switch: with
+// FLO_LIVE_TOOLS=false no declarations reach the handshake at all.
+func TestLiveToolCallsStayOffWhenDisabled(t *testing.T) {
+	registry := tools.NewRegistry()
+	tools.Register(registry, liveEchoTool{}, tools.Spec{
+		Name:   "test.live_echo",
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	cfg := testutil.TestConfig(t.TempDir())
+	cfg.LiveTools = false
+
+	dialer := &testutil.ScriptedLiveDialer{}
+	server := mockLiveServerWithRegistry(t, cfg, dialer, ownerAuth, registry)
+	conn := dialMockLive(t, server)
+	writeLiveFrame(t, conn, liveAuthFrame(auth.ModeDialogue))
+	readLiveFrame(t, conn)
+	waitForSession(t, dialer)
+
+	if decls := dialer.DialedConfigs()[0].Tools; len(decls) != 0 {
+		t.Fatalf("advertised tools = %v with the bridge disabled", decls)
 	}
 }

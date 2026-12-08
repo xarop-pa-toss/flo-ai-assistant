@@ -224,7 +224,20 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		}
 	}
 
-	session, err := dialer.Dial(ctx, gemini.LiveConnectConfig{Model: model, Voice: cfg.TTSVoice, Language: cfg.TTSLanguage, Grounding: cfg.LiveGrounding})
+	liveCfg := gemini.LiveConnectConfig{
+		Model:     model,
+		Voice:     cfg.TTSVoice,
+		Language:  cfg.TTSLanguage,
+		Grounding: cfg.LiveGrounding,
+	}
+	if cfg.LiveTools && registry != nil {
+		// Only live-safe declarations: destructive tools and tools whose
+		// destructiveness depends on their input have no approval surface on a
+		// voice socket, so they stay on the typed path.
+		liveCfg.Tools = registry.LiveDeclarations(actor)
+	}
+
+	session, err := dialer.Dial(ctx, liveCfg)
 	if err != nil {
 		log.Printf("live dial error model=%s: %s", model, redactSecrets(err.Error(), cfg))
 		if errors.Is(err, gemini.ErrLiveNotConfigured) {
@@ -685,6 +698,13 @@ func (b *liveBridge) pumpServer() error {
 			// A GoAway is an orderly server-side shutdown, not a fault.
 			return gemini.ErrLiveClosed
 		}
+		if event.Kind == gemini.LiveEventToolCall {
+			// The model is waiting on these results: run them and answer before
+			// reading the next message, so the turn cannot stall on a queued
+			// response.
+			b.runToolCalls(event)
+			continue
+		}
 		frame, ok := serverFrameForLiveEvent(event)
 		if !ok {
 			continue
@@ -743,6 +763,75 @@ func serverFrameForLiveEvent(event gemini.LiveEvent) (ServerFrame, bool) {
 		return ServerFrame{}, false
 	}
 }
+
+// runToolCalls executes every call in one tool-call message and returns the
+// results to the model. A tool failure is reported to the model as an error
+// body, never as a dead socket: losing the whole voice session because a
+// calendar read timed out would be worse than one spoken apology.
+func (b *liveBridge) runToolCalls(event gemini.LiveEvent) {
+	responses := make([]gemini.LiveToolResponse, 0, len(event.ToolCalls))
+	for _, call := range event.ToolCalls {
+		responses = append(responses, b.runToolCall(call))
+	}
+	if err := b.session.SendToolResponse(b.ctx, responses); err != nil {
+		log.Printf("live tool response error calls=%d: %v", len(responses), err)
+	}
+}
+
+// runToolCall invokes one model-requested tool through the same registry the
+// typed path uses, so role scoping, schema validation and guest rules are
+// identical on both paths.
+func (b *liveBridge) runToolCall(call gemini.LiveFunctionCall) gemini.LiveToolResponse {
+	resp := gemini.LiveToolResponse{ID: call.ID, Name: call.Name}
+	if b.registry == nil {
+		resp.Response = map[string]any{"ok": false, "spoken": "I can't do that right now.", "error": "tools_unavailable"}
+		return resp
+	}
+	args := json.RawMessage(call.Args)
+	if len(args) == 0 || !json.Valid(args) {
+		args = json.RawMessage("{}")
+	}
+	started := time.Now()
+	result, err := b.registry.Invoke(b.ctx, call.Name, args, b.actor)
+	latency := time.Since(started).Milliseconds()
+
+	body := map[string]any{"ok": true, "spoken": result.Spoken}
+	ok := err == nil && result.Error == nil
+	if err != nil {
+		body = map[string]any{"ok": false, "spoken": "I couldn't do that.", "error": err.Error()}
+	} else if result.Error != nil {
+		body = map[string]any{"ok": false, "spoken": result.Spoken, "error": result.Error.Message}
+	} else if detail := result.Detail; len(detail) > 0 && len(detail) <= liveToolDetailLimit {
+		// The model only needs the detail when it is small enough to speak from;
+		// a large payload would spend audio-turn budget for nothing.
+		body["detail"] = detail
+	}
+	resp.Response = body
+
+	if b.recorder != nil {
+		code := ""
+		if result.Error != nil {
+			code = result.Error.Code
+		} else if err != nil {
+			code = "tool_error"
+		}
+		b.recorder.Enqueue(telemetry.Event{
+			UserID:    b.actor.UserID,
+			Kind:      telemetry.KindTool,
+			Tool:      call.Name,
+			Model:     b.model,
+			LatencyMS: latency,
+			OK:        ok,
+			Code:      code,
+		})
+	}
+	return resp
+}
+
+// liveToolDetailLimit bounds how much tool detail is forwarded to the model.
+// It protects the audio turn's token budget; the UI gets the full payload on
+// the typed path.
+const liveToolDetailLimit = 2048
 
 // liveActorID is the authenticated identity the bridge may log or act on. It
 // is never derived from a client-supplied frame field.

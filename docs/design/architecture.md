@@ -118,6 +118,7 @@ dist/                               # Vite build output (gitignored)
    }
    ```
    Destructive writes return `Confirmation` first and execute only after explicit confirmation. Per-user credentials are resolved server-side by `actor.UserID` and never enter `ToolResult`, logs, or telemetry.
+   **Two invocation paths, one registry.** Typed chat sends `Registry.ToolSpecs(actor)` to the provider and runs the loop in `internal/llm`; the Live path sends `Registry.LiveDeclarations(actor)` in the Gemini handshake, receives `toolCall` on the socket, invokes the same `Registry.Invoke`, and answers with `SendToolResponse` carrying the call id. `LiveDeclarations` drops destructive specs and specs with `NeedsConfirmation`, because the voice socket has no approval surface; guests are filtered by the same `allowsSpec`. `FLO_LIVE_TOOLS=false` disables the bridge.
 5. **Guest boundary.** Guest role maps to `FLO_GUEST_MODEL` (configurable lower-cost model) and an allowlisted tool set; no private history, no per-user credentials, no cross-account reads.
 
 ## State machines

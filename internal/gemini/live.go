@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,10 @@ const (
 	LiveEventTurnComplete     = "turn_complete"
 	LiveEventInterrupted      = "interrupted"
 	LiveEventGoAway           = "go_away"
+	// LiveEventToolCall carries the function calls the model wants executed.
+	// The bridge must answer every call with SendToolResponse or the turn
+	// stalls until the server times it out.
+	LiveEventToolCall = "tool_call"
 )
 
 var (
@@ -45,6 +50,27 @@ type LiveConnectConfig struct {
 	// can answer fresh questions without a separate search round trip. A model
 	// that refuses the tool is retried once with it disabled.
 	Grounding bool
+	// Tools are the Flo tools the voice model may call. They are declared
+	// alongside grounding; the HTTP bridge executes them and answers with
+	// SendToolResponse.
+	Tools []*genai.FunctionDeclaration
+}
+
+// LiveFunctionCall is one function invocation requested by the model.
+type LiveFunctionCall struct {
+	ID   string
+	Name string
+	// Args is the raw JSON object the model supplied; it is validated by the
+	// tool registry before anything runs.
+	Args string
+}
+
+// LiveToolResponse is the result of executing one LiveFunctionCall.
+type LiveToolResponse struct {
+	ID   string
+	Name string
+	// Response is the JSON object handed back to the model.
+	Response map[string]any
 }
 
 // LiveEvent is one normalized event received from a Gemini Live session.
@@ -58,6 +84,9 @@ type LiveEvent struct {
 	// false when the server omitted usage metadata.
 	Usage    Usage
 	HasUsage bool
+	// ToolCalls is set on LiveEventToolCall: the calls to execute before the
+	// model can continue its turn.
+	ToolCalls []LiveFunctionCall
 }
 
 // LiveSession is the narrow Gemini Live contract used by /live. Keeping it an
@@ -65,6 +94,10 @@ type LiveEvent struct {
 type LiveSession interface {
 	Send(ctx context.Context, kind string, data []byte, text string) error
 	Receive(ctx context.Context) (LiveEvent, error)
+	// SendToolResponse returns the results of a tool call to the model. Sending
+	// no responses for a call leaves the turn waiting, so callers answer every
+	// call they received.
+	SendToolResponse(ctx context.Context, responses []LiveToolResponse) error
 	Close() error
 }
 
@@ -157,7 +190,7 @@ func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
 		ResponseModalities: []genai.Modality{genai.ModalityAudio},
 		SpeechConfig:       speech,
 		SystemInstruction: &genai.Content{
-			Parts: []*genai.Part{genai.NewPartFromText(FloSystemInstruction)},
+			Parts: []*genai.Part{genai.NewPartFromText(liveInstruction(cfg))},
 		},
 		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
@@ -166,9 +199,38 @@ func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
 		// google_search runs server-side inside the Live session: the model
 		// searches and answers in the same audio turn, so voice keeps its
 		// sub-200ms handoff instead of waiting on an external tool loop.
-		connectCfg.Tools = []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}}
+		connectCfg.Tools = append(connectCfg.Tools, &genai.Tool{GoogleSearch: &genai.GoogleSearch{}})
+	}
+	if len(cfg.Tools) > 0 {
+		connectCfg.Tools = append(connectCfg.Tools, &genai.Tool{FunctionDeclarations: cfg.Tools})
 	}
 	return connectCfg
+}
+
+// LiveToolDirective tells the voice model how to behave when it has Flo's own
+// tools. It is appended only when declarations are actually sent: a model told
+// about tools it was not given either stalls or invents results.
+const LiveToolDirective = `You can call Flo's own tools during this voice conversation (music, to-do, calendar reads, maps and similar).
+- Call a tool whenever the user asks for something a tool does, instead of guessing or saying you cannot.
+- Every result carries a spoken summary: say that summary in your own words, in the conversation language, and never read raw JSON aloud.
+- When a result has ok:false, say plainly that it did not work. Never claim something happened when the result says it did not.
+- Destructive actions cannot be done by voice: when asked, say you can do it in the chat instead.`
+
+// liveInstruction builds the Live system instruction: the shared persona plus
+// the tool directive when this session carries tools, plus the language rule
+// for the session's speech language.
+func liveInstruction(cfg LiveConnectConfig) string {
+	instruction := FloSystemInstruction
+	if len(cfg.Tools) > 0 {
+		instruction += "\n\n" + LiveToolDirective
+	}
+	switch {
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "pt"):
+		instruction += "\n\nIdioma desta conversa: português europeu."
+	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en"):
+		instruction += "\n\nConversation language: English."
+	}
+	return instruction
 }
 
 // isGroundingRejection reports whether a Live connect error looks like the
@@ -361,10 +423,62 @@ func liveEventsFromMessage(message *genai.LiveServerMessage) []LiveEvent {
 	}
 	// GoAway is classified as a clean-close signal: the bridge treats it as a
 	// normal session end rather than a transport error.
+	if call := message.ToolCall; call != nil && len(call.FunctionCalls) > 0 {
+		event := LiveEvent{Kind: LiveEventToolCall, ToolCalls: make([]LiveFunctionCall, 0, len(call.FunctionCalls))}
+		for _, fn := range call.FunctionCalls {
+			if fn == nil || strings.TrimSpace(fn.Name) == "" {
+				continue
+			}
+			args := "{}"
+			if len(fn.Args) > 0 {
+				if encoded, err := json.Marshal(fn.Args); err == nil {
+					args = string(encoded)
+				}
+			}
+			event.ToolCalls = append(event.ToolCalls, LiveFunctionCall{ID: fn.ID, Name: fn.Name, Args: args})
+		}
+		if len(event.ToolCalls) > 0 {
+			events = append(events, event)
+		}
+	}
+	// GoAway is classified as a clean-close signal: the bridge treats it as a
+	// normal session end rather than a transport error.
 	if message.GoAway != nil {
 		events = append(events, LiveEvent{Kind: LiveEventGoAway})
 	}
 	return events
+}
+
+// SendToolResponse hands the executed tool results back to the model so it can
+// finish the interrupted turn.
+func (s *floLivSession) SendToolResponse(ctx context.Context, responses []LiveToolResponse) error {
+	if s.session == nil {
+		return ErrLiveNotConfigured
+	}
+	if len(responses) == 0 {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return ErrLiveClosed
+	}
+	input := genai.LiveSendToolResponseParameters{
+		FunctionResponses: make([]*genai.FunctionResponse, 0, len(responses)),
+	}
+	for _, r := range responses {
+		body := r.Response
+		if body == nil {
+			body = map[string]any{"ok": false}
+		}
+		input.FunctionResponses = append(input.FunctionResponses, &genai.FunctionResponse{
+			ID:       r.ID,
+			Name:     r.Name,
+			Response: body,
+		})
+	}
+	if err := s.session.SendToolResponse(input); err != nil {
+		return fmt.Errorf("gemini live tool response: %w", err)
+	}
+	return nil
 }
 
 // usageFromLiveMessage copies Live token counts defensively. ResponseTokenCount

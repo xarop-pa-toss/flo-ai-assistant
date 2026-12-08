@@ -6,7 +6,7 @@ Flo is becoming a private, multi-user household appliance: recognition suggests 
 
 ## Features
 
-- **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation.
+- **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation, server-side `google_search` grounding for fresh answers, and a voice tool bridge that lets her call Flo's own non-destructive tools (music, reads, maps) inside the same audio turn.
 - **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV.
 - **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
 - **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.
@@ -97,6 +97,8 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_SEARCH_MODEL` | No | Gemini-grounded search model id, default `gemini-3.5-flash-lite` |
 | `FLO_IMAGE_MODEL` | No | Gemini image generation model id, default `gemini-3.1-flash-lite-image` |
 | `FLO_LIVE_MODEL` | No | Native-audio Live model id, default `gemini-3.8-live` |
+| `FLO_LIVE_GROUNDING` | No | Give the Live session the server-side `google_search` tool, default `true`; a model that refuses it is retried once ungrounded |
+| `FLO_LIVE_TOOLS` | No | Let the voice model call Flo's non-destructive tools (`music.*`, to-do/calendar reads, `maps.search`), default `true`; destructive tools are never advertised on `/live` |
 | `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Leda` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |

@@ -118,6 +118,18 @@ func Register[I any](r *Registry, t Tool[I], spec Spec) {
 // Declarations returns Gemini function declarations for tools the actor may
 // use. Guest-denied tools are omitted for guests and unknown roles get none.
 func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclaration {
+	return r.declarations(actor, false)
+}
+
+// LiveDeclarations returns the declarations a voice session may carry. Voice
+// has no approval surface, so anything that can require confirmation is left
+// out rather than silently executed: destructive tools and tools whose
+// destructiveness depends on their input stay typed-only.
+func (r *Registry) LiveDeclarations(actor auth.AuthSession) []*genai.FunctionDeclaration {
+	return r.declarations(actor, true)
+}
+
+func (r *Registry) declarations(actor auth.AuthSession, liveSafe bool) []*genai.FunctionDeclaration {
 	if r == nil || !knownRole(actor.Role) {
 		return nil
 	}
@@ -132,6 +144,9 @@ func (r *Registry) Declarations(actor auth.AuthSession) []*genai.FunctionDeclara
 	decls := make([]*genai.FunctionDeclaration, 0, len(specs))
 	for _, spec := range specs {
 		if !allowsSpec(spec, actor) {
+			continue
+		}
+		if liveSafe && (spec.Destructive || spec.NeedsConfirmation != nil) {
 			continue
 		}
 		decls = append(decls, &genai.FunctionDeclaration{

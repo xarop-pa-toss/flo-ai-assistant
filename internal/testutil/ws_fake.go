@@ -86,6 +86,7 @@ type ScriptedLiveSession struct {
 	closeOnce  sync.Once
 	mu         sync.Mutex
 	sends      []LiveSend
+	toolResps  [][]gemini.LiveToolResponse
 	sendErr    error
 	failReason error
 	closeCount int
@@ -110,6 +111,26 @@ func (s *ScriptedLiveSession) Send(_ context.Context, kind string, data []byte, 
 	err := s.sendErr
 	s.mu.Unlock()
 	return err
+}
+
+// SendToolResponse records the responses the bridge returned to the model.
+func (s *ScriptedLiveSession) SendToolResponse(_ context.Context, responses []gemini.LiveToolResponse) error {
+	recorded := make([]gemini.LiveToolResponse, len(responses))
+	copy(recorded, responses)
+	s.mu.Lock()
+	s.toolResps = append(s.toolResps, recorded)
+	err := s.sendErr
+	s.mu.Unlock()
+	return err
+}
+
+// ToolResponses returns a copy of every SendToolResponse call.
+func (s *ScriptedLiveSession) ToolResponses() [][]gemini.LiveToolResponse {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([][]gemini.LiveToolResponse, len(s.toolResps))
+	copy(out, s.toolResps)
+	return out
 }
 
 // Receive returns queued events first, then a configured failure, then
