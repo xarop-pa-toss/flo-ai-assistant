@@ -153,6 +153,14 @@ func (d *FloLiveDialer) Dial(ctx context.Context, cfg LiveConnectConfig) (LiveSe
 		cfg.Grounding = false
 		session, err = d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
 	}
+	if err != nil && len(cfg.Tools) > 0 && isGroundingRejection(err) {
+		// Some Live models accept google_search but reject function
+		// declarations (or the reverse). Losing her hands is survivable; losing
+		// the session is not, so drop the declarations last.
+		log.Printf("warning: live model %s rejected tool declarations (%v); retrying without them", cfg.Model, err)
+		cfg.Tools = nil
+		session, err = d.client.Live.Connect(ctx, cfg.Model, liveSessionConfig(cfg))
+	}
 	if err != nil && strings.TrimSpace(cfg.Language) != "" && isLanguageRejection(err) {
 		// An unrecognized language code must not cost the household the
 		// session: retry once with the field omitted.
