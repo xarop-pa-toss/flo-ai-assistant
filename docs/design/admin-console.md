@@ -93,7 +93,7 @@ Classes: **RE** = runtime-editable (DB may override), **RR** = restart-required 
 | `FLO_IMAGE_MODEL` | RR (today) | `adapters/all.go:61` | same | |
 | `FLO_AUTH_TTL` | RE | today `auth.go:85` captures it at startup → phase P3 moves the read into `issueMemberSession` (`auth.go:423`) | `[300s, 43200s]`; invalid → compiled default 1h (`config.go:DefaultAuthTTL`) | requirement R-21: "takes effect on next authorization" |
 | `FLO_BIND_IP` | RR | compose only (`compose.yaml` ports), not read by Go | n/a | |
-| `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID`, `GOOGLE_MAPS_API_KEY`, `TICKTICK_CLIENT_ID`, `TICKTICK_CLIENT_SECRET`, `INFOMANIAK_API_TOKEN` | AF | **no Go/TS consumer** (grepped) | shown `unused` | the operator's "logins for integrations" is *not* served by these; see §5 credentials |
+| `GOOGLE_SEARCH_API_KEY`, `GOOGLE_SEARCH_ENGINE_ID`, `GOOGLE_MAPS_API_KEY`, `TICKTICK_CLIENT_ID`, `TICKTICK_CLIENT_SECRET`, `INFOMANIAK_API_TOKEN` | AF | **no Go/TS consumer** (grepped); removed from `.env.example` | not shown | the operator's "logins for integrations" is *not* served by these; see §5 credentials |
 | `APP_URL`, `NODE_ENV` | AF | no consumer | shown `unused` | |
 | `DISABLE_HMR` | AF | `vite.config.ts` only | shown `unused` in prod | |
 
