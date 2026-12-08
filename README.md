@@ -194,7 +194,8 @@ git clone <repo> flo-ai-assistant && cd flo-ai-assistant
 cp .env.example .env          # FLO_DATA_KEY, GEMINI_API_KEY, bootstrap PINs
 docker compose up -d --build
 docker compose ps             # flo should be healthy
-docker compose exec flo /app/flo -probe-models   # every model, one live turn each
+docker compose exec flo /app/flo -probe-models   # text + Live models, one live turn each
+docker compose exec flo /app/flo -probe-models -probe-media   # also image + TTS (billable)
 ```
 
 Set `FLO_BIND_IP` to the LXC's IP when another host (the Caddy LXC) proxies to it, and `FLO_SECURE_COOKIES=true` because the public origin is HTTPS even though Flo itself speaks plain HTTP. `FLO_TRUSTED_PROXIES` must contain the address Caddy connects from *as Flo sees it* (the Caddy LXC's IP, or the Docker bridge gateway `172.17.0.1` when the proxy is on the same host); without it every request looks like the same client and the per-IP PIN bucket becomes household-wide.

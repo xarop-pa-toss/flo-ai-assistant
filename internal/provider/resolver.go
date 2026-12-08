@@ -99,7 +99,11 @@ func (s *Settings) resolveOpenCode(ctx context.Context, role string) (Selection,
 
 	chosen := ""
 	for _, id := range candidates {
-		if model, ok := findModel(models, id); ok && model.ToolsSupported {
+		// Free models are excluded here for the same reason cheapestFeatured
+		// excludes them: an automatic downgrade to a free third-party model
+		// would quietly change who serves the household's turns. Selecting one
+		// by hand stays allowed.
+		if model, ok := findModel(models, id); ok && model.ToolsSupported && isPaid(model) {
 			chosen = model.ID
 			break
 		}

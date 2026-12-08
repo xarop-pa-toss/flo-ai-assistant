@@ -507,10 +507,14 @@ func findModel(models []opencode.Model, id string) (opencode.Model, bool) {
 // hand — because a silent downgrade to a free model on every fallback would
 // make Flo quietly weaker than the operator asked for. If every candidate is
 // free, the cheapest of those is used rather than failing the turn.
+// isPaid reports whether a model bills anything. Free models are still valid
+// when selected explicitly, but they are skipped by every automatic choice.
+func isPaid(model opencode.Model) bool {
+	return model.PricingInput > 0 || model.PricingOutput > 0
+}
+
 func cheapestFeatured(models []opencode.Model) string {
-	paid := func(model opencode.Model) bool {
-		return model.PricingInput > 0 || model.PricingOutput > 0
-	}
+	paid := isPaid
 	candidates := make([]opencode.Model, 0, len(models))
 	for _, model := range models {
 		if model.ToolsSupported && model.Featured && paid(model) {

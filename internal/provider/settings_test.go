@@ -80,6 +80,10 @@ func catalogModel(id string, tools bool) opencode.Model {
 		OutputLimit:    8192,
 		MonthlyUsage:   map[string]float64{"go": 15},
 		ToolsSupported: tools,
+		// Paid by default: free models are fixtures written explicitly, so a
+		// generic catalog model never silently becomes the automatic choice.
+		PricingInput:  0.15,
+		PricingOutput: 0.60,
 	}
 }
 
@@ -365,6 +369,21 @@ func TestResolveFallbackOrdering(t *testing.T) {
 	fake.models = fullCatalog
 	if err := settings.RefreshCatalog(env.ctx); err != nil {
 		t.Fatalf("restore catalog: %v", err)
+	}
+
+	// A configured fallback that is free is skipped too: the exclusion is a
+	// property of automatic choice, not of one helper.
+	freeFallback := []string{"free"}
+	if _, err := settings.Update(env.ctx, Patch{Fallback: &freeFallback}, "u_owner"); err != nil {
+		t.Fatalf("set free fallback: %v", err)
+	}
+	env.cfg.OpenCodeFallbackModel = ""
+	selection, err = settings.Resolve(env.ctx, RoleChat)
+	if err != nil {
+		t.Fatalf("Resolve with a free configured fallback: %v", err)
+	}
+	if selection.Model != "cheap" {
+		t.Fatalf("selection model = %q, want cheap (free configured fallback skipped)", selection.Model)
 	}
 
 	// A resolvable primary clears the fallback state.

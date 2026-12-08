@@ -38,7 +38,8 @@ func main() {
 
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against FLO_ADDR and exit")
 	configCheck := flag.Bool("config-check", false, "load config, print it with secrets redacted, and exit")
-	probeModels := flag.Bool("probe-models", false, "probe every configured model (Gemini and the active OpenCode selection) and exit non-zero if any fails")
+	probeModels := flag.Bool("probe-models", false, "probe the configured text and Live models (Gemini and the active OpenCode selection) and exit non-zero if any fails; add -probe-media to cover the image and TTS models too")
+	probeMedia := flag.Bool("probe-media", false, "with -probe-models, also probe the image and TTS models (image generation is billable); ignored on its own")
 	telemetryReport := flag.Bool("telemetry-report", false, "print the local telemetry summary and exit (optional day count follows, e.g. -telemetry-report 1)")
 	flag.Parse()
 
@@ -61,7 +62,10 @@ func main() {
 			fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 			os.Exit(1)
 		}
-		okGemini := runModelProbes(cfg)
+		if !*probeMedia {
+			fmt.Fprintln(os.Stderr, "note: skipping the image and TTS probes (billable); add -probe-media to include them")
+		}
+		okGemini := runModelProbes(cfg, *probeMedia)
 		okOpenCode := runOpenCodeProbes(cfg)
 		if !okGemini || !okOpenCode {
 			os.Exit(1)
@@ -216,7 +220,10 @@ type modelProbe struct {
 // runModelProbes verifies each configured model accepts the call shape the app
 // uses. It prints one row per model, never the API key, and reports false if
 // any probe failed.
-func runModelProbes(cfg config.Config) bool {
+// runModelProbes checks every pinned model accepts the call shape the app
+// sends. Text and Live probes are effectively free; image generation is not,
+// so media probes are opt-in through -probe-media.
+func runModelProbes(cfg config.Config, withMedia bool) bool {
 	if strings.TrimSpace(cfg.GeminiAPIKey) == "" {
 		fmt.Fprintln(os.Stderr, "probe error: GEMINI_API_KEY is not set")
 		return false
@@ -226,10 +233,14 @@ func runModelProbes(cfg config.Config) bool {
 		{name: "chat", model: cfg.ChatModel, kind: gemini.ProbeText},
 		{name: "guest", model: cfg.GuestModel, kind: gemini.ProbeText},
 		{name: "search", model: cfg.SearchModel, kind: gemini.ProbeText},
-		{name: "image", model: cfg.ImageModel, kind: gemini.ProbeImage},
-		{name: "tts", model: cfg.TTSModel, kind: gemini.ProbeTTS},
-		{name: "live", model: cfg.LiveModel, live: true},
 	}
+	if withMedia {
+		probes = append(probes,
+			modelProbe{name: "image", model: cfg.ImageModel, kind: gemini.ProbeImage},
+			modelProbe{name: "tts", model: cfg.TTSModel, kind: gemini.ProbeTTS},
+		)
+	}
+	probes = append(probes, modelProbe{name: "live", model: cfg.LiveModel, live: true})
 
 	client := gemini.NewClient(cfg.GeminiAPIKey)
 	ok := true
