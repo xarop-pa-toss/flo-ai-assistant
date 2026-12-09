@@ -24,8 +24,8 @@ type Config struct {
 	GeminiAPIKey string
 	SearchModel  string
 	ImageModel   string
-	// MusicLibrary is the scanned local library; nil yields an empty one.
-	MusicLibrary     *music.Library
+	// MusicLibrary is the mutable local library index; nil yields an empty one.
+	MusicLibrary     *music.Index
 	MusicSources     []config.MusicSource
 	MusicCatalogue   *somafm.Catalogue
 	DefaultMusicGain float64

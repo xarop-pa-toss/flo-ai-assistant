@@ -19,14 +19,29 @@ import {
   readMusicList,
 } from "./music/detail";
 import { percentToGain } from "./music/gain";
+import {
+  acceptAudioFile,
+  isAudioUploadReady,
+  removeTrackRow,
+  toggleFavourite,
+} from "./music/library";
 import { documentTitle } from "./ui/documentTitle";
 import {
   CHAT_TIMEOUT_MS,
   ChatApiError,
+  MusicFavourite,
+  MusicLibraryPage,
+  MusicTrackRow,
+  addMusicFavourite,
   confirmTool,
+  deleteMusicTrack,
   invokeTool,
+  listMusicFavourites,
+  listMusicLibrary,
+  removeMusicFavourite,
   sendChatMessage,
   setMusicGain as postMusicGain,
+  uploadMusicTrack,
 } from "./api/client";
 import {
   LiveSessionStatus,
@@ -244,6 +259,7 @@ export default function App() {
     status: musicStatus,
     label: musicLabel,
     currentGain: musicCurrentGain,
+    sourceId: musicSourceId,
     gainPrompt: musicGainPrompt,
     countdown: musicCountdown,
     play: playMusic,
@@ -265,6 +281,18 @@ export default function App() {
   const [favouriteIds, setFavouriteIds] = useState<Set<string>>(
     () => new Set()
   );
+
+  // The expandable library panel. Everything is re-fetched on expand/refresh
+  // and cleared on lock, because a page belongs to one member only.
+  const [musicLibrary, setMusicLibrary] = useState<MusicLibraryPage | null>(
+    null
+  );
+  const [musicFavourites, setMusicFavourites] = useState<MusicFavourite[]>([]);
+  const [musicLibraryLoading, setMusicLibraryLoading] = useState(false);
+  const [musicLibraryError, setMusicLibraryError] = useState<string | null>(
+    null
+  );
+  const [musicUploading, setMusicUploading] = useState(false);
 
   // Refs for real-time audio & choppy animation loop to avoid stale closures
   const liveStatusRef = useRef<LiveSessionStatus>("idle");
@@ -713,6 +741,194 @@ export default function App() {
   );
 
   /**
+   * Load the member's library and favourites together: the panel shows the
+   * upload cap (`uploadMaxBytes`) and `canManage` from the same page as the
+   * rows, so splitting the two requests would let the panel render a stale
+   * permission. Guests and the lock screen never reach this.
+   */
+  /**
+   * Panel errors are shown in Portuguese even when the server answered in
+   * English: the codes are the contract, the sentences are ours.
+   */
+  const musicPanelError = useCallback((err: unknown): string => {
+    if (err instanceof ChatApiError) {
+      if (err.code === "not_found") {
+        return pt.music.notFound;
+      }
+      if (err.code === "unknown_source") {
+        return pt.music.unknownSource;
+      }
+      if (err.code === "uploads_disabled") {
+        return pt.music.uploadsDisabled;
+      }
+      return err.message;
+    }
+    return err instanceof Error ? err.message : pt.errors.unreachable;
+  }, []);
+
+  const handleRefreshMusicLibrary = useCallback(async () => {
+    if (authStatus !== "authorized") {
+      return;
+    }
+    const epoch = sessionEpochRef.current;
+    setMusicLibraryLoading(true);
+    setMusicLibraryError(null);
+    try {
+      const [page, favourites] = await Promise.all([
+        listMusicLibrary(),
+        listMusicFavourites(),
+      ]);
+      if (epoch !== sessionEpochRef.current) {
+        return;
+      }
+      setMusicLibrary(page);
+      setMusicFavourites(favourites);
+    } catch (err: unknown) {
+      if (epoch !== sessionEpochRef.current) {
+        return;
+      }
+      if (err instanceof SessionExpiredError) {
+        void refreshAuth();
+        return;
+      }
+      setMusicLibraryError(
+        err instanceof Error ? err.message : pt.errors.unreachable
+      );
+    } finally {
+      if (epoch === sessionEpochRef.current) {
+        setMusicLibraryLoading(false);
+      }
+    }
+  }, [authStatus, refreshAuth]);
+
+  /**
+   * Validate against the server's own cap before spending an upload: the
+   * browser's `accept` hint is advisory, and the server remains the authority
+   * (it can still answer 413/400/503).
+   */
+  const handleMusicUpload = useCallback(
+    async (file: File) => {
+      if (!musicLibrary) {
+        return;
+      }
+      if (!isAudioUploadReady(musicLibrary.uploadMaxBytes)) {
+        setErrorDetail({
+          message: pt.music.uploadsDisabled,
+          code: "uploads_disabled",
+        });
+        return;
+      }
+      const problem = acceptAudioFile(file, musicLibrary.uploadMaxBytes);
+      if (problem) {
+        setErrorDetail({
+          message: problem === "too_large" ? pt.music.tooLarge : pt.music.badType,
+          code: problem,
+        });
+        return;
+      }
+      const epoch = sessionEpochRef.current;
+      setMusicUploading(true);
+      setMusicLibraryError(null);
+      try {
+        await uploadMusicTrack(file);
+        if (epoch !== sessionEpochRef.current) {
+          return;
+        }
+        await handleRefreshMusicLibrary();
+      } catch (err: unknown) {
+        if (epoch !== sessionEpochRef.current) {
+          return;
+        }
+        if (err instanceof SessionExpiredError) {
+          void refreshAuth();
+          return;
+        }
+        setErrorDetail(
+          err instanceof ChatApiError
+            ? err.toDetail()
+            : {
+                message: err instanceof Error ? err.message : pt.errors.unreachable,
+              }
+        );
+      } finally {
+        if (epoch === sessionEpochRef.current) {
+          setMusicUploading(false);
+        }
+      }
+    },
+    [musicLibrary, handleRefreshMusicLibrary, refreshAuth, musicPanelError]
+  );
+
+  const handleMusicDeleteTrack = useCallback(
+    async (track: MusicTrackRow) => {
+      setMusicLibraryError(null);
+      try {
+        await deleteMusicTrack(track.id);
+        // Drop the row immediately so the list does not show a track the
+        // server has already forgotten; the refresh confirms the rest.
+        setMusicLibrary((prev) =>
+          prev
+            ? {
+                ...prev,
+                tracks: removeTrackRow(prev.tracks, track.id),
+                total: Math.max(0, prev.total - 1),
+              }
+            : prev
+        );
+        await handleRefreshMusicLibrary();
+      } catch (err: unknown) {
+        if (err instanceof SessionExpiredError) {
+          void refreshAuth();
+          return;
+        }
+        setMusicLibraryError(musicPanelError(err));
+      }
+    },
+    [handleRefreshMusicLibrary, refreshAuth]
+  );
+
+  /**
+   * Optimistic star/chip toggle: the panel flips before the POST settles, and
+   * a failure restores the previous list so the UI never claims a favourite
+   * the server rejected (for example `unknown_source`).
+   */
+  const handleMusicToggleFavourite = useCallback(
+    async (fav: MusicFavourite) => {
+      const previous = musicFavourites;
+      const adding = !previous.some((item) => item.source === fav.source);
+      setMusicFavourites(toggleFavourite(previous, fav));
+      setMusicLibraryError(null);
+      try {
+        if (adding) {
+          await addMusicFavourite(fav.source);
+        } else {
+          await removeMusicFavourite(fav.source);
+        }
+      } catch (err: unknown) {
+        setMusicFavourites(previous);
+        if (err instanceof SessionExpiredError) {
+          void refreshAuth();
+          return;
+        }
+        setMusicLibraryError(musicPanelError(err));
+      }
+    },
+    [musicFavourites, refreshAuth]
+  );
+
+  /** A row's play button reuses the tool result path, transcript included. */
+  const handleMusicPlayTrack = useCallback(
+    (track: MusicTrackRow) => {
+      void playMusicSource(track.id).catch((err: unknown) => {
+        setMusicLibraryError(
+          err instanceof Error ? err.message : pt.music.error
+        );
+      });
+    },
+    [playMusicSource]
+  );
+
+  /**
    * Non-conversational transcript line. Tool-role entries are display-only and
    * filtered out of the next /api/chat payload.
    */
@@ -1005,6 +1221,11 @@ export default function App() {
     resolvedRequestsRef.current.clear();
     musicHandledRequestsRef.current.clear();
     setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setMusicLibrary(null);
+    setMusicFavourites([]);
+    setMusicLibraryError(null);
+    setMusicLibraryLoading(false);
+    setMusicUploading(false);
     confirmingRef.current = false;
     void lockAuth();
   }, [closeOutputAudioSystem, lockAuth, stopLiveSession, cancelMusicGainSave]);
@@ -1036,6 +1257,11 @@ export default function App() {
     resolvedRequestsRef.current.clear();
     musicHandledRequestsRef.current.clear();
     setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setMusicLibrary(null);
+    setMusicFavourites([]);
+    setMusicLibraryError(null);
+    setMusicLibraryLoading(false);
+    setMusicUploading(false);
   }, [closeOutputAudioSystem, isAuthorized, stopLiveSession, cancelMusicGainSave]);
 
   // A different member (or guest) owns the screen now: music must not carry over.
@@ -1595,6 +1821,28 @@ export default function App() {
           isAuthorized ? handleMusicGainChange : handleLockedMusicGainChange
         }
         onStop={stopMusic}
+        library={authStatus === "authorized" ? musicLibrary : null}
+        favourites={musicFavourites}
+        libraryLoading={musicLibraryLoading}
+        libraryError={musicLibraryError}
+        uploading={musicUploading}
+        onRefreshLibrary={
+          authStatus === "authorized" ? handleRefreshMusicLibrary : undefined
+        }
+        onUpload={authStatus === "authorized" ? handleMusicUpload : undefined}
+        onDeleteTrack={
+          authStatus === "authorized" ? handleMusicDeleteTrack : undefined
+        }
+        onPlayTrack={
+          authStatus === "authorized" ? handleMusicPlayTrack : undefined
+        }
+        onToggleFavourite={
+          authStatus === "authorized" ? handleMusicToggleFavourite : undefined
+        }
+        onRemoveFavourite={
+          authStatus === "authorized" ? handleMusicToggleFavourite : undefined
+        }
+        currentSource={musicSourceId}
       />
     ) : null;
 

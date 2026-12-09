@@ -62,11 +62,18 @@ export interface MusicPlayDetail {
   defaultGain?: number;
   /** The member's stored level (0..1); absent for guests/older servers. */
   currentGain?: number;
+  /**
+   * Configured stream id for a radio station; absent for library files, which
+   * is also what tells the strip whether a favourite star applies.
+   */
+  source?: { id?: string; label?: string };
 }
 
 export interface UseMusicPlayerResult {
   status: MusicStatus;
   label: string;
+  /** Configured stream id of what plays, or null for a library file. */
+  sourceId: string | null;
   /** Fraction 0..1, formatted as a percentage by the caller. */
   currentGain: number;
   /** Fraction 0..1, formatted as a percentage by the caller. */
@@ -145,6 +152,15 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
   if (serverGain !== null) {
     detail.currentGain = serverGain;
   }
+  const source = record.source;
+  if (typeof source === "object" && source !== null) {
+    const ref = source as Record<string, unknown>;
+    const id = typeof ref.id === "string" ? ref.id.trim() : "";
+    const sourceLabel = typeof ref.label === "string" ? ref.label : undefined;
+    if (id) {
+      detail.source = sourceLabel ? { id, label: sourceLabel } : { id };
+    }
+  }
   return detail;
 }
 
@@ -158,6 +174,9 @@ function createAudioElement(): HTMLAudioElement {
 export function useMusicPlayer(): UseMusicPlayerResult {
   const [status, setStatus] = useState<MusicStatus>("idle");
   const [label, setLabel] = useState("");
+  // Configured stream id of what is playing, or null for a library file: only
+  // stations can be favourited, and the star lives on the strip for that.
+  const [sourceId, setSourceId] = useState<string | null>(null);
   const [currentGain, setCurrentGain] = useState(DEFAULT_GAIN);
   const [defaultGain, setDefaultGain] = useState(DEFAULT_GAIN);
   const [gainPrompt, setGainPromptState] = useState<MusicGainPrompt | null>(
@@ -319,6 +338,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       pendingPlayRef.current = null;
       pendingActionRef.current = null;
       setLabel(detail.label?.trim() ?? "");
+      setSourceId(detail.source?.id?.trim() || null);
       setDefaultGain(nextDefault);
 
       // A server-supplied level is the member's own stored choice: adopt it
@@ -377,6 +397,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     setGainPrompt(null);
     setStatus("idle");
     setLabel("");
+    setSourceId(null);
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -502,6 +523,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
   return {
     status,
     label,
+    sourceId,
     currentGain,
     defaultGain,
     gainPrompt,

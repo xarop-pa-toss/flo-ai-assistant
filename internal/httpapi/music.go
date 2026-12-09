@@ -108,7 +108,7 @@ func requireTrackSession(st *store.Store) gin.HandlerFunc {
 // NewMusicTrackHandler serves GET /api/music/track/:id with Range support. It
 // requires the signed token minted by music.play: the token binds the track,
 // user, and device and expires after musiclib.TrackTokenTTL.
-func NewMusicTrackHandler(library *musiclib.Library, tokenKey []byte) gin.HandlerFunc {
+func NewMusicTrackHandler(library *musiclib.Index, tokenKey []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		sess, ok := SessionFrom(c)
 		if !ok {
@@ -120,7 +120,8 @@ func NewMusicTrackHandler(library *musiclib.Library, tokenKey []byte) gin.Handle
 			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
 			return
 		}
-		track, ok := library.Resolve(trackID)
+		snapshot := library.Snapshot()
+		track, ok := snapshot.Resolve(trackID)
 		if !ok {
 			writeAPIError(c, http.StatusNotFound, "not_found", "track not found")
 			return
@@ -128,6 +129,6 @@ func NewMusicTrackHandler(library *musiclib.Library, tokenKey []byte) gin.Handle
 		// Private: one household's copy must not land in a shared cache.
 		c.Header("Cache-Control", "private, max-age=60")
 		c.Header("Accept-Ranges", "bytes")
-		library.Serve(c.Writer, c.Request, track)
+		snapshot.Serve(c.Writer, c.Request, track)
 	}
 }

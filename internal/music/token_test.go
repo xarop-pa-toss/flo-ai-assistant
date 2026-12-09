@@ -46,7 +46,7 @@ func TestTrackTokenRejectsEverythingElse(t *testing.T) {
 		{"wrong device", token, "trk_1", "u_owner", "dev_wife", time.Now()},
 		{"expired", token, "trk_1", "u_owner", "dev_owner", expiry},
 		{"tampered payload", "A" + token[1:], "trk_1", "u_owner", "dev_owner", time.Now()},
-		{"tampered signature", token[:len(token)-1] + differentLastByte(token), "trk_1", "u_owner", "dev_owner", time.Now()},
+		{"tampered signature", tamperedSignature(token), "trk_1", "u_owner", "dev_owner", time.Now()},
 		{"truncated", token[:len(token)/2], "trk_1", "u_owner", "dev_owner", time.Now()},
 		{"empty", "", "trk_1", "u_owner", "dev_owner", time.Now()},
 		{"oversized", strings.Repeat("a", 2048), "trk_1", "u_owner", "dev_owner", time.Now()},
@@ -88,12 +88,19 @@ func TestTrackTokenKeyIsDomainSeparated(t *testing.T) {
 	}
 }
 
-// differentLastByte flips the final signature character so the HMAC no longer
-// matches while the token stays well-formed.
-func differentLastByte(token string) string {
-	last := token[len(token)-1]
-	if last == 'A' {
-		return "B"
+// tamperedSignature flips the first signature character, which carries six
+// significant bits, so the decoded HMAC no longer matches while the token
+// stays well-formed. The final character is unsafe to flip: it encodes only
+// two significant bits plus padding, so one substitution can decode to the
+// same bytes.
+func tamperedSignature(token string) string {
+	sep := strings.LastIndexByte(token, '.')
+	if sep < 0 || sep == len(token)-1 {
+		return token + "x"
 	}
-	return "A"
+	replacement := byte('A')
+	if token[sep+1] == 'A' {
+		replacement = 'B'
+	}
+	return token[:sep+1] + string(replacement) + token[sep+2:]
 }

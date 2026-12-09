@@ -42,12 +42,12 @@ type queryCandidate struct {
 // checked first for an exact/prefix hit, because asking for a file by name is
 // unambiguous; SomaFM tags then fill in mood and genre requests. The library
 // is member-only: a guest sees streams, never a member's private filenames.
-func (t *Play) candidates(query string, actor auth.AuthSession) []queryCandidate {
+func (t *Play) candidates(lib *musiclib.Library, query string, actor auth.AuthSession) []queryCandidate {
 	folded := somafm.Fold(strings.TrimSpace(query))
 	out := make([]queryCandidate, 0, 8)
 
-	if t.Library != nil && actor.Role != auth.RoleGuest {
-		for _, track := range t.Library.Search(query) {
+	if actor.Role != auth.RoleGuest {
+		for _, track := range lib.Search(query) {
 			out = append(out, queryCandidate{
 				confidence: trackConfidence(folded, track),
 				kind:       "track",

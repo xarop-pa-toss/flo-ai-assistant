@@ -26,7 +26,7 @@ type NowPlayingInput struct {
 // that the source cannot be inspected.
 type NowPlaying struct {
 	Catalogue *somafm.Catalogue
-	Library   *musiclib.Library
+	Library   *musiclib.Index
 	Sources   []config.MusicSource
 }
 
@@ -59,8 +59,9 @@ func (t *NowPlaying) Run(ctx context.Context, in NowPlayingInput, actor auth.Aut
 	if !strings.HasPrefix(strings.ToLower(sourceID), "somafm-") {
 		// The local library is member-only: a guest must not confirm that a
 		// file exists, even through an unsupported-source answer.
-		if t.Library != nil && actor.Role != auth.RoleGuest {
-			if track, ok := t.Library.Resolve(sourceID); ok {
+		lib := t.Library.Snapshot()
+		if actor.Role != auth.RoleGuest {
+			if track, ok := lib.Resolve(sourceID); ok {
 				return t.unsupported(lang, sourceID, track.Title)
 			}
 		}

@@ -51,6 +51,8 @@ const (
 	// a policy value, not a per-user preference: the UI applies it on the
 	// first music request unless the actor chooses their stored gain.
 	DefaultMusicGain = 0.25
+	// DefaultMusicUploadMB caps a browser upload, and 0 disables uploads.
+	DefaultMusicUploadMB = 200
 	// DefaultMusicAllowHTTP keeps stream sources https-only unless the
 	// operator explicitly opts into a plain-http station.
 	DefaultMusicAllowHTTP = false
@@ -126,6 +128,9 @@ type Config struct {
 	// typed path, which has an approval surface.
 	LiveTools bool
 	MusicDir  string
+	// MusicUploadMaxBytes is the browser upload cap in bytes; 0 disables the
+	// owner upload endpoint.
+	MusicUploadMaxBytes int64
 	// MusicDefaultGain is the default playback gain in [0,1]; the percent
 	// shown to users is round(MusicDefaultGain*100).
 	MusicDefaultGain float64
@@ -183,6 +188,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
 	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
 	cfg.MusicDir = envOrDefault(lookup, "FLO_MUSIC_DIR", DefaultMusicDir)
+	cfg.MusicUploadMaxBytes = int64(DefaultMusicUploadMB) << 20
 	cfg.MusicDefaultGain = DefaultMusicGain
 	cfg.MusicAllowHTTP = DefaultMusicAllowHTTP
 	cfg.MusicSomaFMEnabled = DefaultSomaFMEnabled
@@ -239,6 +245,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			d = MaxAdminElevationTTL
 		}
 		cfg.AdminElevationTTL = d
+	}
+
+	if rawUpload, ok := lookup("FLO_MUSIC_UPLOAD_MB"); ok && strings.TrimSpace(rawUpload) != "" {
+		mb, err := strconv.ParseInt(strings.TrimSpace(rawUpload), 10, 64)
+		if err != nil || mb < 0 {
+			return Config{}, errors.New("FLO_MUSIC_UPLOAD_MB must be a non-negative integer (0 disables uploads)")
+		}
+		cfg.MusicUploadMaxBytes = mb << 20
 	}
 
 	if rawGain, ok := lookup("FLO_DEFAULT_MUSIC_GAIN"); ok && strings.TrimSpace(rawGain) != "" {

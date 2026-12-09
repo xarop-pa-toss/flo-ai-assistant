@@ -301,7 +301,7 @@ func TestSomaFMGuestNeverSeesLocalTracks(t *testing.T) {
 	catalogue := somafm.New(somafm.Config{Enabled: true})
 	r := tools.NewRegistry()
 	music.Register(r, music.Config{
-		Library:     musiclib.Scan(dir),
+		Library:     musiclib.NewIndex(dir),
 		Sources:     testSources,
 		Catalogue:   catalogue,
 		DefaultGain: config.DefaultMusicGain,

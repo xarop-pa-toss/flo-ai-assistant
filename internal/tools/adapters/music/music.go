@@ -138,7 +138,7 @@ type PlayInput struct {
 // Play resolves one stream or library track for the browser to play. It is a
 // read: nothing is written, so it never needs confirmation.
 type Play struct {
-	Library     *musiclib.Library
+	Library     *musiclib.Index
 	Sources     []config.MusicSource
 	Catalogue   *somafm.Catalogue
 	DefaultGain float64
@@ -167,6 +167,9 @@ type playDetail struct {
 
 func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
+	// One snapshot per call: an upload or delete is visible on the next turn,
+	// never halfway through this one.
+	lib := t.Library.Snapshot()
 	// The browser applies the server-owned level; defaultGain stays published
 	// for a fresh playback where no level has been stored yet.
 	def := t.DefaultGain
@@ -214,7 +217,7 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 			return adaptutil.Error(ToolPlay, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
 				lingo.T(lang, "Diz-me entre duas letras e uma frase curta do que queres ouvir.", "Give me between two letters and a short phrase of what you want to hear.")), nil
 		}
-		candidates := t.candidates(query, actor)
+		candidates := t.candidates(lib, query, actor)
 		if len(candidates) == 0 {
 			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("no track or station matching %q", query),
 				lingo.T(lang, "Não encontrei essa música nem essa estação.", "I couldn't find that track or station.")), nil
@@ -398,7 +401,7 @@ func (*Stop) Run(ctx context.Context, _ StopInput, _ auth.AuthSession) (tools.To
 // Config wires the music tools to the scanned library and the configured
 // stations. DataKey is the deployment key the track URL tokens derive from.
 type Config struct {
-	Library     *musiclib.Library
+	Library     *musiclib.Index
 	Sources     []config.MusicSource
 	Catalogue   *somafm.Catalogue
 	DefaultGain float64

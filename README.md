@@ -105,6 +105,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |
 | `FLO_MUSIC_DIR` | No | Directory scanned at startup for playable audio (`.mp3 .m4a .aac .ogg .oga .flac .wav`, recursive, max 5,000 tracks / 200 MB each), default `./data/music`; a missing directory is an empty library, not an error |
+| `FLO_MUSIC_UPLOAD_MB` | No | Largest file the owner may upload from the browser panel, default `200`; `0` disables uploads |
 | `FLO_DEFAULT_MUSIC_GAIN` | No | Default playback gain in [0,1] (percent shown is `round(gain*100)`), default `0.25`; out of range fails startup |
 | `FLO_MUSIC_SOURCES` | No | JSON array of `{"id","label","url"}` radio streams, default TSF + Rádio Comercial; ids match `^[a-z0-9-]{1,32}$` and are unique, labels are 1-60 characters, URLs must be `https` unless `FLO_MUSIC_ALLOW_HTTP=true` |
 | `FLO_MUSIC_ALLOW_HTTP` | No | Allow `http://` stream sources for a LAN station, default `false` |
@@ -138,6 +139,10 @@ proxies audio.
   recursively, skipping symlinks, files over 200 MB, and anything past 5,000 tracks.
   Track ids are `sha256(relative path)[:16]`, so they survive restarts; `GET
   /api/music/track/{id}` serves them to signed-in members only.
+- **Panel.** Members list the library and their favourites from the UI; the
+  owner can upload a file (up to `FLO_MUSIC_UPLOAD_MB`, default 200 MB, `0`
+  disables) or delete one, and the index reloads so `music.play` sees the
+  change on the next turn.
 - **Streams.** `FLO_MUSIC_SOURCES` is a JSON array of `{"id","label","url"}`; the
   default is TSF and Rádio Comercial. `GET /api/music/sources` returns ids and
   labels only — URLs never reach the browser until the model asks to play one.

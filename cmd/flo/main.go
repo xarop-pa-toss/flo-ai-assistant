@@ -167,7 +167,7 @@ func main() {
 		log.Printf("somafm: serving %d channels as somafm-* sources (refresh %s)", catalogue.Len(), cfg.MusicSomaFMRefresh)
 	}
 
-	library := musiclib.Scan(cfg.MusicDir)
+	library := musiclib.NewIndex(cfg.MusicDir)
 	registry := adapters.NewRegistry(adapters.Config{
 		GeminiAPIKey:     cfg.GeminiAPIKey,
 		SearchModel:      cfg.SearchModel,

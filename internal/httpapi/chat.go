@@ -65,10 +65,10 @@ type RouterDeps struct {
 	// ProviderSettings drives the owner settings panel. A nil value makes the
 	// /api/settings routes answer 503 provider_unavailable.
 	ProviderSettings *provider.Settings
-	// MusicLibrary is the scanned local audio library. It is injected by
+	// MusicLibrary is the mutable local audio library. It is injected by
 	// cmd/flo; a nil library makes track requests 404 and music.play fall back
 	// to streams.
-	MusicLibrary *music.Library
+	MusicLibrary *music.Index
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

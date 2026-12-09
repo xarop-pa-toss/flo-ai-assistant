@@ -588,6 +588,227 @@ export async function setMusicGain(gain: number): Promise<number> {
   return Math.min(1, Math.max(0, stored));
 }
 
+/** One audio file in the member's library, as the server reports it. */
+export interface MusicTrackRow {
+  id: string;
+  title: string;
+  artist: string;
+  sizeBytes: number;
+}
+
+/** One page of the library plus the limits the panel needs to render itself. */
+export interface MusicLibraryPage {
+  tracks: MusicTrackRow[];
+  total: number;
+  uploadMaxBytes: number;
+  canManage: boolean;
+}
+
+/** A saved station/stream, keyed by its source id. */
+export interface MusicFavourite {
+  source: string;
+  label: string;
+}
+
+/**
+ * Typed failures keep their server code (`file_too_large`, `admin_forbidden`, …)
+ * so the panel can caption the exact reason; an expired session still crosses
+ * into `SessionExpiredError` like every other call.
+ */
+function throwMusicError(payload: unknown, status: number): never {
+  const error = extractChatError(payload, status);
+  if (error.code === "unauthenticated" || error.code === "device_mismatch") {
+    throw new SessionExpiredError(error.code, error.message, status);
+  }
+  throw error;
+}
+
+function normalizeMusicTrack(value: unknown): MusicTrackRow | null {
+  const record = asRecord(value);
+  const id = asNonEmptyString(record?.id);
+  if (!id) {
+    return null;
+  }
+  return {
+    id,
+    title: asNonEmptyString(record?.title) ?? id,
+    artist: asNonEmptyString(record?.artist) ?? "",
+    sizeBytes: asFiniteNumber(record?.sizeBytes),
+  };
+}
+
+function normalizeMusicFavourite(value: unknown): MusicFavourite | null {
+  const record = asRecord(value);
+  const source = asNonEmptyString(record?.source);
+  if (!source) {
+    return null;
+  }
+  return {
+    source,
+    label: asNonEmptyString(record?.label) ?? source,
+  };
+}
+
+function normalizeMusicTracks(value: unknown): MusicTrackRow[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const rows: MusicTrackRow[] = [];
+  for (const item of value) {
+    const row = normalizeMusicTrack(item);
+    if (row) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/** The member's audio library. Guests get 403 `guest_forbidden`. */
+export async function listMusicLibrary(): Promise<MusicLibraryPage> {
+  const response = await fetch("/api/music/library", {
+    method: "GET",
+    headers: { "X-Flo-Device": getDeviceId() },
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    throwMusicError(payload, response.status);
+  }
+
+  const data = asRecord(payload);
+  if (!data || !Array.isArray(data.tracks)) {
+    throw new ChatApiError(pt.errors.invalidToolResponse, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+
+  return {
+    tracks: normalizeMusicTracks(data.tracks),
+    total: asFiniteNumber(data.total),
+    uploadMaxBytes: asFiniteNumber(data.uploadMaxBytes),
+    canManage: asBoolean(data.canManage),
+  };
+}
+
+/**
+ * Upload one audio file. The browser sets the multipart boundary, so no
+ * `Content-Type` header is written here; the device header keeps the session
+ * binding the same as every other member call.
+ */
+export async function uploadMusicTrack(file: File): Promise<MusicTrackRow> {
+  const body = new FormData();
+  body.append("file", file);
+
+  const response = await fetch("/api/music/library", {
+    method: "POST",
+    headers: { "X-Flo-Device": getDeviceId() },
+    body,
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    throwMusicError(payload, response.status);
+  }
+
+  const track = normalizeMusicTrack(asRecord(payload)?.track);
+  if (!track) {
+    throw new ChatApiError(pt.errors.invalidToolResponse, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+  return track;
+}
+
+/** Remove one owned track; 204 carries no body. */
+export async function deleteMusicTrack(id: string): Promise<void> {
+  const response = await fetch(
+    `/api/music/library/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: { "X-Flo-Device": getDeviceId() },
+      credentials: "same-origin",
+    }
+  );
+
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    throwMusicError(payload, response.status);
+  }
+}
+
+/** The member's saved music favourites. */
+export async function listMusicFavourites(): Promise<MusicFavourite[]> {
+  const response = await fetch("/api/music/favourites", {
+    method: "GET",
+    headers: { "X-Flo-Device": getDeviceId() },
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    throwMusicError(payload, response.status);
+  }
+
+  const data = asRecord(payload);
+  if (!data || !Array.isArray(data.favourites)) {
+    throw new ChatApiError(pt.errors.invalidToolResponse, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+
+  const favourites: MusicFavourite[] = [];
+  for (const item of data.favourites) {
+    const favourite = normalizeMusicFavourite(item);
+    if (favourite) {
+      favourites.push(favourite);
+    }
+  }
+  return favourites;
+}
+
+/** Save a station/stream; 400 `unknown_source` keeps its code. */
+export async function addMusicFavourite(source: string): Promise<void> {
+  const response = await fetch("/api/music/favourites", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flo-Device": getDeviceId(),
+    },
+    body: JSON.stringify({ source }),
+    credentials: "same-origin",
+  });
+
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    throwMusicError(payload, response.status);
+  }
+}
+
+/** Remove a saved station/stream; the server treats a repeat as success. */
+export async function removeMusicFavourite(source: string): Promise<void> {
+  const response = await fetch(
+    `/api/music/favourites/${encodeURIComponent(source)}`,
+    {
+      method: "DELETE",
+      headers: { "X-Flo-Device": getDeviceId() },
+      credentials: "same-origin",
+    }
+  );
+
+  if (!response.ok) {
+    const payload = await parseJsonSafely(response);
+    throwMusicError(payload, response.status);
+  }
+}
+
 export function buildLiveWebSocketUrl(
   loc: Pick<Location, "protocol" | "host"> = window.location
 ): string {

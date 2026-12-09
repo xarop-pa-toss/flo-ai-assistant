@@ -49,8 +49,8 @@ func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64
 	if err := os.WriteFile(path, []byte("bytes"), 0o644); err != nil {
 		t.Fatalf("write track: %v", err)
 	}
-	library := musiclib.Scan(dir)
-	track := library.Tracks()[0]
+	library := musiclib.NewIndex(dir)
+	track := library.Snapshot().Tracks()[0]
 
 	r := tools.NewRegistry()
 	music.Register(r, music.Config{
@@ -144,7 +144,7 @@ func TestPlayTrackWithoutArtistIsQuoted(t *testing.T) {
 	}
 	r := tools.NewRegistry()
 	music.Register(r, music.Config{
-		Library: musiclib.Scan(dir), Sources: testSources, DefaultGain: 0.25,
+		Library: musiclib.NewIndex(dir), Sources: testSources, DefaultGain: 0.25,
 		Store: repo, DataKey: playDataKey,
 	})
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}

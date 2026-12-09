@@ -18,7 +18,11 @@ import (
 )
 
 // newMusicTestEnv extends the auth fixture with a scanned two-track library.
-func newMusicTestEnv(t *testing.T) (*authTestEnv, *musiclib.Library) {
+func newMusicTestEnv(t *testing.T) (*authTestEnv, *musiclib.Index) {
+	return newMusicTestEnvWithUploads(t, 1<<20)
+}
+
+func newMusicTestEnvWithUploads(t *testing.T, uploadMaxBytes int64) (*authTestEnv, *musiclib.Index) {
 	t.Helper()
 	env := newAuthTestEnv(t)
 	dir := t.TempDir()
@@ -28,9 +32,10 @@ func newMusicTestEnv(t *testing.T) (*authTestEnv, *musiclib.Library) {
 	if err := os.WriteFile(filepath.Join(dir, "Other.flac"), []byte("flac-bytes"), 0o644); err != nil {
 		t.Fatalf("write track: %v", err)
 	}
-	library := musiclib.Scan(dir)
+	library := musiclib.NewIndex(dir)
 	env.cfg.MusicDir = dir
 	env.cfg.MusicDefaultGain = config.DefaultMusicGain
+	env.cfg.MusicUploadMaxBytes = uploadMaxBytes
 	env.cfg.MusicSources = []config.MusicSource{
 		{ID: "tsf", Label: "TSF", URL: "https://directo.tsf.pt/tsfdirecto.mp3"},
 		{ID: "comercial", Label: "Rádio Comercial", URL: "https://stream-icy.bauermedia.pt/comercial.aac"},
@@ -117,13 +122,13 @@ func TestMusicTrackServesRange(t *testing.T) {
 	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
 
 	var track musiclib.Track
-	for _, candidate := range library.Tracks() {
+	for _, candidate := range library.Snapshot().Tracks() {
 		if candidate.Title == "Song" {
 			track = candidate
 		}
 	}
 	if track.ID == "" {
-		t.Fatalf("fixture library has no Song track: %+v", library.Tracks())
+		t.Fatalf("fixture library has no Song track: %+v", library.Snapshot().Tracks())
 	}
 
 	// The browser plays audio.src, so the device header is absent on purpose:
@@ -155,7 +160,7 @@ func TestMusicTrackGuestForbidden(t *testing.T) {
 		"deviceId": "guest-device", "mode": "open",
 	}, nil, "")
 	cookie := findCookie(t, guest, httpapi.SessionCookieName)
-	track := library.Tracks()[0]
+	track := library.Snapshot().Tracks()[0]
 
 	rec := musicRequest(env, "/api/music/track/"+track.ID, cookie, "guest-device", nil)
 	if rec.Code != http.StatusForbidden {
@@ -212,7 +217,7 @@ func TestMusicTrackTokenRejectsBadProof(t *testing.T) {
 	env, library := newMusicTestEnv(t)
 	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
 	var track musiclib.Track
-	for _, candidate := range library.Tracks() {
+	for _, candidate := range library.Snapshot().Tracks() {
 		if candidate.Title == "Song" {
 			track = candidate
 		}
