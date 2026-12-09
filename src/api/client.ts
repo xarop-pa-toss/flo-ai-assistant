@@ -180,10 +180,14 @@ export async function sendChatMessage(
     credentials: "same-origin",
   });
 
-  const payload = await parseJsonSafely(response);
-
+  // The body may be read exactly once: an error is always plain JSON, a
+  // successful call is either NDJSON (streaming) or one JSON document. Reading
+  // eagerly for both branches locked the stream and broke every streamed reply.
   if (!response.ok) {
-    const error = extractChatError(payload, response.status);
+    const error = extractChatError(
+      await parseJsonSafely(response),
+      response.status
+    );
     if (
       error.code === "unauthenticated" ||
       error.code === "device_mismatch"
@@ -201,7 +205,7 @@ export async function sendChatMessage(
     return readChatStream(response, options.onReply);
   }
 
-  const data = asRecord(payload);
+  const data = asRecord(await parseJsonSafely(response));
   if (!data) {
     throw new ChatApiError(pt.errors.invalidChatResponse, {
       status: response.status,
