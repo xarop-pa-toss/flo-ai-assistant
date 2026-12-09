@@ -31,6 +31,17 @@ const (
 	searchLimit = 20
 )
 
+// Library display names for files outside the artists/<artist>/<album>/
+// layout. They are user-visible, so they stay in Portuguese.
+const (
+	// UnknownArtist is the artist shown for flat or legacy files.
+	UnknownArtist = "Sem artista"
+	// UnknownAlbum is the album shown for flat or legacy files.
+	UnknownAlbum = "Sem álbum"
+	// ArtistsDir is the on-disk root of the nested library layout.
+	ArtistsDir = "artists"
+)
+
 // audioExtensions is the playable set, matched case-insensitively.
 var audioExtensions = map[string]struct{}{
 	".mp3":  {},
@@ -48,17 +59,31 @@ type Track struct {
 	ID      string
 	Title   string
 	Artist  string
+	Album   string
 	AbsPath string
 	Size    int64
 	ModTime time.Time
 }
 
+// Album groups one album directory's tracks.
+type Album struct {
+	Name   string
+	Tracks []Track
+}
+
+// Artist groups one artist directory's albums.
+type Artist struct {
+	Name   string
+	Albums []Album
+}
+
 // Library is an immutable after Scan index. Reads are lock-free for callers
 // because the maps and slice are never mutated after construction.
 type Library struct {
-	dir    string
-	tracks []Track
-	byID   map[string]Track
+	dir     string
+	tracks  []Track
+	byID    map[string]Track
+	artists []Artist
 }
 
 // Scan indexes dir (recursively) and returns a Library. A missing or
@@ -129,7 +154,8 @@ func Scan(dir string) *Library {
 			Size:    fileInfo.Size(),
 			ModTime: fileInfo.ModTime(),
 		}
-		track.Title, track.Artist = splitArtistTitle(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())))
+		track.Title = strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
+		track.Artist, track.Album = libraryLocation(rel)
 		lib.tracks = append(lib.tracks, track)
 		lib.byID[track.ID] = track
 		return nil
@@ -146,7 +172,63 @@ func Scan(dir string) *Library {
 		}
 		return lib.tracks[i].ID < lib.tracks[j].ID
 	})
+	lib.artists = buildArtists(lib.tracks)
 	return lib
+}
+
+// libraryLocation maps a slash-relative path to its display artist and album.
+// Only exactly artists/<artist>/<album>/<file> uses the directory names;
+// everything else is the flat/legacy fallback, with no tag parsing.
+func libraryLocation(rel string) (artist, album string) {
+	parts := strings.Split(rel, "/")
+	if len(parts) == 4 && parts[0] == ArtistsDir && parts[1] != "" && parts[2] != "" {
+		return parts[1], parts[2]
+	}
+	return UnknownArtist, UnknownAlbum
+}
+
+// buildArtists groups title-sorted tracks into a sorted artist/album tree.
+func buildArtists(tracks []Track) []Artist {
+	if len(tracks) == 0 {
+		return nil
+	}
+	artists := make([]Artist, 0, 8)
+	artistIndex := make(map[string]int, 8)
+	albumIndex := make(map[string]int, 8)
+	for _, track := range tracks {
+		key := track.Artist
+		i, ok := artistIndex[key]
+		if !ok {
+			i = len(artists)
+			artistIndex[key] = i
+			artists = append(artists, Artist{Name: track.Artist})
+		}
+		albumKey := key + "\x00" + track.Album
+		a, ok := albumIndex[albumKey]
+		if !ok {
+			a = len(artists[i].Albums)
+			albumIndex[albumKey] = a
+			artists[i].Albums = append(artists[i].Albums, Album{Name: track.Album})
+		}
+		artists[i].Albums[a].Tracks = append(artists[i].Albums[a].Tracks, track)
+	}
+	sort.SliceStable(artists, func(i, j int) bool {
+		left, right := fold(artists[i].Name), fold(artists[j].Name)
+		if left != right {
+			return left < right
+		}
+		return artists[i].Name < artists[j].Name
+	})
+	for i := range artists {
+		sort.SliceStable(artists[i].Albums, func(a, b int) bool {
+			left, right := fold(artists[i].Albums[a].Name), fold(artists[i].Albums[b].Name)
+			if left != right {
+				return left < right
+			}
+			return artists[i].Albums[a].Name < artists[i].Albums[b].Name
+		})
+	}
+	return artists
 }
 
 // Len reports how many tracks were indexed.
@@ -176,9 +258,28 @@ func (l *Library) Resolve(id string) (Track, bool) {
 	return track, ok
 }
 
-// Search matches a case/accent-insensitive substring of title or artist and
-// ranks exact title, title prefix, artist prefix, then substring. At most
-// searchLimit tracks are returned.
+// Artists returns the artist/album tree sorted by name, with each album's
+// tracks in title order. Files outside artists/<artist>/<album>/ appear under
+// UnknownArtist/UnknownAlbum.
+func (l *Library) Artists() []Artist {
+	if l == nil {
+		return nil
+	}
+	out := make([]Artist, len(l.artists))
+	for i, artist := range l.artists {
+		out[i] = Artist{Name: artist.Name, Albums: make([]Album, len(artist.Albums))}
+		for j, album := range artist.Albums {
+			tracks := make([]Track, len(album.Tracks))
+			copy(tracks, album.Tracks)
+			out[i].Albums[j] = Album{Name: album.Name, Tracks: tracks}
+		}
+	}
+	return out
+}
+
+// Search matches a case/accent-insensitive substring of title, artist, or
+// album and ranks exact title, title prefix, artist/album prefix, then
+// substring. At most searchLimit tracks are returned.
 func (l *Library) Search(query string) []Track {
 	if l == nil {
 		return nil
@@ -193,7 +294,7 @@ func (l *Library) Search(query string) []Track {
 	}
 	matches := make([]match, 0, searchLimit)
 	for _, track := range l.tracks {
-		title, artist := fold(track.Title), fold(track.Artist)
+		title, artist, album := fold(track.Title), fold(track.Artist), fold(track.Album)
 		rank := -1
 		switch {
 		case title == q:
@@ -202,7 +303,9 @@ func (l *Library) Search(query string) []Track {
 			rank = 1
 		case artist != "" && strings.HasPrefix(artist, q):
 			rank = 2
-		case strings.Contains(title, q) || strings.Contains(artist, q):
+		case album != "" && strings.HasPrefix(album, q):
+			rank = 2
+		case strings.Contains(title, q) || strings.Contains(artist, q) || strings.Contains(album, q):
 			rank = 3
 		}
 		if rank >= 0 {
@@ -239,19 +342,6 @@ func (l *Library) Serve(w http.ResponseWriter, r *http.Request, track Track) {
 func trackID(relSlashPath string) string {
 	sum := sha256.Sum256([]byte(relSlashPath))
 	return hex.EncodeToString(sum[:])[:16]
-}
-
-// splitArtistTitle parses "Artist - Title"; anything else is a bare title.
-func splitArtistTitle(base string) (title, artist string) {
-	const separator = " - "
-	if artistPart, titlePart, ok := strings.Cut(base, separator); ok {
-		artistPart = strings.TrimSpace(artistPart)
-		titlePart = strings.TrimSpace(titlePart)
-		if artistPart != "" && titlePart != "" {
-			return titlePart, artistPart
-		}
-	}
-	return strings.TrimSpace(base), ""
 }
 
 // contentType maps an extension to an audio MIME type, falling back to

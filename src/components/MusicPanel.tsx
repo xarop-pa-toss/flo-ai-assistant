@@ -1,14 +1,20 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { RefreshCw, Star, X } from "lucide-react";
 import type { MusicStatus } from "../audio/useMusicPlayer";
 import type {
   MusicFavourite,
   MusicLibraryPage,
-  MusicStation,
+  MusicSourceGroup,
+  MusicUploadOptions,
   MusicTrackRow,
 } from "../api/client";
 import { gainToPercent } from "../music/gain";
 import { formatBytes, isAudioUploadReady } from "../music/library";
+import {
+  MUSIC_LIBRARY_SECTION_ID,
+  buildSections,
+  type MusicSection,
+} from "./musicPanelSections";
 import { fmt, pt } from "../ui/strings";
 
 export interface MusicPanelProps {
@@ -25,8 +31,8 @@ export interface MusicPanelProps {
   onGainChange: (percent: number) => void;
   onStop: () => void;
 
-  // Stations the server may play.
-  stations: MusicStation[];
+  // Station groups the server may play.
+  groups: MusicSourceGroup[];
   favourites: MusicFavourite[];
   stationsLoading: boolean;
   onPlayStation: (source: string) => void;
@@ -38,7 +44,7 @@ export interface MusicPanelProps {
   libraryError: string | null;
   uploading: boolean;
   onRefreshLibrary: () => void;
-  onUpload: (file: File) => void;
+  onUpload: (file: File, options?: MusicUploadOptions) => Promise<boolean>;
   onDeleteTrack: (track: MusicTrackRow) => void;
   onPlayTrack: (track: MusicTrackRow) => void;
 }
@@ -59,12 +65,24 @@ function actionClass(): string {
   );
 }
 
+function markerClass(): string {
+  return "font-mono text-[10px] text-neutral-400 w-3 shrink-0 text-center";
+}
+
+/** The mono caption + white input of the upload form. */
+function fieldClass(): string {
+  return (
+    "w-full min-h-[40px] px-2 py-1 border border-neutral-900 bg-white " +
+    "font-mono text-[11px] text-neutral-900"
+  );
+}
+
 /**
  * The music drawer: the place with room for what the strip cannot hold — the
- * full title and artist, the stations, the library and the favourites. The
- * strip keeps playing and stays the always-visible control; everything here
- * goes through the same player, so there is one audio element, one gain and
- * one source of truth.
+ * full title and artist, the grouped stations, the library tree and the
+ * favourites. The strip keeps playing and stays the always-visible control;
+ * everything here goes through the same player, so there is one audio element,
+ * one gain and one source of truth.
  */
 export function MusicPanel({
   open,
@@ -77,7 +95,7 @@ export function MusicPanel({
   currentGain,
   onGainChange,
   onStop,
-  stations,
+  groups,
   favourites,
   stationsLoading,
   onPlayStation,
@@ -92,7 +110,42 @@ export function MusicPanel({
   onPlayTrack,
 }: MusicPanelProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // A click is an override of the section's default expansion; until then the
+  // playing source decides, so changing stations opens the right category.
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  const [expandedArtists, setExpandedArtists] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [expandedAlbums, setExpandedAlbums] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [artistDraft, setArtistDraft] = useState("");
+  const [albumDraft, setAlbumDraft] = useState("");
+  const libraryLoadRequested = useRef(false);
+  const baseId = useId();
   const fileInputId = useId();
+  const artistInputId = useId();
+  const albumInputId = useId();
+
+  const sections = buildSections(groups, sourceId);
+  const libraryDefaultExpanded =
+    sections.find((section) => section.id === MUSIC_LIBRARY_SECTION_ID)
+      ?.expanded ?? false;
+  const libraryExpanded =
+    overrides[MUSIC_LIBRARY_SECTION_ID] ?? libraryDefaultExpanded;
+
+  // The drawer may open on the library; load it once, without looping when the
+  // request fails because the panel then keeps its refresh button.
+  useEffect(() => {
+    if (!open || !libraryExpanded || library !== null || libraryLoading) {
+      return;
+    }
+    if (libraryLoadRequested.current) {
+      return;
+    }
+    libraryLoadRequested.current = true;
+    onRefreshLibrary();
+  }, [open, libraryExpanded, library, libraryLoading, onRefreshLibrary]);
 
   if (!open) {
     return null;
@@ -102,13 +155,304 @@ export function MusicPanel({
   const playing = status === "playing";
   const canManage = library?.canManage ?? false;
   const uploadsReady = isAudioUploadReady(library?.uploadMaxBytes);
+  const libraryEmpty =
+    library !== null && library.artists.length === 0 && library.total === 0;
 
-  // Favourites first: they are the stations the household actually uses, and
-  // the ones the random-favourite tools pick from.
-  const orderedStations = [
-    ...stations.filter((station) => favouriteIds.has(station.id)),
-    ...stations.filter((station) => !favouriteIds.has(station.id)),
+  const isExpanded = (section: MusicSection): boolean =>
+    overrides[section.id] ?? section.expanded;
+
+  const toggleSection = (section: MusicSection) => {
+    const next = !isExpanded(section);
+    setOverrides((prev) => ({ ...prev, [section.id]: next }));
+  };
+
+  const toggleArtist = (key: string) => {
+    setExpandedArtists((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const toggleAlbum = (key: string) => {
+    setExpandedAlbums((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  const handleFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) {
+      return;
+    }
+    const uploaded = await onUpload(file, {
+      artist: artistDraft,
+      album: albumDraft,
+    });
+    if (uploaded) {
+      setArtistDraft("");
+      setAlbumDraft("");
+    }
+  };
+
+  // Favourites first inside each category: they are the stations the household
+  // actually uses, and the ones the random-favourite tools pick from.
+  const orderedStations = (section: MusicSection) => [
+    ...section.sources.filter((station) => favouriteIds.has(station.id)),
+    ...section.sources.filter((station) => !favouriteIds.has(station.id)),
   ];
+
+  const renderStationRow = (station: MusicSourceGroup["sources"][number]) => {
+    const favourite = favouriteIds.has(station.id);
+    const current = sourceId === station.id;
+    return (
+      <div key={station.id} className={rowClass()}>
+        <div className="min-w-0 flex flex-col gap-0.5">
+          <span className="font-sans text-[13px] text-neutral-950 break-words">
+            {station.label}
+          </span>
+          {current && (
+            <span className="font-mono text-[10px] text-neutral-500">
+              {pt.music.currentStation}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onPlayStation(station.id)}
+            className={actionClass()}
+            aria-label={fmt(pt.music.listenAria, { label: station.label })}
+          >
+            {pt.music.listen}
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleFavourite(station.id, favourite)}
+            aria-pressed={favourite}
+            aria-label={fmt(
+              favourite ? pt.music.removeAria : pt.music.favouriteAria,
+              { label: station.label }
+            )}
+            className={actionClass()}
+          >
+            <Star
+              size={12}
+              className="inline-block align-[-1px]"
+              fill={favourite ? "currentColor" : "none"}
+            />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderTrackRow = (track: MusicTrackRow) => (
+    <div key={track.id} className={rowClass()}>
+      <div className="min-w-0 flex flex-col gap-0.5">
+        <span className="font-sans text-[13px] text-neutral-950 break-words">
+          {track.title}
+        </span>
+        <span className="font-mono text-[10px] text-neutral-500">
+          {formatBytes(track.sizeBytes)}
+        </span>
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onPlayTrack(track)}
+          className={actionClass()}
+          aria-label={fmt(pt.music.listenAria, { label: track.title })}
+        >
+          {pt.music.listen}
+        </button>
+        {canManage &&
+          (confirmingId === track.id ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmingId(null);
+                  onDeleteTrack(track);
+                }}
+                className={actionClass()}
+              >
+                {pt.music.confirmYes}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingId(null)}
+                className={actionClass()}
+              >
+                {pt.music.confirmNo}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingId(track.id)}
+              className={actionClass()}
+              aria-label={fmt(pt.music.deleteAria, { title: track.title })}
+            >
+              {pt.music.delete}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+
+  const renderLibraryBody = () => (
+    <>
+      <div className="flex items-center justify-end gap-1">
+        <button
+          type="button"
+          onClick={onRefreshLibrary}
+          disabled={libraryLoading}
+          className={actionClass()}
+          aria-label={pt.music.refresh}
+        >
+          <RefreshCw size={12} className="inline-block align-[-1px]" />
+        </button>
+      </div>
+
+      {canManage && (
+        <div className="flex flex-col gap-2 pb-2">
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor={artistInputId}
+              className={sectionTitleClass()}
+            >
+              {pt.music.artistLabel}
+            </label>
+            <input
+              id={artistInputId}
+              type="text"
+              value={artistDraft}
+              onChange={(event) => setArtistDraft(event.target.value)}
+              className={fieldClass()}
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={albumInputId} className={sectionTitleClass()}>
+              {pt.music.albumLabel}
+            </label>
+            <input
+              id={albumInputId}
+              type="text"
+              value={albumDraft}
+              onChange={(event) => setAlbumDraft(event.target.value)}
+              className={fieldClass()}
+              autoComplete="off"
+            />
+          </div>
+          <input
+            id={fileInputId}
+            type="file"
+            accept="audio/*"
+            className="hidden"
+            disabled={uploading || !uploadsReady}
+            onChange={handleFileChange}
+          />
+          <label
+            htmlFor={fileInputId}
+            className={
+              uploading || !uploadsReady
+                ? `${actionClass()} opacity-40`
+                : actionClass()
+            }
+          >
+            {uploading ? pt.music.uploading : pt.music.upload}
+          </label>
+        </div>
+      )}
+
+      {libraryError && (
+        <p className="font-mono text-[11px] text-neutral-700">{libraryError}</p>
+      )}
+      {libraryEmpty && !libraryLoading && (
+        <p className="font-mono text-[11px] text-neutral-500">{pt.music.empty}</p>
+      )}
+
+      {library?.artists.map((libraryArtist) => {
+        const artistKey = libraryArtist.name;
+        const artistOpen = expandedArtists.has(artistKey);
+        const artistName = libraryArtist.name || pt.music.unknownArtist;
+        return (
+          <div key={`artist:${artistKey}`} className="flex flex-col">
+            <button
+              type="button"
+              onClick={() => toggleArtist(artistKey)}
+              aria-expanded={artistOpen}
+              aria-label={fmt(
+                artistOpen ? pt.music.collapseSection : pt.music.expandSection,
+                { label: artistName }
+              )}
+              className="min-h-[40px] w-full flex items-center gap-2 text-left cursor-pointer"
+            >
+              <span aria-hidden="true" className={markerClass()}>
+                {artistOpen ? "−" : "+"}
+              </span>
+              <span className="font-sans text-[12px] text-neutral-900 break-words">
+                {artistName}
+              </span>
+            </button>
+            {artistOpen &&
+              libraryArtist.albums.map((album, albumIndex) => {
+                const albumKey = `${artistKey}\u0000${album.name}\u0000${albumIndex}`;
+                const albumOpen = expandedAlbums.has(albumKey);
+                const albumName = album.name || pt.music.unknownAlbum;
+                return (
+                  <div key={`album:${albumKey}`} className="flex flex-col pl-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleAlbum(albumKey)}
+                      aria-expanded={albumOpen}
+                      aria-label={fmt(
+                        albumOpen
+                          ? pt.music.collapseSection
+                          : pt.music.expandSection,
+                        { label: albumName }
+                      )}
+                      className="min-h-[40px] w-full flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <span aria-hidden="true" className={markerClass()}>
+                        {albumOpen ? "−" : "+"}
+                      </span>
+                      <span className="font-sans text-[12px] text-neutral-700 break-words">
+                        {albumName}
+                      </span>
+                      <span className="flex-1" />
+                      <span className="font-mono text-[10px] text-neutral-400 shrink-0">
+                        {album.tracks.length}
+                      </span>
+                    </button>
+                    {albumOpen && (
+                      <div className="flex flex-col pl-3">
+                        {album.tracks.map(renderTrackRow)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        );
+      })}
+    </>
+  );
 
   return (
     <aside
@@ -189,180 +533,61 @@ export function MusicPanel({
           )}
         </section>
 
-        {/* Stations. */}
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className={sectionTitleClass()}>
-              {fmt(pt.music.stationsHeading, { total: stations.length })}
-            </span>
-            {stationsLoading && (
-              <span className="font-mono text-[10px] text-neutral-400">
-                {pt.music.requesting}
-              </span>
-            )}
-          </div>
-          {orderedStations.length === 0 && !stationsLoading && (
-            <p className="font-mono text-[11px] text-neutral-500">
-              {pt.music.noStations}
-            </p>
-          )}
-          {orderedStations.map((station) => {
-            const favourite = favouriteIds.has(station.id);
-            const current = sourceId === station.id;
-            return (
-              <div key={station.id} className={rowClass()}>
-                <div className="min-w-0 flex flex-col gap-0.5">
-                  <span className="font-sans text-[13px] text-neutral-950 break-words">
-                    {station.label}
-                  </span>
-                  {current && (
-                    <span className="font-mono text-[10px] text-neutral-500">
-                      {pt.music.currentStation}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onPlayStation(station.id)}
-                    className={actionClass()}
-                    aria-label={fmt(pt.music.listenAria, { label: station.label })}
-                  >
-                    {pt.music.listen}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleFavourite(station.id, favourite)}
-                    aria-pressed={favourite}
-                    aria-label={fmt(
-                      favourite ? pt.music.removeAria : pt.music.favouriteAria,
-                      { label: station.label }
-                    )}
-                    className={actionClass()}
-                  >
-                    <Star
-                      size={12}
-                      className="inline-block align-[-1px]"
-                      fill={favourite ? "currentColor" : "none"}
-                    />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-
-        {/* Library. */}
-        <section className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className={sectionTitleClass()}>
-              {fmt(pt.music.libraryCount, { total: library?.total ?? 0 })}
-            </span>
-            <div className="flex items-center gap-1">
+        {/* Categories: two station networks and the library. */}
+        {sections.map((section) => {
+          const expanded = isExpanded(section);
+          const bodyId = `${baseId}-section-${section.id}`;
+          const isLibrary = section.id === MUSIC_LIBRARY_SECTION_ID;
+          const count = isLibrary
+            ? fmt(pt.music.trackCount, { total: library?.total ?? 0 })
+            : fmt(pt.music.stationCount, { total: section.sources.length });
+          return (
+            <section key={section.id} className="flex flex-col">
               <button
                 type="button"
-                onClick={onRefreshLibrary}
-                disabled={libraryLoading}
-                className={actionClass()}
-                aria-label={pt.music.refresh}
+                onClick={() => toggleSection(section)}
+                aria-expanded={expanded}
+                aria-controls={bodyId}
+                aria-label={fmt(
+                  expanded ? pt.music.collapseSection : pt.music.expandSection,
+                  { label: section.label }
+                )}
+                className="min-h-[40px] w-full flex items-center gap-2 border-b border-neutral-200 text-left cursor-pointer"
               >
-                <RefreshCw size={12} className="inline-block align-[-1px]" />
+                <span aria-hidden="true" className={markerClass()}>
+                  {expanded ? "−" : "+"}
+                </span>
+                <span className={sectionTitleClass()}>{section.label}</span>
+                <span className="flex-1" />
+                <span className="font-mono text-[10px] text-neutral-400 shrink-0 px-1">
+                  {count}
+                </span>
               </button>
-              {canManage && (
-                <>
-                  <input
-                    id={fileInputId}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    disabled={uploading || !uploadsReady}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (file) {
-                        onUpload(file);
-                      }
-                    }}
-                  />
-                  <label
-                    htmlFor={fileInputId}
-                    className={
-                      uploading || !uploadsReady
-                        ? `${actionClass()} opacity-40`
-                        : actionClass()
-                    }
-                  >
-                    {uploading ? pt.music.uploading : pt.music.upload}
-                  </label>
-                </>
-              )}
-            </div>
-          </div>
-          {libraryError && (
-            <p className="font-mono text-[11px] text-neutral-700">{libraryError}</p>
-          )}
-          {library && library.tracks.length === 0 && !libraryLoading && (
-            <p className="font-mono text-[11px] text-neutral-500">
-              {pt.music.empty}
-            </p>
-          )}
-          {library?.tracks.map((track) => (
-            <div key={track.id} className={rowClass()}>
-              <div className="min-w-0 flex flex-col gap-0.5">
-                <span className="font-sans text-[13px] text-neutral-950 break-words">
-                  {track.title}
-                </span>
-                <span className="font-mono text-[10px] text-neutral-500">
-                  {[track.artist, formatBytes(track.sizeBytes)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => onPlayTrack(track)}
-                  className={actionClass()}
-                  aria-label={fmt(pt.music.listenAria, { label: track.title })}
-                >
-                  {pt.music.listen}
-                </button>
-                {canManage && (
-                  confirmingId === track.id ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmingId(null);
-                          onDeleteTrack(track);
-                        }}
-                        className={actionClass()}
-                      >
-                        {pt.music.confirmYes}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingId(null)}
-                        className={actionClass()}
-                      >
-                        {pt.music.confirmNo}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingId(track.id)}
-                      className={actionClass()}
-                      aria-label={fmt(pt.music.deleteAria, { title: track.title })}
-                    >
-                      {pt.music.delete}
-                    </button>
-                  )
+              <div
+                id={bodyId}
+                hidden={!expanded}
+                className="flex flex-col gap-1 pt-1"
+              >
+                {expanded && isLibrary && renderLibraryBody()}
+                {expanded && !isLibrary && (
+                  <>
+                    {section.sources.length === 0 && !stationsLoading && (
+                      <p className="font-mono text-[11px] text-neutral-500">
+                        {pt.music.noStations}
+                      </p>
+                    )}
+                    {stationsLoading && (
+                      <span className="font-mono text-[10px] text-neutral-400">
+                        {pt.music.requesting}
+                      </span>
+                    )}
+                    {orderedStations(section).map(renderStationRow)}
+                  </>
                 )}
               </div>
-            </div>
-          ))}
-        </section>
+            </section>
+          );
+        })}
       </div>
     </aside>
   );

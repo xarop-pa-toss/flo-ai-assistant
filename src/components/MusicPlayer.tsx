@@ -7,7 +7,7 @@ import type {
   MusicTrackRow,
 } from "../api/client";
 import { gainToPercent } from "../music/gain";
-import { formatBytes, isAudioUploadReady } from "../music/library";
+import { flattenLibraryTracks, formatBytes, isAudioUploadReady } from "../music/library";
 import { fmt, pt } from "../ui/strings";
 
 export interface MusicPlayerProps {
@@ -83,7 +83,7 @@ export function MusicPlayer({
   const panelId = useId();
 
   const canExpand = typeof onRefreshLibrary === "function";
-  const rows = library?.tracks ?? [];
+  const rows = flattenLibraryTracks(library);
   const canManage = library?.canManage === true;
   const uploadReady =
     canManage &&

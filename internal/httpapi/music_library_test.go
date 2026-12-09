@@ -15,26 +15,29 @@ import (
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 )
 
+type libraryTrack struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Artist    string `json:"artist"`
+	Album     string `json:"album"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
 type libraryBody struct {
-	Tracks []struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		Artist    string `json:"artist"`
-		SizeBytes int64  `json:"sizeBytes"`
-	} `json:"tracks"`
-	Count          int   `json:"count"`
+	Artists []struct {
+		Name   string `json:"name"`
+		Albums []struct {
+			Name   string         `json:"name"`
+			Tracks []libraryTrack `json:"tracks"`
+		} `json:"albums"`
+	} `json:"artists"`
 	Total          int   `json:"total"`
 	UploadMaxBytes int64 `json:"uploadMaxBytes"`
 	CanManage      bool  `json:"canManage"`
 }
 
 type uploadBody struct {
-	Track struct {
-		ID        string `json:"id"`
-		Title     string `json:"title"`
-		Artist    string `json:"artist"`
-		SizeBytes int64  `json:"sizeBytes"`
-	} `json:"track"`
+	Track libraryTrack `json:"track"`
 }
 
 type favouritesBody struct {
@@ -60,6 +63,11 @@ func libraryRequest(env *authTestEnv, method, path string, cookie *http.Cookie, 
 
 func uploadRequest(t *testing.T, env *authTestEnv, cookie *http.Cookie, device, filename string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
+	return uploadRequestMeta(t, env, cookie, device, filename, "", "", data)
+}
+
+func uploadRequestMeta(t *testing.T, env *authTestEnv, cookie *http.Cookie, device, filename, artist, album string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	part, err := writer.CreateFormFile("file", filename)
@@ -68,6 +76,16 @@ func uploadRequest(t *testing.T, env *authTestEnv, cookie *http.Cookie, device, 
 	}
 	if _, err := part.Write(data); err != nil {
 		t.Fatalf("write form file: %v", err)
+	}
+	if artist != "" {
+		if err := writer.WriteField("artist", artist); err != nil {
+			t.Fatalf("write artist field: %v", err)
+		}
+	}
+	if album != "" {
+		if err := writer.WriteField("album", album); err != nil {
+			t.Fatalf("write album field: %v", err)
+		}
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatalf("close multipart: %v", err)
@@ -107,8 +125,11 @@ func TestMusicLibraryMemberListsWithoutManage(t *testing.T) {
 	if body.CanManage {
 		t.Fatal("canManage = true for a non-owner member")
 	}
-	if body.Count != 2 || body.Total != 2 {
-		t.Fatalf("count/total = %d/%d, want 2/2", body.Count, body.Total)
+	if body.Total != 2 || len(body.Artists) != 1 || body.Artists[0].Name != musiclib.UnknownArtist {
+		t.Fatalf("total/artists = %d/%+v, want 2 tracks under Sem artista", body.Total, body.Artists)
+	}
+	if len(body.Artists[0].Albums) != 1 || body.Artists[0].Albums[0].Name != musiclib.UnknownAlbum {
+		t.Fatalf("albums = %+v, want one Sem álbum", body.Artists[0].Albums)
 	}
 	if body.UploadMaxBytes != 1<<20 {
 		t.Fatalf("uploadMaxBytes = %d, want %d", body.UploadMaxBytes, 1<<20)
@@ -180,7 +201,7 @@ func TestMusicLibraryOwnerUploadPlayAndDelete(t *testing.T) {
 	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
 
 	data := []byte("audio-bytes")
-	rec := uploadRequest(t, env, cookie, "owner-device", "New Artist - New Song.mp3", data)
+	rec := uploadRequestMeta(t, env, cookie, "owner-device", "New Song.mp3", "New Artist", "New Album", data)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("upload status = %d, want 201; body = %s", rec.Code, rec.Body.String())
 	}
@@ -188,8 +209,8 @@ func TestMusicLibraryOwnerUploadPlayAndDelete(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode upload body: %v", err)
 	}
-	if body.Track.Title != "New Song" || body.Track.Artist != "New Artist" || body.Track.SizeBytes != int64(len(data)) {
-		t.Fatalf("track = %+v, want New Song by New Artist with %d bytes", body.Track, len(data))
+	if body.Track.Title != "New Song" || body.Track.Artist != "New Artist" || body.Track.Album != "New Album" || body.Track.SizeBytes != int64(len(data)) {
+		t.Fatalf("track = %+v, want New Song by New Artist on New Album with %d bytes", body.Track, len(data))
 	}
 	if _, ok := library.Snapshot().Resolve(body.Track.ID); !ok {
 		t.Fatalf("uploaded track %q is not in the index", body.Track.ID)
@@ -318,15 +339,22 @@ func TestMusicFavouriteUnknownSourceIs400(t *testing.T) {
 	}
 }
 
-func TestMusicLibraryInvalidLimitIs400(t *testing.T) {
+func TestMusicLibraryRejectsTraversalArtistAndAlbum(t *testing.T) {
 	env, _ := newMusicTestEnv(t)
 	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
 
-	rec := libraryRequest(env, http.MethodGet, "/api/music/library?limit=501", cookie, "owner-device", nil)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-	if code := decodeAPIError(t, rec).Error.Code; code != "invalid_limit" {
-		t.Fatalf("code = %q, want invalid_limit", code)
+	for _, tc := range []struct{ artist, album string }{
+		{"../../etc", "Album"},
+		{"Artist", "a/b"},
+		{"..", "Album"},
+		{"Artist", `a\b`},
+	} {
+		rec := uploadRequestMeta(t, env, cookie, "owner-device", "song.mp3", tc.artist, tc.album, []byte("x"))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("upload(%q, %q) status = %d, want 400; body = %s", tc.artist, tc.album, rec.Code, rec.Body.String())
+		}
+		if code := decodeAPIError(t, rec).Error.Code; code != "invalid_upload" {
+			t.Fatalf("upload(%q, %q) code = %q, want invalid_upload", tc.artist, tc.album, code)
+		}
 	}
 }

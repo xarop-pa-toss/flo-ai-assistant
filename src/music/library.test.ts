@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { MusicFavourite, MusicLibraryPage, MusicTrackRow } from "../api/client";
+import type {
+  MusicArtist,
+  MusicFavourite,
+  MusicLibraryPage,
+  MusicTrackRow,
+} from "../api/client";
 import {
   acceptAudioFile,
+  flattenLibraryTracks,
   formatBytes,
   isAudioUploadReady,
   mergeLibraryPage,
+  removeLibraryTrack,
   removeTrackRow,
   toggleFavourite,
 } from "./library";
@@ -14,14 +21,29 @@ function track(id: string, overrides: Partial<MusicTrackRow> = {}): MusicTrackRo
     id,
     title: id,
     artist: "Flo",
+    album: "Casa",
     sizeBytes: 1_000,
     ...overrides,
   };
 }
 
 function page(tracks: MusicTrackRow[]): MusicLibraryPage {
+  const artists: MusicArtist[] = [];
+  for (const row of tracks) {
+    let artist = artists.find((entry) => entry.name === row.artist);
+    if (!artist) {
+      artist = { name: row.artist, albums: [] };
+      artists.push(artist);
+    }
+    let album = artist.albums.find((entry) => entry.name === row.album);
+    if (!album) {
+      album = { name: row.album, tracks: [] };
+      artist.albums.push(album);
+    }
+    album.tracks.push(row);
+  }
   return {
-    tracks,
+    artists,
     total: tracks.length,
     uploadMaxBytes: 100 * 1_000_000,
     canManage: true,
@@ -72,6 +94,54 @@ describe("mergeLibraryPage", () => {
 
   it("returns an empty list for an empty page", () => {
     expect(mergeLibraryPage([track("a")], page([]))).toEqual([]);
+  });
+});
+
+describe("flattenLibraryTracks", () => {
+  it("returns every track in server order", () => {
+    const rows = flattenLibraryTracks(page([track("a"), track("b")]));
+    expect(rows.map((row) => row.id)).toEqual(["a", "b"]);
+  });
+
+  it("returns an empty list when no page has loaded", () => {
+    expect(flattenLibraryTracks(null)).toEqual([]);
+  });
+
+  it("walks artists and albums in their own order", () => {
+    const first = page([track("a", { artist: "Um" })]);
+    const second = page([track("b", { artist: "Dois" })]);
+    const rows = flattenLibraryTracks({
+      ...first,
+      artists: [...first.artists, ...second.artists],
+      total: 2,
+    });
+    expect(rows.map((row) => row.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("removeLibraryTrack", () => {
+  it("drops the track and recounts the page", () => {
+    const next = removeLibraryTrack(page([track("a"), track("b")]), "a");
+    expect(flattenLibraryTracks(next).map((row) => row.id)).toEqual(["b"]);
+    expect(next.total).toBe(1);
+  });
+
+  it("drops an album left without tracks", () => {
+    const base = page([track("a"), track("b")]);
+    base.artists[0].albums.push({ name: "Vazio", tracks: [track("c")] });
+    const next = removeLibraryTrack(base, "c");
+    expect(next.artists[0].albums.map((album) => album.name)).toEqual(["Casa"]);
+  });
+
+  it("drops an artist left without albums", () => {
+    const base = page([track("a"), track("b", { artist: "Outro" })]);
+    const next = removeLibraryTrack(base, "a");
+    expect(next.artists.map((artist) => artist.name)).toEqual(["Outro"]);
+  });
+
+  it("returns the same page for an unknown id", () => {
+    const base = page([track("a")]);
+    expect(removeLibraryTrack(base, "zz")).toBe(base);
   });
 });
 

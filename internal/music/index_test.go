@@ -25,12 +25,12 @@ func TestIndexReloadSeesNewFile(t *testing.T) {
 
 func TestAddFileIndexesNewTrack(t *testing.T) {
 	ix := NewIndex(t.TempDir())
-	track, err := ix.AddFile("Amália - Fado.mp3", strings.NewReader("abc"), 1024)
+	track, err := ix.AddFile("", "", "Amália - Fado.mp3", strings.NewReader("abc"), 1024)
 	if err != nil {
 		t.Fatalf("AddFile: %v", err)
 	}
-	if track.Title != "Fado" || track.Artist != "Amália" {
-		t.Fatalf("track = %+v, want title Fado / artist Amália", track)
+	if track.Title != "Amália - Fado" || track.Artist != UnknownArtist || track.Album != UnknownAlbum {
+		t.Fatalf("track = %+v, want the untagged flat fallback", track)
 	}
 	if track.Size != 3 {
 		t.Fatalf("Size = %d, want 3", track.Size)
@@ -43,7 +43,7 @@ func TestAddFileIndexesNewTrack(t *testing.T) {
 func TestAddFileRejectsTraversalNames(t *testing.T) {
 	ix := NewIndex(t.TempDir())
 	for _, name := range []string{"../x.mp3", "/etc/x.mp3", "sub/x.mp3", "..", "."} {
-		if _, err := ix.AddFile(name, strings.NewReader("x"), 1024); err == nil {
+		if _, err := ix.AddFile("", "", name, strings.NewReader("x"), 1024); err == nil {
 			t.Fatalf("AddFile(%q) accepted a traversal name", name)
 		}
 	}
@@ -51,7 +51,7 @@ func TestAddFileRejectsTraversalNames(t *testing.T) {
 
 func TestAddFileRejectsUnknownExtension(t *testing.T) {
 	ix := NewIndex(t.TempDir())
-	if _, err := ix.AddFile("notes.txt", strings.NewReader("x"), 1024); !errors.Is(err, ErrBadExtension) {
+	if _, err := ix.AddFile("", "", "notes.txt", strings.NewReader("x"), 1024); !errors.Is(err, ErrBadExtension) {
 		t.Fatalf("err = %v, want ErrBadExtension", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestAddFileRejectsUnknownExtension(t *testing.T) {
 func TestAddFileRejectsOversizedBodyAndRemovesTemp(t *testing.T) {
 	dir := t.TempDir()
 	ix := NewIndex(dir)
-	if _, err := ix.AddFile("big.mp3", strings.NewReader("0123456789"), 4); !errors.Is(err, ErrTooLarge) {
+	if _, err := ix.AddFile("", "", "big.mp3", strings.NewReader("0123456789"), 4); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 	entries, err := os.ReadDir(dir)
@@ -78,12 +78,15 @@ func TestAddFileRejectsOversizedBodyAndRemovesTemp(t *testing.T) {
 
 func TestAddFileDeduplicatesName(t *testing.T) {
 	dir := t.TempDir()
-	original := filepath.Join(dir, "song.mp3")
+	original := filepath.Join(dir, ArtistsDir, UnknownArtist, UnknownAlbum, "song.mp3")
+	if err := os.MkdirAll(filepath.Dir(original), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
 	if err := os.WriteFile(original, []byte("old"), 0o644); err != nil {
 		t.Fatalf("write original: %v", err)
 	}
 	ix := NewIndex(dir)
-	track, err := ix.AddFile("song.mp3", strings.NewReader("new"), 1024)
+	track, err := ix.AddFile("", "", "song.mp3", strings.NewReader("new"), 1024)
 	if err != nil {
 		t.Fatalf("AddFile: %v", err)
 	}
@@ -101,7 +104,7 @@ func TestAddFileDeduplicatesName(t *testing.T) {
 
 func TestAddFileDisabledWhenCapIsZero(t *testing.T) {
 	ix := NewIndex(t.TempDir())
-	if _, err := ix.AddFile("song.mp3", strings.NewReader("x"), 0); !errors.Is(err, ErrUploadsDisabled) {
+	if _, err := ix.AddFile("", "", "song.mp3", strings.NewReader("x"), 0); !errors.Is(err, ErrUploadsDisabled) {
 		t.Fatalf("err = %v, want ErrUploadsDisabled", err)
 	}
 }

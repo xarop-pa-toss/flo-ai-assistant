@@ -9,6 +9,8 @@
  */
 
 import type {
+  MusicAlbum,
+  MusicArtist,
   MusicFavourite,
   MusicLibraryPage,
   MusicTrackRow,
@@ -51,6 +53,26 @@ export function formatBytes(bytes: number): string {
   return `${withComma((bytes / BYTES_PER_MB).toFixed(1))} MB`;
 }
 
+/**
+ * Every track in the library tree, in server order. The strip renders one flat
+ * list, and the panel still needs a count that matches `total` when no tree is
+ * on screen yet.
+ */
+export function flattenLibraryTracks(
+  page: MusicLibraryPage | null
+): MusicTrackRow[] {
+  if (!page) {
+    return [];
+  }
+  const rows: MusicTrackRow[] = [];
+  for (const artist of page.artists) {
+    for (const album of artist.albums) {
+      rows.push(...album.tracks);
+    }
+  }
+  return rows;
+}
+
 function sameTrack(a: MusicTrackRow, b: MusicTrackRow): boolean {
   return (
     a.title === b.title &&
@@ -74,7 +96,7 @@ export function mergeLibraryPage(
   const previous = new Map(prev.map((row) => [row.id, row]));
   const seen = new Set<string>();
   const rows: MusicTrackRow[] = [];
-  for (const row of next.tracks) {
+  for (const row of flattenLibraryTracks(next)) {
     if (seen.has(row.id)) {
       continue;
     }
@@ -91,6 +113,49 @@ export function removeTrackRow(
   id: string
 ): MusicTrackRow[] {
   return rows.filter((row) => row.id !== id);
+}
+
+/**
+ * Remove one track from the artist → album tree and recount the page. An album
+ * or artist left without tracks disappears with it, so a delete cannot leave a
+ * clickable empty branch behind. An unknown id returns the page unchanged.
+ */
+export function removeLibraryTrack(
+  page: MusicLibraryPage,
+  id: string
+): MusicLibraryPage {
+  let removed = false;
+
+  const artists: MusicArtist[] = [];
+  for (const artist of page.artists) {
+    const albums: MusicAlbum[] = [];
+    for (const album of artist.albums) {
+      const tracks = album.tracks.filter((track) => track.id !== id);
+      if (tracks.length === album.tracks.length) {
+        albums.push(album);
+        continue;
+      }
+      removed = true;
+      if (tracks.length > 0) {
+        albums.push({ ...album, tracks });
+      }
+    }
+    if (albums.length > 0) {
+      const unchanged =
+        albums.length === artist.albums.length &&
+        albums.every((album, index) => album === artist.albums[index]);
+      artists.push(unchanged ? artist : { ...artist, albums });
+    }
+  }
+
+  if (!removed) {
+    return page;
+  }
+  return {
+    ...page,
+    artists,
+    total: Math.max(0, page.total - 1),
+  };
 }
 
 /**

@@ -124,11 +124,17 @@ func (t *SetGain) currentGain(ctx context.Context, actor auth.AuthSession) (floa
 	return float64(percent) / 100, nil
 }
 
-// PlayInput is the input for music.play. Both fields are optional: a source id
-// wins over a library query, and a lone configured stream is the fallback.
+// PlayInput is the input for music.play. The structured library fields are
+// optional: a source id wins, then artist/album/track, then a free query, and
+// a lone configured stream is the fallback.
 type PlayInput struct {
 	Source string `json:"source"`
 	Query  string `json:"query"`
+	// Artist, Album, and Track address the local library directly. With more
+	// than one album and no album, the tool asks instead of guessing.
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Track  string `json:"track"`
 	// Favourites plays a random station the member saved with
 	// music.favourite. It is a member-only behaviour even though play itself
 	// is guest-allowed.
@@ -212,10 +218,20 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 		return streamResult(lang, source, def, current, nil), nil
 	}
 
+	// Structured library selection is explicit, so it outranks the free query.
+	if strings.TrimSpace(in.Artist) != "" || strings.TrimSpace(in.Album) != "" || strings.TrimSpace(in.Track) != "" {
+		return t.playLibrarySelection(lang, lib, in.Artist, in.Album, in.Track, actor, def, current), nil
+	}
+
 	if query := strings.TrimSpace(in.Query); query != "" {
 		if runes := utf8.RuneCountInString(query); runes < minQueryRunes || runes > maxQueryRunes {
 			return adaptutil.Error(ToolPlay, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
 				lingo.T(lang, "Diz-me entre duas letras e uma frase curta do que queres ouvir.", "Give me between two letters and a short phrase of what you want to hear.")), nil
+		}
+		// Asking for an artist with several albums is ambiguous: ask which
+		// album instead of silently choosing the alphabetically first one.
+		if artist, ok := matchArtist(lib.Artists(), query); ok {
+			return t.playArtist(lang, artist, "", "", actor, def, current), nil
 		}
 		candidates := t.candidates(lib, query, actor)
 		if len(candidates) == 0 {
@@ -335,6 +351,263 @@ func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.Aut
 	})
 }
 
+// playLibrarySelection resolves explicit artist/album/track fields. An artist
+// with several albums and no album choice returns needs_choice; nothing is
+// guessed and no station is invented.
+func (t *Play) playLibrarySelection(lang lingo.Lang, lib *musiclib.Library, artistName, albumName, trackName string, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	artists := lib.Artists()
+	if strings.TrimSpace(artistName) != "" {
+		artist, ok := matchArtist(artists, artistName)
+		if !ok {
+			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("no library artist matching %q", artistName),
+				lingo.T(lang, "Não tenho esse artista na biblioteca.", "I don't have that artist in the library."))
+		}
+		return t.playArtist(lang, artist, albumName, trackName, actor, def, current)
+	}
+
+	if strings.TrimSpace(albumName) != "" {
+		options := make([]string, 0, 4)
+		var chosen musiclib.Artist
+		for _, artist := range artists {
+			if _, ok := matchAlbum(artist.Albums, albumName); ok {
+				options = append(options, artist.Name)
+				chosen = artist
+			}
+		}
+		switch len(options) {
+		case 0:
+			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("no library album matching %q", albumName),
+				lingo.T(lang, "Não tenho esse álbum na biblioteca.", "I don't have that album in the library."))
+		case 1:
+			return t.playArtist(lang, chosen, albumName, trackName, actor, def, current)
+		default:
+			return needsChoice(lang, "artist", "", options)
+		}
+	}
+
+	if strings.TrimSpace(trackName) != "" {
+		type hit struct {
+			artist musiclib.Artist
+			track  musiclib.Track
+		}
+		hits := make([]hit, 0, 4)
+		for _, artist := range artists {
+			for _, album := range artist.Albums {
+				if track, ok := matchTrack(album.Tracks, trackName); ok {
+					hits = append(hits, hit{artist: artist, track: track})
+				}
+			}
+		}
+		if len(hits) == 0 {
+			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("no library track matching %q", trackName),
+				lingo.T(lang, "Não tenho essa faixa na biblioteca.", "I don't have that track in the library."))
+		}
+		if len(hits) > 1 {
+			options := make([]string, 0, len(hits))
+			for _, h := range hits {
+				options = append(options, h.track.Title+" — "+h.artist.Name)
+			}
+			return needsChoice(lang, "track", "", options)
+		}
+		return t.trackResult(lang, hits[0].track, actor, def, current, nil)
+	}
+	return adaptutil.Error(ToolPlay, "bad_input", "give an artist, album, or track",
+		lingo.T(lang, "Diz-me o artista, o álbum ou a faixa.", "Tell me the artist, album, or track."))
+}
+
+// playArtist plays one album of an artist, or asks which album when the artist
+// has several and the caller did not choose.
+func (t *Play) playArtist(lang lingo.Lang, artist musiclib.Artist, albumName, trackName string, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	if strings.TrimSpace(albumName) == "" {
+		if len(artist.Albums) > 1 {
+			options := albumNames(artist.Albums)
+			return needsChoice(lang, "album", artist.Name, options)
+		}
+		return t.playAlbum(lang, artist.Albums[0], trackName, actor, def, current)
+	}
+	album, ok := matchAlbum(artist.Albums, albumName)
+	if !ok {
+		options := albumNames(artist.Albums)
+		return adaptutil.Error(ToolPlay, "not_found",
+			fmt.Sprintf("artist %q has no album %q; albums: %s", artist.Name, albumName, strings.Join(options, ", ")),
+			lingo.T(lang,
+				"Não tenho o álbum \""+albumName+"\" dos "+artist.Name+". Tenho estes: "+joinNatural(options, "e")+".",
+				artist.Name+" has no album \""+albumName+"\". I have: "+joinNatural(options, "and")+"."))
+	}
+	return t.playAlbum(lang, album, trackName, actor, def, current)
+}
+
+// playAlbum plays a named track or the album's first track.
+func (t *Play) playAlbum(lang lingo.Lang, album musiclib.Album, trackName string, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	if strings.TrimSpace(trackName) == "" {
+		return t.trackResult(lang, album.Tracks[0], actor, def, current, nil)
+	}
+	track, ok := matchTrack(album.Tracks, trackName)
+	if !ok {
+		titles := make([]string, 0, len(album.Tracks))
+		for _, candidate := range album.Tracks {
+			titles = append(titles, candidate.Title)
+		}
+		return adaptutil.Error(ToolPlay, "not_found",
+			fmt.Sprintf("album %q has no track %q; tracks: %s", album.Name, trackName, strings.Join(titles, ", ")),
+			lingo.T(lang,
+				"Não tenho a faixa \""+trackName+"\" nesse álbum. Tenho estas: "+joinNatural(titles, "e")+".",
+				"That album has no track \""+trackName+"\". I have: "+joinNatural(titles, "and")+"."))
+	}
+	return t.trackResult(lang, track, actor, def, current, nil)
+}
+
+// needsChoice answers ok:true with the options, because the request was
+// understood; only the choice is missing.
+func needsChoice(lang lingo.Lang, kind, artist string, options []string) tools.ToolResult {
+	detail := map[string]any{
+		"status":  "needs_choice",
+		"kind":    kind,
+		"options": options,
+	}
+	if artist != "" {
+		detail["artist"] = artist
+	}
+	var spoken string
+	switch {
+	case kind == "album" && artist != "":
+		spoken = lingo.T(lang,
+			"Tenho "+albumCountPT(len(options))+" álbuns dos "+artist+": "+joinNatural(options, "e")+". Qual queres ouvir?",
+			"I have "+albumCountEN(len(options))+" "+artist+" albums: "+joinNatural(options, "and")+". Which one do you want to hear?")
+	case kind == "album":
+		spoken = lingo.T(lang,
+			"Tenho "+albumCountPT(len(options))+" álbuns: "+joinNatural(options, "e")+". Qual queres ouvir?",
+			"I have "+albumCountEN(len(options))+" albums: "+joinNatural(options, "and")+". Which one do you want to hear?")
+	default:
+		spoken = lingo.T(lang,
+			"Tenho "+albumCountPT(len(options))+" opções: "+joinNatural(options, "e")+". Qual queres?",
+			"I have "+albumCountEN(len(options))+" options: "+joinNatural(options, "and")+". Which one do you want?")
+	}
+	return adaptutil.Result(ToolPlay, spoken, detail)
+}
+
+// albumCountPT/EN spell small counts so Flo does not read "2" as a digit.
+func albumCountPT(n int) string {
+	switch n {
+	case 2:
+		return "dois"
+	case 3:
+		return "três"
+	case 4:
+		return "quatro"
+	case 5:
+		return "cinco"
+	case 6:
+		return "seis"
+	}
+	return strconv.Itoa(n)
+}
+
+func albumCountEN(n int) string {
+	switch n {
+	case 2:
+		return "two"
+	case 3:
+		return "three"
+	case 4:
+		return "four"
+	case 5:
+		return "five"
+	case 6:
+		return "six"
+	}
+	return strconv.Itoa(n)
+}
+
+func albumNames(albums []musiclib.Album) []string {
+	names := make([]string, 0, len(albums))
+	for _, album := range albums {
+		names = append(names, album.Name)
+	}
+	return names
+}
+
+// matchArtist/matchAlbum/matchTrack accept an exact case- and
+// accent-insensitive match, then a unique prefix, then a unique substring.
+// Ambiguous input returns false so the caller can ask instead of guessing.
+func matchArtist(artists []musiclib.Artist, name string) (musiclib.Artist, bool) {
+	query := somafm.Fold(strings.TrimSpace(name))
+	if query == "" {
+		return musiclib.Artist{}, false
+	}
+	for _, artist := range artists {
+		if somafm.Fold(artist.Name) == query {
+			return artist, true
+		}
+	}
+	if index := uniqueFoldMatch(len(artists), func(i int) string { return somafm.Fold(artists[i].Name) }, query, true); index >= 0 {
+		return artists[index], true
+	}
+	if index := uniqueFoldMatch(len(artists), func(i int) string { return somafm.Fold(artists[i].Name) }, query, false); index >= 0 {
+		return artists[index], true
+	}
+	return musiclib.Artist{}, false
+}
+
+func matchAlbum(albums []musiclib.Album, name string) (musiclib.Album, bool) {
+	query := somafm.Fold(strings.TrimSpace(name))
+	if query == "" {
+		return musiclib.Album{}, false
+	}
+	for _, album := range albums {
+		if somafm.Fold(album.Name) == query {
+			return album, true
+		}
+	}
+	if index := uniqueFoldMatch(len(albums), func(i int) string { return somafm.Fold(albums[i].Name) }, query, true); index >= 0 {
+		return albums[index], true
+	}
+	if index := uniqueFoldMatch(len(albums), func(i int) string { return somafm.Fold(albums[i].Name) }, query, false); index >= 0 {
+		return albums[index], true
+	}
+	return musiclib.Album{}, false
+}
+
+func matchTrack(tracks []musiclib.Track, name string) (musiclib.Track, bool) {
+	query := somafm.Fold(strings.TrimSpace(name))
+	if query == "" {
+		return musiclib.Track{}, false
+	}
+	for _, track := range tracks {
+		if somafm.Fold(track.Title) == query {
+			return track, true
+		}
+	}
+	if index := uniqueFoldMatch(len(tracks), func(i int) string { return somafm.Fold(tracks[i].Title) }, query, true); index >= 0 {
+		return tracks[index], true
+	}
+	if index := uniqueFoldMatch(len(tracks), func(i int) string { return somafm.Fold(tracks[i].Title) }, query, false); index >= 0 {
+		return tracks[index], true
+	}
+	return musiclib.Track{}, false
+}
+
+// uniqueFoldMatch returns the only index whose folded value has the query as a
+// prefix (prefix=true) or anywhere as a substring, or -1.
+func uniqueFoldMatch(n int, value func(int) string, query string, prefix bool) int {
+	found := -1
+	for i := 0; i < n; i++ {
+		candidate := value(i)
+		ok := strings.Contains(candidate, query)
+		if prefix {
+			ok = strings.HasPrefix(candidate, query)
+		}
+		if !ok {
+			continue
+		}
+		if found >= 0 {
+			return -1
+		}
+		found = i
+	}
+	return found
+}
+
 func sourceIDs(sources []config.MusicSource) string {
 	if len(sources) <= 8 {
 		ids := make([]string, 0, len(sources))
@@ -436,22 +709,27 @@ func Register(r *tools.Registry, cfg Config) {
 			"type": "object",
 			"properties": map[string]any{
 				"source":     map[string]any{"type": "string", "description": "Configured stream id, for example tsf, comercial, or somafm-groovesalad."},
-				"query":      map[string]any{"type": "string", "description": "Track title, artist, station name, genre, or mood."},
+				"query":      map[string]any{"type": "string", "description": "Track title, artist, album, station name, genre, or mood."},
+				"artist":     map[string]any{"type": "string", "description": "Optional library artist. With several albums and no album, the tool asks which album."},
+				"album":      map[string]any{"type": "string", "description": "Optional library album."},
+				"track":      map[string]any{"type": "string", "description": "Optional library track title."},
 				"favourites": map[string]any{"type": "boolean", "description": "Play a random station the signed-in member saved; members only."},
 			},
 		},
 	})
-	find := &Find{Catalogue: cfg.Catalogue}
+	find := &Find{Catalogue: cfg.Catalogue, Library: cfg.Library}
 	tools.Register(r, find, tools.Spec{
 		Name:         ToolFind,
-		Description:  "List up to six SomaFM stations matching a genre, mood, or description, without playing anything.",
+		Description:  "List up to six SomaFM stations matching a genre, mood, or description and the matching library artists/albums/tracks, without playing anything. Give query, artist, album, or track.",
 		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"query": map[string]any{"type": "string", "description": "Genre, mood, or station name, for example \"soul ou jazz\"."},
+				"query":  map[string]any{"type": "string", "description": "Genre, mood, station, artist, album, or track, for example \"soul ou jazz\"."},
+				"artist": map[string]any{"type": "string", "description": "Optional library artist name."},
+				"album":  map[string]any{"type": "string", "description": "Optional library album name."},
+				"track":  map[string]any{"type": "string", "description": "Optional library track title."},
 			},
-			"required": []any{"query"},
 		},
 	})
 	favourite := &Favourite{Store: cfg.Store, Sources: cfg.Sources}

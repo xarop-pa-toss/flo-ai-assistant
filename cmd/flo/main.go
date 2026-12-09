@@ -20,6 +20,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
@@ -167,6 +168,23 @@ func main() {
 		log.Printf("somafm: serving %d channels as somafm-* sources (refresh %s)", catalogue.Len(), cfg.MusicSomaFMRefresh)
 	}
 
+	// The Portuguese catalogue mirrors SomaFM: cached allowlist first, one
+	// background refresh, never a startup dependency. Live sources reach the
+	// sources endpoint through RouterDeps while tools read the startup copy.
+	radio := radioplaylist.New(radioplaylist.Config{
+		Enabled:   cfg.MusicRadioPTEnabled,
+		URL:       cfg.MusicRadioBrowserURL,
+		Refresh:   cfg.MusicRadioPTRefresh,
+		CachePath: radioplaylist.CachePath(cfg.DBPath),
+		AllowHTTP: cfg.MusicAllowHTTP,
+		Stations:  cfg.MusicRadioPTStations,
+	})
+	if cfg.MusicRadioPTEnabled {
+		cfg.MusicSources = append(cfg.MusicSources, radio.Sources()...)
+		radio.Start(ctx)
+		log.Printf("radioplaylist: serving %d Portuguese stations as radio-pt-* sources (refresh %s)", radio.Len(), cfg.MusicRadioPTRefresh)
+	}
+
 	library := musiclib.NewIndex(cfg.MusicDir)
 	registry := adapters.NewRegistry(adapters.Config{
 		GeminiAPIKey:     cfg.GeminiAPIKey,
@@ -184,6 +202,7 @@ func main() {
 		Tools:            registry,
 		Telemetry:        recorder,
 		MusicLibrary:     library,
+		MusicRadio:       radio,
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
 	})
 	srv := newHTTPServer(cfg.Addr, router)

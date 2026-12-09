@@ -267,14 +267,28 @@ func TestLoadMusicDefaults(t *testing.T) {
 	if cfg.MusicAllowHTTP {
 		t.Error("MusicAllowHTTP = true, want false")
 	}
-	if len(cfg.MusicSources) != 2 {
-		t.Fatalf("MusicSources = %+v, want two defaults", cfg.MusicSources)
+	if !cfg.MusicRadioPTEnabled {
+		t.Error("MusicRadioPTEnabled = false, want true")
 	}
-	if got := cfg.MusicSources[0]; got.ID != "tsf" || got.Label != "TSF" || got.URL != "https://directo.tsf.pt/tsfdirecto.mp3" {
-		t.Errorf("MusicSources[0] = %+v, want the TSF stream", got)
+	if cfg.MusicRadioBrowserURL != DefaultRadioBrowserURL {
+		t.Errorf("MusicRadioBrowserURL = %q, want the radio-browser default", cfg.MusicRadioBrowserURL)
 	}
-	if got := cfg.MusicSources[1]; got.ID != "comercial" || got.Label != "Rádio Comercial" || got.URL != "https://stream-icy.bauermedia.pt/comercial.aac" {
-		t.Errorf("MusicSources[1] = %+v, want the Rádio Comercial stream", got)
+	if cfg.MusicRadioPTRefresh != DefaultRadioPTRefresh {
+		t.Errorf("MusicRadioPTRefresh = %v, want %v", cfg.MusicRadioPTRefresh, DefaultRadioPTRefresh)
+	}
+	if len(cfg.MusicRadioPTStations) != 6 || cfg.MusicRadioPTStations[0] != "Antena 3" || cfg.MusicRadioPTStations[5] != "Mega Hits" {
+		t.Fatalf("MusicRadioPTStations = %+v, want the six curated names in order", cfg.MusicRadioPTStations)
+	}
+	for _, name := range cfg.MusicRadioPTStations {
+		if name == "Rádio Comercial" || name == "RFM" {
+			t.Fatalf("MusicRadioPTStations includes excluded station %q", name)
+		}
+	}
+	// No compiled-in stations: Portuguese radio comes from the curated
+	// radio-browser catalogue, and a hardcoded Comercial would contradict the
+	// allowlist the operator asked for.
+	if len(cfg.MusicSources) != 0 {
+		t.Fatalf("MusicSources = %+v, want no static defaults", cfg.MusicSources)
 	}
 	if line := cfg.String(); !strings.Contains(line, "MusicDir:") || !strings.Contains(line, "MusicDefaultGain:0.25") {
 		t.Errorf("String() = %q, want the music fields", line)
@@ -316,6 +330,12 @@ func TestLoadInvalidMusicSettings(t *testing.T) {
 		{"somafm host with path", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "ice5.somafm.com/stream"}, "FLO_MUSIC_SOMAFM_HOST"},
 		{"somafm host with dot-dot", map[string]string{"FLO_MUSIC_SOMAFM_HOST": "ice5..somafm.com"}, "FLO_MUSIC_SOMAFM_HOST"},
 		{"somafm fallback host invalid", map[string]string{"FLO_MUSIC_SOMAFM_FALLBACK_HOST": "ice6.somafm.com/"}, "FLO_MUSIC_SOMAFM_FALLBACK_HOST"},
+		{"radio enabled not a bool", map[string]string{"FLO_RADIO_PT_ENABLED": "maybe"}, "FLO_RADIO_PT_ENABLED"},
+		{"radio refresh garbage", map[string]string{"FLO_RADIO_PT_REFRESH": "often"}, "FLO_RADIO_PT_REFRESH"},
+		{"radio refresh negative", map[string]string{"FLO_RADIO_PT_REFRESH": "-5m"}, "FLO_RADIO_PT_REFRESH"},
+		{"radio url not absolute", map[string]string{"FLO_RADIO_BROWSER_URL": "/stations"}, "FLO_RADIO_BROWSER_URL"},
+		{"radio url wrong scheme", map[string]string{"FLO_RADIO_BROWSER_URL": "ftp://example.com/stations"}, "FLO_RADIO_BROWSER_URL"},
+		{"radio stations blank", map[string]string{"FLO_RADIO_PT_STATIONS": " , "}, "FLO_RADIO_PT_STATIONS"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

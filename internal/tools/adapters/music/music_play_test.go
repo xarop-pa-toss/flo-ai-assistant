@@ -29,7 +29,8 @@ var testSources = []config.MusicSource{
 	{ID: "comercial", Label: "Rádio Comercial", URL: "https://stream-icy.bauermedia.pt/comercial.aac"},
 }
 
-// playFixture builds a registry whose library contains one "Artist - Song" track.
+// playFixture builds a registry whose library contains one nested
+// artists/Amália/Com Que Voz/Fado track.
 func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64) (*store.Store, *tools.Registry, musiclib.Track) {
 	t.Helper()
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "play.sqlite"))
@@ -45,7 +46,10 @@ func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64
 	}
 
 	dir := t.TempDir()
-	path := filepath.Join(dir, "Amália - Fado.mp3")
+	path := filepath.Join(dir, "artists", "Amália", "Com Que Voz", "Fado.mp3")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir track: %v", err)
+	}
 	if err := os.WriteFile(path, []byte("bytes"), 0o644); err != nil {
 		t.Fatalf("write track: %v", err)
 	}
@@ -131,7 +135,7 @@ func TestPlayTrackByQuery(t *testing.T) {
 	}
 }
 
-func TestPlayTrackWithoutArtistIsQuoted(t *testing.T) {
+func TestPlayFlatTrackUsesSemArtista(t *testing.T) {
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "play.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -153,11 +157,11 @@ func TestPlayTrackWithoutArtistIsQuoted(t *testing.T) {
 	if result.Error != nil {
 		t.Fatalf("unexpected error: %+v", result.Error)
 	}
-	if want := "A tocar \"Silêncio\"."; result.Spoken != want {
+	if want := "A tocar Silêncio — Sem artista."; result.Spoken != want {
 		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
 	}
-	if detail.Artist != "" || detail.Label != "Silêncio" {
-		t.Fatalf("detail = %+v, want a bare title label", detail)
+	if detail.Artist != musiclib.UnknownArtist || detail.Label != "Silêncio — Sem artista" {
+		t.Fatalf("detail = %+v, want the Sem artista fallback", detail)
 	}
 }
 

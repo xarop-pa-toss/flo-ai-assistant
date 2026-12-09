@@ -27,7 +27,7 @@ import { percentToGain } from "./music/gain";
 import {
   acceptAudioFile,
   isAudioUploadReady,
-  removeTrackRow,
+  removeLibraryTrack,
   toggleFavourite,
 } from "./music/library";
 import { documentTitle } from "./ui/documentTitle";
@@ -36,8 +36,10 @@ import {
   ChatApiError,
   MusicFavourite,
   MusicLibraryPage,
+  MusicSourceGroup,
   MusicStation,
   MusicTrackRow,
+  MusicUploadOptions,
   addMusicFavourite,
   confirmTool,
   deleteMusicTrack,
@@ -62,6 +64,7 @@ import { TelemetryPanel } from "./components/TelemetryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { SoundPanel } from "./components/SoundPanel";
 import { MusicPanel } from "./components/MusicPanel";
+import { flattenSources } from "./components/musicPanelSections";
 import { LockScreen } from "./components/LockScreen";
 import { TopControlsMenu } from "./components/TopControlsMenu";
 import {
@@ -294,7 +297,10 @@ export default function App() {
   } = useMusicPlayer({ outputDeviceId });
 
   // The stations the server may play, fetched when the drawer opens: the
-  // strip never needs the list, so the page does not pay for it on boot.
+  // strip never needs the list, so the page does not pay for it on boot. The
+  // flat list keeps the strip, favourites and the play path unchanged; the
+  // groups only decide how the drawer files them into categories.
+  const [musicGroups, setMusicGroups] = useState<MusicSourceGroup[]>([]);
   const [musicStations, setMusicStations] = useState<MusicStation[]>([]);
   const [musicStationsLoading, setMusicStationsLoading] = useState(false);
 
@@ -843,16 +849,19 @@ export default function App() {
    * (it can still answer 413/400/503).
    */
   const handleMusicUpload = useCallback(
-    async (file: File) => {
+    async (
+      file: File,
+      options?: MusicUploadOptions
+    ): Promise<boolean> => {
       if (!musicLibrary) {
-        return;
+        return false;
       }
       if (!isAudioUploadReady(musicLibrary.uploadMaxBytes)) {
         setErrorDetail({
           message: pt.music.uploadsDisabled,
           code: "uploads_disabled",
         });
-        return;
+        return false;
       }
       const problem = acceptAudioFile(file, musicLibrary.uploadMaxBytes);
       if (problem) {
@@ -860,24 +869,25 @@ export default function App() {
           message: problem === "too_large" ? pt.music.tooLarge : pt.music.badType,
           code: problem,
         });
-        return;
+        return false;
       }
       const epoch = sessionEpochRef.current;
       setMusicUploading(true);
       setMusicLibraryError(null);
       try {
-        await uploadMusicTrack(file);
+        await uploadMusicTrack(file, options);
         if (epoch !== sessionEpochRef.current) {
-          return;
+          return false;
         }
         await handleRefreshMusicLibrary();
+        return true;
       } catch (err: unknown) {
         if (epoch !== sessionEpochRef.current) {
-          return;
+          return false;
         }
         if (err instanceof SessionExpiredError) {
           void refreshAuth();
-          return;
+          return false;
         }
         setErrorDetail(
           err instanceof ChatApiError
@@ -886,6 +896,7 @@ export default function App() {
                 message: err instanceof Error ? err.message : pt.errors.unreachable,
               }
         );
+        return false;
       } finally {
         if (epoch === sessionEpochRef.current) {
           setMusicUploading(false);
@@ -903,13 +914,7 @@ export default function App() {
         // Drop the row immediately so the list does not show a track the
         // server has already forgotten; the refresh confirms the rest.
         setMusicLibrary((prev) =>
-          prev
-            ? {
-                ...prev,
-                tracks: removeTrackRow(prev.tracks, track.id),
-                total: Math.max(0, prev.total - 1),
-              }
-            : prev
+          prev ? removeLibraryTrack(prev, track.id) : prev
         );
         await handleRefreshMusicLibrary();
       } catch (err: unknown) {
@@ -970,7 +975,9 @@ export default function App() {
     }
     setMusicStationsLoading(true);
     try {
-      setMusicStations(await listMusicStations());
+      const groups = await listMusicStations();
+      setMusicGroups(groups);
+      setMusicStations(flattenSources(groups));
     } catch (err: unknown) {
       if (err instanceof SessionExpiredError) {
         void refreshAuth();
@@ -2185,7 +2192,7 @@ export default function App() {
           currentGain={musicCurrentGain}
           onGainChange={handleMusicGainChange}
           onStop={stopMusic}
-          stations={musicStations}
+          groups={musicGroups}
           favourites={musicFavourites}
           stationsLoading={musicStationsLoading}
           onPlayStation={handleMusicPanelPlayStation}

@@ -19,6 +19,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
@@ -69,6 +70,9 @@ type RouterDeps struct {
 	// cmd/flo; a nil library makes track requests 404 and music.play fall back
 	// to streams.
 	MusicLibrary *music.Index
+	// MusicRadio is the live Portuguese station catalogue. A nil value simply
+	// omits radio-pt-* sources from /api/music/sources.
+	MusicRadio *radioplaylist.Catalogue
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

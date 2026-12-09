@@ -26,7 +26,7 @@ func newMusicTestEnvWithUploads(t *testing.T, uploadMaxBytes int64) (*authTestEn
 	t.Helper()
 	env := newAuthTestEnv(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Artist - Song.mp3"), []byte("0123456789abcdefghij"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Song.mp3"), []byte("0123456789abcdefghij"), 0o644); err != nil {
 		t.Fatalf("write track: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "Other.flac"), []byte("flac-bytes"), 0o644); err != nil {
@@ -82,16 +82,33 @@ func TestMusicSourcesMemberListsIDsAndLabelsOnly(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		Sources []struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-		} `json:"sources"`
+		Groups []struct {
+			ID      string `json:"id"`
+			Label   string `json:"label"`
+			Sources []struct {
+				ID    string `json:"id"`
+				Label string `json:"label"`
+			} `json:"sources"`
+		} `json:"groups"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode body: %v", err)
 	}
-	if len(body.Sources) != 2 || body.Sources[0].ID != "tsf" || body.Sources[0].Label != "TSF" {
-		t.Fatalf("sources = %+v, want tsf/TSF plus comercial", body.Sources)
+	if len(body.Groups) != 3 {
+		t.Fatalf("groups = %+v, want radio-pt, somafm, library", body.Groups)
+	}
+	wantIDs := []string{"radio-pt", "somafm", "library"}
+	wantLabels := []string{"RÁDIO PT", "SOMA FM", "BIBLIOTECA"}
+	for i, group := range body.Groups {
+		if group.ID != wantIDs[i] || group.Label != wantLabels[i] {
+			t.Fatalf("group %d = %+v, want %s/%s", i, group, wantIDs[i], wantLabels[i])
+		}
+	}
+	if len(body.Groups[0].Sources) != 2 || body.Groups[0].Sources[0].ID != "tsf" || body.Groups[0].Sources[0].Label != "TSF" {
+		t.Fatalf("radio-pt sources = %+v, want tsf/TSF plus comercial", body.Groups[0].Sources)
+	}
+	if len(body.Groups[1].Sources) != 0 || len(body.Groups[2].Sources) != 0 {
+		t.Fatalf("empty groups = %+v / %+v, want no sources", body.Groups[1].Sources, body.Groups[2].Sources)
 	}
 	if strings.Contains(rec.Body.String(), "http") || strings.Contains(rec.Body.String(), "url") {
 		t.Fatalf("sources body leaked a stream URL: %s", rec.Body.String())

@@ -55,20 +55,19 @@ func TestTrackIDStableAcrossScans(t *testing.T) {
 
 func TestScanParsesArtistAndTitle(t *testing.T) {
 	dir := t.TempDir()
-	writeTrack(t, dir, "Artist - Song.mp3", []byte("one"))
+	writeTrack(t, dir, "artists/Amália/Com Que Voz/Fado.mp3", []byte("one"))
 	writeTrack(t, dir, "Just A Title.flac", []byte("two"))
-	writeTrack(t, dir, " - Odd Name.mp3", []byte("three"))
+	writeTrack(t, dir, "Artist - Song.mp3", []byte("three"))
 
 	tracks := byTitle(music.Scan(dir).Tracks())
-	if got := tracks["Song"]; got.Artist != "Artist" {
-		t.Fatalf("artist = %q, want Artist", got.Artist)
+	if got := tracks["Fado"]; got.Artist != "Amália" || got.Album != "Com Que Voz" {
+		t.Fatalf("nested track = %+v, want artist Amália / album Com Que Voz", got)
 	}
-	if got := tracks["Just A Title"]; got.Artist != "" {
-		t.Fatalf("artist = %q, want empty", got.Artist)
-	}
-	// A blank artist part is not a match; the base name stays the title.
-	if _, ok := tracks["- Odd Name"]; !ok {
-		t.Fatalf("blank artist part was treated as a separator: %v", tracks)
+	// Flat files keep the whole filename as title, with the display fallbacks.
+	for _, title := range []string{"Just A Title", "Artist - Song"} {
+		if got := tracks[title]; got.Artist != music.UnknownArtist || got.Album != music.UnknownAlbum {
+			t.Fatalf("flat track %q = %+v, want Sem artista/Sem álbum", title, got)
+		}
 	}
 }
 
@@ -165,7 +164,7 @@ func TestSearchFoldsAccentsAndRanks(t *testing.T) {
 
 func TestSearchRanksArtistPrefix(t *testing.T) {
 	dir := t.TempDir()
-	writeTrack(t, dir, "Amália - Fado.mp3", []byte("one"))
+	writeTrack(t, dir, "artists/Amália/Com Que Voz/Fado.mp3", []byte("one"))
 	writeTrack(t, dir, "Fado de Amália.mp3", []byte("two"))
 
 	results := music.Scan(dir).Search("amalia")

@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -13,19 +12,26 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
-// musicLibraryDefaultLimit and musicLibraryMaxLimit bound one library listing.
-const (
-	musicLibraryDefaultLimit = 50
-	musicLibraryMaxLimit     = 500
-)
-
 // musicTrackView is the panel's read shape: no absolute path ever leaves the
 // server, and sizeBytes is enough to render a row without a HEAD request.
 type musicTrackView struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	Artist    string `json:"artist"`
+	Album     string `json:"album"`
 	SizeBytes int64  `json:"sizeBytes"`
+}
+
+// musicAlbumView groups one album directory's tracks.
+type musicAlbumView struct {
+	Name   string           `json:"name"`
+	Tracks []musicTrackView `json:"tracks"`
+}
+
+// musicArtistView groups one artist directory's albums.
+type musicArtistView struct {
+	Name   string           `json:"name"`
+	Albums []musicAlbumView `json:"albums"`
 }
 
 func musicTrackViewOf(track musiclib.Track) musicTrackView {
@@ -33,44 +39,41 @@ func musicTrackViewOf(track musiclib.Track) musicTrackView {
 		ID:        track.ID,
 		Title:     track.Title,
 		Artist:    track.Artist,
+		Album:     track.Album,
 		SizeBytes: track.Size,
 	}
 }
 
+func musicArtistViewOf(artist musiclib.Artist) musicArtistView {
+	view := musicArtistView{Name: artist.Name, Albums: make([]musicAlbumView, 0, len(artist.Albums))}
+	for _, album := range artist.Albums {
+		tracks := make([]musicTrackView, 0, len(album.Tracks))
+		for _, track := range album.Tracks {
+			tracks = append(tracks, musicTrackViewOf(track))
+		}
+		view.Albums = append(view.Albums, musicAlbumView{Name: album.Name, Tracks: tracks})
+	}
+	return view
+}
+
 // NewMusicLibraryHandler serves GET /api/music/library. Access is member-only;
-// canManage tells the UI whether to draw the owner upload/delete controls.
+// canManage tells the UI whether to draw the owner upload/delete controls. The
+// response is the artists/albums/tracks tree the panel renders.
 func NewMusicLibraryHandler(library *musiclib.Index, uploadMaxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		limit := musicLibraryDefaultLimit
-		if raw, ok := c.GetQuery("limit"); ok && strings.TrimSpace(raw) != "" {
-			parsed, err := strconv.Atoi(strings.TrimSpace(raw))
-			if err != nil || parsed <= 0 || parsed > musicLibraryMaxLimit {
-				writeAPIError(c, http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 500")
-				return
-			}
-			limit = parsed
-		}
-
 		snapshot := library.Snapshot()
-		tracks := snapshot.Tracks()
-		if query := strings.TrimSpace(c.Query("q")); query != "" {
-			tracks = snapshot.Search(query)
-		}
-		if len(tracks) > limit {
-			tracks = tracks[:limit]
-		}
-		views := make([]musicTrackView, 0, len(tracks))
-		for _, track := range tracks {
-			views = append(views, musicTrackViewOf(track))
+		artists := snapshot.Artists()
+		views := make([]musicArtistView, 0, len(artists))
+		for _, artist := range artists {
+			views = append(views, musicArtistViewOf(artist))
 		}
 
 		sess, _ := SessionFrom(c)
 		c.JSON(http.StatusOK, gin.H{
-			"tracks":         views,
-			"count":          len(views),
 			"total":          snapshot.Len(),
 			"uploadMaxBytes": uploadMaxBytes,
 			"canManage":      sess.Role == auth.RoleOwner,
+			"artists":        views,
 		})
 	}
 }
@@ -103,7 +106,7 @@ func NewMusicLibraryUploadHandler(library *musiclib.Index, uploadMaxBytes int64)
 		}
 		defer func() { _ = file.Close() }()
 
-		track, err := library.AddFile(header.Filename, file, uploadMaxBytes)
+		track, err := library.AddFile(c.PostForm("artist"), c.PostForm("album"), header.Filename, file, uploadMaxBytes)
 		switch {
 		case err == nil:
 			c.JSON(http.StatusCreated, gin.H{"track": musicTrackViewOf(track)})
@@ -115,6 +118,8 @@ func NewMusicLibraryUploadHandler(library *musiclib.Index, uploadMaxBytes int64)
 			writeAPIError(c, http.StatusServiceUnavailable, "uploads_disabled", "music uploads are disabled")
 		case errors.Is(err, musiclib.ErrOutsideRoot):
 			writeAPIError(c, http.StatusBadRequest, "invalid_upload", "the uploaded file name is not valid")
+		case errors.Is(err, musiclib.ErrInvalidName):
+			writeAPIError(c, http.StatusBadRequest, "invalid_upload", "the artist or album name is not valid")
 		default:
 			writeAPIError(c, http.StatusInternalServerError, "internal_error", "could not save the uploaded file")
 		}

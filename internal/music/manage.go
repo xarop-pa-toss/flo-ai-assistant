@@ -19,20 +19,32 @@ var (
 	ErrNotFound = errors.New("music: track not found")
 	// ErrOutsideRoot rejects a path that does not resolve inside the library.
 	ErrOutsideRoot = errors.New("music: path is outside the library")
+	// ErrInvalidName rejects an artist or album that is not one safe path element.
+	ErrInvalidName = errors.New("music: invalid artist or album name")
 	// ErrUploadsDisabled reports a zero upload cap.
 	ErrUploadsDisabled = errors.New("music: uploads are disabled")
 )
 
-// AddFile copies one uploaded audio file into the library root. The name is
-// reduced to its base component, extensions outside audioExtensions are
-// refused, an existing name is never overwritten, and the index is reloaded
-// before the new track is returned.
-func (ix *Index) AddFile(name string, r io.Reader, maxBytes int64) (Track, error) {
+// AddFile copies one uploaded audio file into artists/<artist>/<album>/. The
+// name is reduced to its base component, extensions outside audioExtensions
+// are refused, an existing name is never overwritten, and the index is
+// reloaded before the new track is returned. Empty artist/album values mean
+// the UnknownArtist/UnknownAlbum display buckets; any value that is not one
+// safe path element is rejected.
+func (ix *Index) AddFile(artist, album, name string, r io.Reader, maxBytes int64) (Track, error) {
 	if ix == nil || r == nil {
 		return Track{}, ErrUploadsDisabled
 	}
 	if maxBytes <= 0 {
 		return Track{}, ErrUploadsDisabled
+	}
+	artist, err := sanitizeSegment(artist, UnknownArtist)
+	if err != nil {
+		return Track{}, err
+	}
+	album, err = sanitizeSegment(album, UnknownAlbum)
+	if err != nil {
+		return Track{}, err
 	}
 	raw := strings.TrimSpace(name)
 	base := filepath.Base(raw)
@@ -57,16 +69,17 @@ func (ix *Index) AddFile(name string, r io.Reader, maxBytes int64) (Track, error
 	if err != nil {
 		return Track{}, fmt.Errorf("resolve music dir: %w", err)
 	}
-	if err := os.MkdirAll(absDir, 0o755); err != nil {
+	targetDir := filepath.Join(absDir, ArtistsDir, artist, album)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return Track{}, fmt.Errorf("create music dir: %w", err)
 	}
 
 	ix.writeMu.Lock()
 	defer ix.writeMu.Unlock()
 
-	// The temp file lives in the library directory so the final rename stays
-	// on one filesystem and is atomic.
-	tmp, err := os.CreateTemp(absDir, ".upload-*")
+	// The temp file lives in the target directory so the final rename stays on
+	// one filesystem and is atomic.
+	tmp, err := os.CreateTemp(targetDir, ".upload-*")
 	if err != nil {
 		return Track{}, fmt.Errorf("create upload temp file: %w", err)
 	}
@@ -98,8 +111,8 @@ func (ix *Index) AddFile(name string, r io.Reader, maxBytes int64) (Track, error
 		return Track{}, fmt.Errorf("close upload: %w", err)
 	}
 
-	target := uniqueName(absDir, base)
-	final := filepath.Join(absDir, target)
+	target := uniqueName(targetDir, base)
+	final := filepath.Join(targetDir, target)
 	if err := os.Rename(tmp.Name(), final); err != nil {
 		_ = os.Remove(tmp.Name())
 		return Track{}, fmt.Errorf("install upload: %w", err)
@@ -146,8 +159,41 @@ func (ix *Index) DeleteFile(id string) error {
 		}
 		return fmt.Errorf("delete track: %w", err)
 	}
+	pruneEmptyDirs(root, filepath.Dir(track.AbsPath))
 	ix.reloadLocked()
 	return nil
+}
+
+// sanitizeSegment turns an upload's artist/album field into exactly one safe
+// path element. Empty-after-trim values take the display fallback; separators,
+// dot-dot, NUL, and anything filepath.Base would change are rejected.
+func sanitizeSegment(raw, fallback string) (string, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return fallback, nil
+	}
+	if strings.ContainsAny(value, "/\\\x00") || strings.Contains(value, "..") {
+		return "", ErrInvalidName
+	}
+	if value == "." || value == ".." || filepath.Base(value) != value {
+		return "", ErrInvalidName
+	}
+	return value, nil
+}
+
+// pruneEmptyDirs removes the deleted track's album and artist directories when
+// they became empty, stopping at the library root or the artists container. A
+// non-empty directory makes os.Remove fail, which ends the walk.
+func pruneEmptyDirs(root, start string) {
+	dir := filepath.Clean(start)
+	root = filepath.Clean(root)
+	artistsRoot := filepath.Join(root, ArtistsDir)
+	for dir != root && dir != artistsRoot && strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		if err := os.Remove(dir); err != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // uniqueName picks the first free "stem[-n].ext" in dir, never reusing a name

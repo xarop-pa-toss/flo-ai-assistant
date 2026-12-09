@@ -10,6 +10,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
@@ -35,22 +36,65 @@ func requireMusicMember() gin.HandlerFunc {
 	}
 }
 
-// NewMusicSourcesHandler serves GET /api/music/sources. Stream URLs stay
-// server-side; the browser only learns id and label until music.play returns
-// the one URL it may play.
-func NewMusicSourcesHandler(sources []config.MusicSource) gin.HandlerFunc {
-	type sourceView struct {
-		ID    string `json:"id"`
-		Label string `json:"label"`
-	}
+// musicSourceView is the browser's station shape: no URL ever leaves the
+// server before music.play returns the one stream it may play.
+type musicSourceView struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// musicSourceGroup is one labelled block in the panel's station list. Groups
+// with no sources are still returned so the frontend can draw the heading.
+type musicSourceGroup struct {
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Sources []musicSourceView `json:"sources"`
+}
+
+// NewMusicSourcesHandler serves GET /api/music/sources. Configured streams and
+// the live Portuguese catalogue form the RÁDIO PT group, SomaFM gets its own,
+// and the local library group stays empty because tracks are served by the
+// library endpoint. Live catalogue sources win over the startup copy so a
+// background refresh appears without a restart.
+func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.Catalogue) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		out := make([]sourceView, 0, len(sources))
-		for _, source := range sources {
-			out = append(out, sourceView{ID: source.ID, Label: source.Label})
+		merged := make([]config.MusicSource, 0, len(sources)+radio.Len())
+		merged = append(merged, sources...)
+		seen := make(map[string]int, len(merged))
+		for _, source := range merged {
+			seen[strings.ToLower(source.ID)] = len(merged) - 1
 		}
-		c.JSON(http.StatusOK, gin.H{"sources": out})
+		for _, source := range radio.Sources() {
+			key := strings.ToLower(source.ID)
+			if index, ok := seen[key]; ok {
+				merged[index] = source
+				continue
+			}
+			seen[key] = len(merged)
+			merged = append(merged, source)
+		}
+
+		radioPT := make([]musicSourceView, 0, len(merged))
+		somaFM := make([]musicSourceView, 0, len(merged))
+		for _, source := range merged {
+			view := musicSourceView{ID: source.ID, Label: source.Label}
+			if strings.HasPrefix(strings.ToLower(source.ID), somafmSourcePrefix) {
+				somaFM = append(somaFM, view)
+				continue
+			}
+			radioPT = append(radioPT, view)
+		}
+
+		c.JSON(http.StatusOK, gin.H{"groups": []musicSourceGroup{
+			{ID: "radio-pt", Label: "RÁDIO PT", Sources: radioPT},
+			{ID: "somafm", Label: "SOMA FM", Sources: somaFM},
+			{ID: "library", Label: "BIBLIOTECA", Sources: []musicSourceView{}},
+		}})
 	}
 }
+
+// somafmSourcePrefix namespaces the SomaFM catalogue ids.
+const somafmSourcePrefix = "somafm-"
 
 // NewMusicGainHandler serves POST /api/music/gain. The server is the single
 // source of truth for a member's playback level, so the player UI and voice

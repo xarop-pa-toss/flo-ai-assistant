@@ -179,14 +179,40 @@ func (t *Play) alternatives(query string, chosenID string) []alternative {
 	return out
 }
 
-// FindInput is the input for music.find.
+// FindInput is the input for music.find. Query is the free-form spoken text;
+// artist, album, and track are optional structured filters. At least one of
+// them must be non-empty.
 type FindInput struct {
-	Query string `json:"query"`
+	Query  string `json:"query"`
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Track  string `json:"track"`
 }
 
-// Find lists SomaFM options without playing anything.
+// Find lists stations and library matches without playing anything.
 type Find struct {
 	Catalogue *somafm.Catalogue
+	Library   *musiclib.Index
+}
+
+// libraryTrackMatch is one track in the find detail's flat list.
+type libraryTrackMatch struct {
+	Artist string `json:"artist"`
+	Album  string `json:"album"`
+	Title  string `json:"title"`
+}
+
+// libraryAlbumMatch mirrors the library endpoint's album shape but only names
+// tracks, because find is a listing, not a player.
+type libraryAlbumMatch struct {
+	Name   string   `json:"name"`
+	Tracks []string `json:"tracks"`
+}
+
+// libraryArtistMatch mirrors the library endpoint's artist shape.
+type libraryArtistMatch struct {
+	Name   string              `json:"name"`
+	Albums []libraryAlbumMatch `json:"albums"`
 }
 
 func (*Find) Name() string { return ToolFind }
@@ -200,41 +226,160 @@ type findResult struct {
 	Mood        string `json:"mood"`
 }
 
-func (t *Find) Run(ctx context.Context, in FindInput, _ auth.AuthSession) (tools.ToolResult, error) {
+func (t *Find) Run(ctx context.Context, in FindInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
 	query := strings.TrimSpace(in.Query)
-	if runes := utf8.RuneCountInString(query); runes < minQueryRunes || runes > maxQueryRunes {
-		return adaptutil.Error(ToolFind, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
-			lingo.T(lang, "Diz-me entre duas letras e uma frase curta do que procuras.", "Give me between two letters and a short phrase of what you are looking for.")), nil
+	artistQuery := strings.TrimSpace(in.Artist)
+	albumQuery := strings.TrimSpace(in.Album)
+	trackQuery := strings.TrimSpace(in.Track)
+	if query == "" && artistQuery == "" && albumQuery == "" && trackQuery == "" {
+		return adaptutil.Error(ToolFind, "bad_input", "give a query, artist, album, or track",
+			lingo.T(lang, "Diz-me o que procuras.", "Tell me what to look for.")), nil
 	}
-	if t.Catalogue == nil || !t.Catalogue.Enabled() {
-		// With the SomaFM integration off there is no station catalogue to
-		// search, so the honest answer is not-found rather than an empty list.
-		return adaptutil.Error(ToolFind, "not_found", "SomaFM is disabled; there are no stations to search",
-			lingo.T(lang, "Não tenho estações da SomaFM ligadas.", "I don't have any SomaFM stations turned on.")), nil
+	if query != "" {
+		if runes := utf8.RuneCountInString(query); runes < minQueryRunes || runes > maxQueryRunes {
+			return adaptutil.Error(ToolFind, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
+				lingo.T(lang, "Diz-me entre duas letras e uma frase curta do que procuras.", "Give me between two letters and a short phrase of what you are looking for.")), nil
+		}
 	}
-	matches := t.Catalogue.Match(query, findLimit)
-	if len(matches) == 0 {
+
+	// The library tree is private to members; a guest sees stations only.
+	var libraryArtists []libraryArtistMatch
+	var libraryTracks []libraryTrackMatch
+	if actor.Role != auth.RoleGuest && t.Library != nil {
+		libraryArtists = filterLibraryArtists(t.Library.Snapshot().Artists(), query, artistQuery, albumQuery, trackQuery)
+		libraryTracks = flattenLibraryArtists(libraryArtists)
+	}
+
+	results := make([]findResult, 0, findLimit)
+	labels := make([]string, 0, findLimit)
+	if t.Catalogue != nil && t.Catalogue.Enabled() && query != "" {
+		for _, match := range t.Catalogue.Match(query, findLimit) {
+			results = append(results, findResult{
+				ID:          somafm.SourceID(match.Channel.ID),
+				Label:       match.Channel.Title + " — SomaFM",
+				Genre:       somafm.GenreLabel(match.Channel.Genre),
+				Description: match.Channel.Description,
+				Mood:        somafm.Mood(match.Channel.ID),
+			})
+			labels = append(labels, match.Channel.Title)
+		}
+	}
+
+	detail := map[string]any{
+		"results": results,
+		"matches": map[string]any{
+			"stations": results,
+			"artists":  libraryArtists,
+			"tracks":   libraryTracks,
+		},
+		"total": len(results) + len(libraryTracks),
+	}
+	if len(results) == 0 && len(libraryTracks) == 0 {
+		// Preserve the old honest answer when there is no library at all and
+		// SomaFM is off; with a library present an empty listing is useful.
+		if t.Library == nil && (t.Catalogue == nil || !t.Catalogue.Enabled()) {
+			return adaptutil.Error(ToolFind, "not_found", "SomaFM is disabled; there are no stations to search",
+				lingo.T(lang, "Não tenho estações da SomaFM ligadas.", "I don't have any SomaFM stations turned on.")), nil
+		}
 		return adaptutil.Result(ToolFind,
-			lingo.T(lang, "Não encontrei estações para \""+query+"\".", "I found no stations for \""+query+"\"."),
-			map[string]any{"results": []findResult{}}), nil
+			lingo.T(lang, "Não encontrei nada para \""+query+"\".", "I found nothing for \""+query+"\"."),
+			detail), nil
 	}
-	results := make([]findResult, 0, len(matches))
-	labels := make([]string, 0, len(matches))
-	for _, match := range matches {
-		results = append(results, findResult{
-			ID:          somafm.SourceID(match.Channel.ID),
-			Label:       match.Channel.Title + " — SomaFM",
-			Genre:       somafm.GenreLabel(match.Channel.Genre),
-			Description: match.Channel.Description,
-			Mood:        somafm.Mood(match.Channel.ID),
-		})
-		labels = append(labels, match.Channel.Title)
+
+	spoken := ""
+	if len(libraryArtists) > 0 {
+		names := make([]string, 0, len(libraryArtists))
+		for _, artist := range libraryArtists {
+			names = append(names, artist.Name)
+		}
+		spoken = lingo.T(lang,
+			"Encontrei "+joinNatural(names, "e")+" na biblioteca.",
+			"I found "+joinNatural(names, "and")+" in the library.")
+	} else if len(libraryTracks) > 0 {
+		spoken = lingo.T(lang,
+			fmt.Sprintf("Encontrei %d faixas na biblioteca.", len(libraryTracks)),
+			fmt.Sprintf("I found %d tracks in the library.", len(libraryTracks)))
 	}
-	spoken := lingo.T(lang,
-		fmt.Sprintf("Tenho %s.", joinNatural(labels, "e")),
-		fmt.Sprintf("I have %s.", joinNatural(labels, "and")))
-	return adaptutil.Result(ToolFind, spoken, map[string]any{"results": results}), nil
+	if len(labels) > 0 {
+		if spoken != "" {
+			spoken += " "
+		}
+		spoken += lingo.T(lang,
+			"Tenho "+joinNatural(labels, "e")+".",
+			"I have "+joinNatural(labels, "and")+".")
+	}
+	return adaptutil.Result(ToolFind, spoken, detail), nil
+}
+
+// filterLibraryArtists keeps the artist/album/track tree the query and the
+// structured filters select. A folder-name hit returns its whole subtree; a
+// track hit returns just the matching tracks. Matching is case- and
+// accent-insensitive.
+func filterLibraryArtists(artists []musiclib.Artist, query, artistQuery, albumQuery, trackQuery string) []libraryArtistMatch {
+	q := somafm.Fold(query)
+	aq := somafm.Fold(artistQuery)
+	alq := somafm.Fold(albumQuery)
+	tq := somafm.Fold(trackQuery)
+	out := make([]libraryArtistMatch, 0, len(artists))
+	for _, artist := range artists {
+		artistName := somafm.Fold(artist.Name)
+		artistHit := (aq != "" && strings.Contains(artistName, aq)) ||
+			(aq == "" && q != "" && strings.Contains(artistName, q))
+		var albums []libraryAlbumMatch
+		for _, album := range artist.Albums {
+			albumName := somafm.Fold(album.Name)
+			albumHit := artistHit ||
+				(alq != "" && strings.Contains(albumName, alq)) ||
+				(alq == "" && q != "" && strings.Contains(albumName, q))
+			titles := make([]string, 0, len(album.Tracks))
+			for _, track := range album.Tracks {
+				title := somafm.Fold(track.Title)
+				titleHit := (tq != "" && strings.Contains(title, tq)) ||
+					(tq == "" && q != "" && strings.Contains(title, q))
+				if tq != "" {
+					if titleHit {
+						titles = append(titles, track.Title)
+					}
+					continue
+				}
+				if albumHit || titleHit {
+					titles = append(titles, track.Title)
+				}
+			}
+			// An explicit artist/album filter with no track filter keeps every
+			// track of the selected albums, even if the free query missed them.
+			if len(titles) == 0 && (aq != "" || alq != "") && tq == "" && albumHit {
+				for _, track := range album.Tracks {
+					titles = append(titles, track.Title)
+				}
+			}
+			if len(titles) > 0 {
+				albums = append(albums, libraryAlbumMatch{Name: album.Name, Tracks: titles})
+			}
+		}
+		if len(albums) > 0 {
+			out = append(out, libraryArtistMatch{Name: artist.Name, Albums: albums})
+		}
+	}
+	return out
+}
+
+// flattenLibraryArtists turns the filtered tree into the flat track list the
+// detail also publishes.
+func flattenLibraryArtists(artists []libraryArtistMatch) []libraryTrackMatch {
+	out := make([]libraryTrackMatch, 0, 8)
+	for _, artist := range artists {
+		for _, album := range artist.Albums {
+			for _, title := range album.Tracks {
+				out = append(out, libraryTrackMatch{Artist: artist.Name, Album: album.Name, Title: title})
+				if len(out) == findLimit {
+					return out
+				}
+			}
+		}
+	}
+	return out
 }
 
 // joinNatural joins labels with commas and a final conjunction.

@@ -597,12 +597,25 @@ export interface MusicTrackRow {
   id: string;
   title: string;
   artist: string;
+  album: string;
   sizeBytes: number;
+}
+
+/** One album row inside the library tree; `name` is empty for untagged files. */
+export interface MusicAlbum {
+  name: string;
+  tracks: MusicTrackRow[];
+}
+
+/** One artist row inside the library tree; `name` is empty for untagged files. */
+export interface MusicArtist {
+  name: string;
+  albums: MusicAlbum[];
 }
 
 /** One page of the library plus the limits the panel needs to render itself. */
 export interface MusicLibraryPage {
-  tracks: MusicTrackRow[];
+  artists: MusicArtist[];
   total: number;
   uploadMaxBytes: number;
   canManage: boolean;
@@ -618,6 +631,13 @@ export interface MusicFavourite {
 export interface MusicStation {
   id: string;
   label: string;
+}
+
+/** A labelled band of stations (a radio network, SOMA FM, the library). */
+export interface MusicSourceGroup {
+  id: string;
+  label: string;
+  sources: MusicStation[];
 }
 
 /**
@@ -643,8 +663,97 @@ function normalizeMusicTrack(value: unknown): MusicTrackRow | null {
     id,
     title: asNonEmptyString(record?.title) ?? id,
     artist: asNonEmptyString(record?.artist) ?? "",
+    album: asNonEmptyString(record?.album) ?? "",
     sizeBytes: asFiniteNumber(record?.sizeBytes),
   };
+}
+
+function normalizeMusicAlbum(value: unknown): MusicAlbum | null {
+  const record = asRecord(value);
+  if (!record || !Array.isArray(record.tracks)) {
+    return null;
+  }
+  return {
+    name: asNonEmptyString(record.name) ?? "",
+    tracks: normalizeMusicTracks(record.tracks),
+  };
+}
+
+function normalizeMusicArtist(value: unknown): MusicArtist | null {
+  const record = asRecord(value);
+  if (!record || !Array.isArray(record.albums)) {
+    return null;
+  }
+  const albums: MusicAlbum[] = [];
+  for (const item of record.albums) {
+    const album = normalizeMusicAlbum(item);
+    if (album) {
+      albums.push(album);
+    }
+  }
+  return {
+    name: asNonEmptyString(record.name) ?? "",
+    albums,
+  };
+}
+
+/**
+ * Fold a flat track list into the artist → album tree. Used only as a
+ * fallback for an older server that still answers `{tracks: [...]}`: the panel
+ * then gets the same shape instead of a blank library.
+ */
+function groupTracksIntoArtists(tracks: MusicTrackRow[]): MusicArtist[] {
+  const artists: MusicArtist[] = [];
+  for (const track of tracks) {
+    let artist = artists.find((entry) => entry.name === track.artist);
+    if (!artist) {
+      artist = { name: track.artist, albums: [] };
+      artists.push(artist);
+    }
+    let album = artist.albums.find((entry) => entry.name === track.album);
+    if (!album) {
+      album = { name: track.album, tracks: [] };
+      artist.albums.push(album);
+    }
+    album.tracks.push(track);
+  }
+  return artists;
+}
+
+function normalizeMusicStations(value: unknown): MusicStation[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const stations: MusicStation[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = asNonEmptyString(record?.id);
+    if (!id) {
+      continue;
+    }
+    stations.push({ id, label: asNonEmptyString(record?.label) ?? id });
+  }
+  return stations;
+}
+
+function normalizeMusicGroups(value: unknown): MusicSourceGroup[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const groups: MusicSourceGroup[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    const id = asNonEmptyString(record?.id);
+    if (!id) {
+      continue;
+    }
+    groups.push({
+      id,
+      label: asNonEmptyString(record?.label) ?? id,
+      sources: normalizeMusicStations(record?.sources),
+    });
+  }
+  return groups;
 }
 
 function normalizeMusicFavourite(value: unknown): MusicFavourite | null {
@@ -688,29 +797,60 @@ export async function listMusicLibrary(): Promise<MusicLibraryPage> {
   }
 
   const data = asRecord(payload);
-  if (!data || !Array.isArray(data.tracks)) {
+  const hasArtists = Array.isArray(data?.artists);
+  const legacyTracks = data?.tracks;
+  if (!data || (!hasArtists && !Array.isArray(legacyTracks))) {
     throw new ChatApiError(pt.errors.invalidToolResponse, {
       status: response.status,
       code: "invalid_response",
     });
   }
 
+  const artists: MusicArtist[] = [];
+  if (Array.isArray(data.artists)) {
+    for (const item of data.artists) {
+      const artist = normalizeMusicArtist(item);
+      if (artist) {
+        artists.push(artist);
+      }
+    }
+  } else {
+    artists.push(...groupTracksIntoArtists(normalizeMusicTracks(legacyTracks)));
+  }
+
   return {
-    tracks: normalizeMusicTracks(data.tracks),
+    artists,
     total: asFiniteNumber(data.total),
     uploadMaxBytes: asFiniteNumber(data.uploadMaxBytes),
     canManage: asBoolean(data.canManage),
   };
 }
 
+export interface MusicUploadOptions {
+  artist?: string;
+  album?: string;
+}
+
 /**
  * Upload one audio file. The browser sets the multipart boundary, so no
  * `Content-Type` header is written here; the device header keeps the session
- * binding the same as every other member call.
+ * binding the same as every other member call. Blank artist/album fields are
+ * not sent at all, so the server keeps its own metadata for them.
  */
-export async function uploadMusicTrack(file: File): Promise<MusicTrackRow> {
+export async function uploadMusicTrack(
+  file: File,
+  options?: MusicUploadOptions
+): Promise<MusicTrackRow> {
   const body = new FormData();
   body.append("file", file);
+  const artist = options?.artist?.trim();
+  const album = options?.album?.trim();
+  if (artist) {
+    body.append("artist", artist);
+  }
+  if (album) {
+    body.append("album", album);
+  }
 
   const response = await fetch("/api/music/library", {
     method: "POST",
@@ -752,9 +892,12 @@ export async function deleteMusicTrack(id: string): Promise<void> {
   }
 }
 
-/** The member's saved music favourites. */
-/** The stations the server may play; URLs stay server-side. */
-export async function listMusicStations(): Promise<MusicStation[]> {
+/**
+ * The stations the server may play, grouped by network. Older servers answered
+ * a bare `{sources: [...]}`; that is wrapped in one radio group so the drawer
+ * still has a section to render.
+ */
+export async function listMusicStations(): Promise<MusicSourceGroup[]> {
   const response = await fetch("/api/music/sources", {
     method: "GET",
     headers: { "X-Flo-Device": getDeviceId() },
@@ -765,17 +908,19 @@ export async function listMusicStations(): Promise<MusicStation[]> {
     throwMusicError(payload, response.status);
   }
   const data = asRecord(payload);
-  const raw = Array.isArray(data?.sources) ? data.sources : [];
-  const stations: MusicStation[] = [];
-  for (const entry of raw) {
-    const record = asRecord(entry);
-    const id = asNonEmptyString(record?.id);
-    if (!id) {
-      continue;
-    }
-    stations.push({ id, label: asNonEmptyString(record?.label) ?? id });
+  if (Array.isArray(data?.groups)) {
+    return normalizeMusicGroups(data.groups);
   }
-  return stations;
+  if (Array.isArray(data?.sources)) {
+    return [
+      {
+        id: "radio-pt",
+        label: pt.music.radioFallback,
+        sources: normalizeMusicStations(data.sources),
+      },
+    ];
+  }
+  return [];
 }
 
 export async function listMusicFavourites(): Promise<MusicFavourite[]> {

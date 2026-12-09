@@ -69,6 +69,17 @@ const (
 	DefaultSomaFMFallbackHost = "ice6.somafm.com"
 	// DefaultSomaFMRefresh is how often the channel catalogue is refetched.
 	DefaultSomaFMRefresh = 12 * time.Hour
+	// DefaultRadioPTEnabled adds the curated Portuguese radio allowlist on top
+	// of the configured sources and SomaFM.
+	DefaultRadioPTEnabled = true
+	// DefaultRadioBrowserURL lists Portuguese stations by popularity. It is
+	// keyless; radio-browser asks only for a descriptive User-Agent.
+	DefaultRadioBrowserURL = "https://de1.api.radio-browser.info/json/stations/search?countrycode=PT&hidebroken=true&order=clickcount&reverse=true"
+	// DefaultRadioPTRefresh is how often the Portuguese catalogue is refetched.
+	DefaultRadioPTRefresh = 12 * time.Hour
+	// DefaultRadioPTStations is the curated visible list, in display order. It
+	// deliberately excludes Rádio Comercial and RFM.
+	DefaultRadioPTStations = "Antena 3, M80, Rádio Radar, Antena 1, Renascença, Mega Hits"
 
 	// DefaultAIProvider selects the text-chat backend: gemini or opencode.
 	DefaultAIProvider = "gemini"
@@ -82,9 +93,12 @@ const (
 	MinAdminElevationTTL = time.Minute
 	MaxAdminElevationTTL = time.Hour
 
-	// DefaultMusicSourcesJSON is the validated default station list: TSF and
-	// Rádio Comercial, both public https streams.
-	DefaultMusicSourcesJSON = `[{"id":"tsf","label":"TSF","url":"https://directo.tsf.pt/tsfdirecto.mp3"},{"id":"comercial","label":"Rádio Comercial","url":"https://stream-icy.bauermedia.pt/comercial.aac"}]`
+	// DefaultMusicSourcesJSON is the validated default static station list.
+	// Empty on purpose: Portuguese radio now comes from the curated
+	// radio-browser catalogue (internal/music/radioplaylist), so a compiled-in
+	// TSF and Rádio Comercial pair would only duplicate it — and the operator
+	// asked for the allowlist without Comercial.
+	DefaultMusicSourcesJSON = `[]`
 )
 
 // musicSourceIDPattern bounds a stream id: lowercase letters, digits, dash.
@@ -143,7 +157,13 @@ type Config struct {
 	MusicSomaFMHost         string
 	MusicSomaFMFallbackHost string
 	MusicSomaFMRefresh      time.Duration
-	GeminiAPIKey            string
+	// Portuguese radio (radio-browser) settings. Only MusicRadioPTStations is
+	// visible; the allowlist keeps the whole country out of the UI.
+	MusicRadioPTEnabled  bool
+	MusicRadioBrowserURL string
+	MusicRadioPTRefresh  time.Duration
+	MusicRadioPTStations []string
+	GeminiAPIKey         string
 	// AIProvider is the text-chat backend: "gemini" or "opencode".
 	AIProvider string
 	// OpenCode settings drive the Go-plan client and the settings panel.
@@ -196,6 +216,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.MusicSomaFMHost = DefaultSomaFMHost
 	cfg.MusicSomaFMFallbackHost = DefaultSomaFMFallbackHost
 	cfg.MusicSomaFMRefresh = DefaultSomaFMRefresh
+	cfg.MusicRadioPTEnabled = DefaultRadioPTEnabled
+	cfg.MusicRadioBrowserURL = DefaultRadioBrowserURL
+	cfg.MusicRadioPTRefresh = DefaultRadioPTRefresh
+	cfg.MusicRadioPTStations = splitRadioStations(DefaultRadioPTStations)
 	cfg.BootstrapOwnerName = envOrDefault(lookup, "FLO_BOOTSTRAP_OWNER_NAME", "Owner")
 	cfg.BootstrapWifeName = envOrDefault(lookup, "FLO_BOOTSTRAP_WIFE_NAME", "Wife")
 	cfg.AIProvider = strings.ToLower(envOrDefault(lookup, "FLO_AI_PROVIDER", DefaultAIProvider))
@@ -312,6 +336,40 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		cfg.MusicSomaFMRefresh = d
 	}
 
+	if rawEnabled, ok := lookup("FLO_RADIO_PT_ENABLED"); ok && strings.TrimSpace(rawEnabled) != "" {
+		b, err := strconv.ParseBool(strings.TrimSpace(rawEnabled))
+		if err != nil {
+			return Config{}, errors.New("FLO_RADIO_PT_ENABLED must be a valid boolean")
+		}
+		cfg.MusicRadioPTEnabled = b
+	}
+
+	if rawURL, ok := lookup("FLO_RADIO_BROWSER_URL"); ok && strings.TrimSpace(rawURL) != "" {
+		catalogueURL, err := parseRadioBrowserURL(rawURL)
+		if err != nil {
+			return Config{}, fmt.Errorf("FLO_RADIO_BROWSER_URL %w", err)
+		}
+		cfg.MusicRadioBrowserURL = catalogueURL
+	}
+
+	if rawRefresh, ok := lookup("FLO_RADIO_PT_REFRESH"); ok && strings.TrimSpace(rawRefresh) != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(rawRefresh))
+		if err != nil || d < 0 {
+			return Config{}, errors.New("FLO_RADIO_PT_REFRESH must be a non-negative duration (0 disables the repeating refresh)")
+		}
+		cfg.MusicRadioPTRefresh = d
+	}
+
+	rawRadioStations := DefaultRadioPTStations
+	if v, ok := lookup("FLO_RADIO_PT_STATIONS"); ok && strings.TrimSpace(v) != "" {
+		rawRadioStations = v
+	}
+	stations := splitRadioStations(rawRadioStations)
+	if len(stations) == 0 {
+		return Config{}, errors.New("FLO_RADIO_PT_STATIONS must name at least one station")
+	}
+	cfg.MusicRadioPTStations = stations
+
 	rawSources := DefaultMusicSourcesJSON
 	if v, ok := lookup("FLO_MUSIC_SOURCES"); ok && strings.TrimSpace(v) != "" {
 		rawSources = strings.TrimSpace(v)
@@ -420,6 +478,36 @@ func parseSomaFMHost(raw string) (string, error) {
 		return "", errors.New("must be a bare hostname such as ice5.somafm.com")
 	}
 	return host, nil
+}
+
+// parseRadioBrowserURL accepts an absolute http(s) catalogue endpoint.
+func parseRadioBrowserURL(raw string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", errors.New("must be an absolute http(s) URL")
+	}
+	return parsed.String(), nil
+}
+
+// splitRadioStations parses the comma-separated allowlist, trimming each name
+// and dropping blanks and case-insensitive duplicates while keeping order.
+func splitRadioStations(raw string) []string {
+	parts := strings.Split(raw, ",")
+	stations := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		stations = append(stations, name)
+	}
+	return stations
 }
 
 // parseMusicSources validates FLO_MUSIC_SOURCES. Malformed JSON, duplicate or
