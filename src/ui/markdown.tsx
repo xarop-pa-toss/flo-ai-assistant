@@ -1,4 +1,5 @@
 import React from "react";
+import { JsonView, parseJsonDocument } from "./jsonView";
 
 /**
  * Tiny, safe markdown subset renderer for assistant replies.
@@ -15,13 +16,25 @@ type Block =
   | { kind: "code"; text: string }
   | { kind: "heading"; level: HeadingLevel; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "quote"; text: string }
+  | { kind: "rule" }
+  | { kind: "table"; header: string[]; rows: string[][] }
   | { kind: "paragraph"; text: string };
+
+/** Splits a `| a | b |` row into trimmed cells, dropping the outer pipes. */
+function tableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
 
 const FENCE = /^```(\w*)\s*$/;
 const FENCE_CLOSE = /^```\s*$/;
-const HEADING = /^(#{1,3})\s+(.*)$/;
+const HEADING = /^(#{1,6})\s+(.*)$/;
 const UNORDERED = /^\s*[-*]\s+(.*)$/;
 const ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+const QUOTE = /^>\s?(.*)$/;
+const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
 
 function parseBlocks(source: string): Block[] {
@@ -55,11 +68,46 @@ function parseBlocks(source: string): Block[] {
       continue;
     }
 
+    if (RULE.test(line)) {
+      flush();
+      blocks.push({ kind: "rule" });
+      continue;
+    }
+
     const heading = line.match(HEADING);
     if (heading) {
       flush();
-      const level = heading[1].length as HeadingLevel;
+      // Levels 4-6 exist in model output but read as small headings here.
+      const level = Math.min(heading[1].length, 3) as HeadingLevel;
       blocks.push({ kind: "heading", level, text: heading[2].trim() });
+      continue;
+    }
+
+    const quote = line.match(QUOTE);
+    if (quote) {
+      flush();
+      const parts: string[] = [quote[1]];
+      for (; i + 1 < lines.length; i++) {
+        const next = lines[i + 1].match(QUOTE);
+        if (!next) break;
+        parts.push(next[1]);
+      }
+      i--;
+      blocks.push({ kind: "quote", text: parts.join(" ").trim() });
+      continue;
+    }
+
+    // A table needs a header row and a divider; anything else stays prose.
+    if (line.includes("|") && i + 1 < lines.length && TABLE_DIVIDER.test(lines[i + 1])) {
+      flush();
+      const header = tableCells(line);
+      const rows: string[][] = [];
+      for (i += 2; i < lines.length; i++) {
+        if (lines[i].trim() === "" || !lines[i].includes("|")) break;
+        rows.push(tableCells(lines[i]));
+      }
+      i--;
+      blocks.push({ kind: "table", header, rows });
       continue;
     }
 
@@ -119,6 +167,11 @@ const HEADINGS: Record<HeadingLevel, string> = {
 
 /** Renders the supported markdown subset as React nodes. */
 export function renderRichText(text: string): React.ReactNode {
+  // A reply that is a JSON document is readable as a tree, not as braces.
+  const document = parseJsonDocument(text);
+  if (document !== undefined && typeof document === "object") {
+    return <JsonView value={document} />;
+  }
   return parseBlocks(text).map((block, index) => {
     const key = `block-${index}`;
 
@@ -134,6 +187,54 @@ export function renderRichText(text: string): React.ReactNode {
     if (block.kind === "heading") {
       const Tag = `h${block.level}` as "h1" | "h2" | "h3";
       return <Tag key={key} className={HEADINGS[block.level]}>{renderInline(block.text, key)}</Tag>;
+    }
+
+    if (block.kind === "rule") {
+      return <hr key={key} className={`${SPACING} border-neutral-200`} />;
+    }
+
+    if (block.kind === "quote") {
+      return (
+        <blockquote
+          key={key}
+          className={`${SPACING} border-l-2 border-neutral-300 pl-3 text-neutral-700`}
+        >
+          {renderInline(block.text, key)}
+        </blockquote>
+      );
+    }
+
+    if (block.kind === "table") {
+      const cell = "border-b border-neutral-200 px-2 py-1 text-left align-top";
+      return (
+        <div key={key} className={`${SPACING} overflow-x-auto`}>
+          <table className="w-full border-collapse text-[11px]">
+            <thead>
+              <tr>
+                {block.header.map((heading, cellIndex) => (
+                  <th
+                    key={`${key}-h-${cellIndex}`}
+                    className={`${cell} font-mono uppercase tracking-wide text-neutral-500`}
+                  >
+                    {renderInline(heading, `${key}-h-${cellIndex}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, rowIndex) => (
+                <tr key={`${key}-r-${rowIndex}`}>
+                  {block.header.map((_, cellIndex) => (
+                    <td key={`${key}-c-${rowIndex}-${cellIndex}`} className={cell}>
+                      {renderInline(row[cellIndex] ?? "", `${key}-c-${rowIndex}-${cellIndex}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
     }
 
     if (block.kind === "list") {

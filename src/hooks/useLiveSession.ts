@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { statusAfterFrame, statusAfterLiveError } from "../audio/liveTransport";
 
 import { buildLiveWebSocketUrl } from "../api/client";
 import { pt } from "../ui/strings";
@@ -103,6 +104,9 @@ export function useLiveSession(
   const [status, setStatus] = useState<LiveSessionStatus>("idle");
   const statusRef = useRef<LiveSessionStatus>("idle");
   const socketRef = useRef<WebSocket | null>(null);
+  // Transport readiness, deliberately separate from the display status: an
+  // error frame must never stop the microphone from streaming.
+  const transportReadyRef = useRef(false);
   const generationRef = useRef(0);
   const optionsRef = useRef(options);
   const pendingAudioRef = useRef<string[]>([]);
@@ -146,6 +150,7 @@ export function useLiveSession(
 
   // Detach handlers before closing so a clean disconnect never reports an error.
   const teardown = useCallback(() => {
+    transportReadyRef.current = false;
     generationRef.current += 1;
     clearPendingAudio();
     const socket = socketRef.current;
@@ -221,8 +226,15 @@ export function useLiveSession(
         }
 
         const callbacks = optionsRef.current;
+        // Any frame proves the transport is healthy: recover from a status
+        // that a non-terminal error had marked.
+        const recovered = statusAfterFrame(statusRef.current);
+        if (recovered !== statusRef.current) {
+          emitStatus(recovered);
+        }
         switch (type) {
           case "connected": {
+            transportReadyRef.current = true;
             emitStatus("live");
             // Flush in capture order so the first syllables are not lost.
             flushPendingAudio();
@@ -281,7 +293,11 @@ export function useLiveSession(
             break;
           }
           case "error": {
-            emitStatus("error");
+            const code = asString(frame.code);
+            emitStatus(statusAfterLiveError(statusRef.current, code));
+            if (code && statusAfterLiveError(statusRef.current, code) === "error") {
+              transportReadyRef.current = false;
+            }
             callbacks.onError?.(mapErrorFrame(frame));
             break;
           }
@@ -304,6 +320,7 @@ export function useLiveSession(
         if (isStale()) {
           return;
         }
+        transportReadyRef.current = false;
         socketRef.current = null;
         clearPendingAudio();
         if (statusRef.current !== "error") {
@@ -336,9 +353,11 @@ export function useLiveSession(
       if (!base64Pcm16) {
         return;
       }
-      if (statusRef.current !== "live") {
+      if (!transportReadyRef.current) {
         // The socket is not ready for audio until `connected` arrives. Hold
         // the frames (dropping oldest on overflow) and flush on `connected`.
+        // Note this is transport state, not the display status: an error the
+        // user can read must not silence the microphone.
         pendingAudioRef.current.push(base64Pcm16);
         pendingAudioCharsRef.current += base64Pcm16.length;
         while (

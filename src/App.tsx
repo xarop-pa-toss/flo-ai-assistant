@@ -92,11 +92,13 @@ const MUSIC_GAIN_SAVE_MS = 300;
 
 /**
  * Live bills per second of streamed audio, silence included, so an open
- * microphone must not outlive a quiet room. Ten seconds with no mic speech, no
- * model audio and no transcript closes the session and returns to the idle
- * prompt instead of paying for an empty room.
+ * microphone must not outlive a quiet room. Thirty seconds with no mic speech,
+ * no model audio and no transcript closes the session and returns to the idle
+ * prompt instead of paying for an empty room. Ten seconds was too short for a
+ * conversation: a normal pause after Flo's answer ended the session, which
+ * reads as "she stopped hearing me".
  */
-const LIVE_IDLE_TIMEOUT_MS = 10_000;
+const LIVE_IDLE_TIMEOUT_MS = 30_000;
 
 /** Mic RMS that counts as speech for the idle watchdog. */
 const LIVE_SPEECH_RMS = 0.03;

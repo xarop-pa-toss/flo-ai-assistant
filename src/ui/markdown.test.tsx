@@ -91,3 +91,38 @@ describe("renderRichText", () => {
     expect(markup).toContain("<code");
   });
 });
+
+describe("tables and JSON documents", () => {
+  it("renders a pipe table as cells, not as pipes", () => {
+    const markup = html(
+      "| estação | canal |\n| --- | --- |\n| SomaFM | Groove Salad |"
+    );
+    expect(markup).toContain("<table");
+    expect(markup).toContain("Groove Salad");
+    expect(markup).not.toContain("|");
+  });
+
+  it("keeps a paragraph with a stray pipe as text", () => {
+    const markup = html("a | b");
+    expect(markup).not.toContain("<table");
+    expect(markup).toContain("a | b");
+  });
+
+  it("renders a JSON reply as a readable tree", () => {
+    const markup = html(
+      JSON.stringify({
+        stations: [{ id: "somafm-groovesalad", label: "Groove Salad" }],
+        total: 1,
+      })
+    );
+    expect(markup).toContain("<dl");
+    expect(markup).toContain("Groove Salad");
+    expect(markup).not.toContain("{&quot;");
+  });
+
+  it("still renders prose that only starts with a brace as text", () => {
+    const markup = html("{not json} and more");
+    expect(markup).not.toContain("<dl");
+    expect(markup).toContain("{not json}");
+  });
+});

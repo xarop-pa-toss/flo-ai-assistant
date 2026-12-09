@@ -79,7 +79,7 @@ export const pt = Object.freeze({
      * closes itself. The notice explains why the session ended by itself.
      */
     idleClosed:
-      "Desliguei o microfone: não ouvi nada durante 10 segundos. Toca em Ouvir para continuar.",
+      "Desliguei o microfone: não ouvi nada durante 30 segundos. Toca em ouvir para continuar.",
   },
 
   chat: {

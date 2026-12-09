@@ -6,6 +6,7 @@ import {
   readMusicNowPlaying,
 } from "../music/detail";
 import { SessionExpiredError } from "../auth/session";
+import { JsonView } from "../ui/jsonView";
 import { fmt, pt } from "../ui/strings";
 
 export interface ToolDetailProps {
@@ -57,18 +58,17 @@ function readImage(
   return null;
 }
 
-function formatDetail(detail: unknown): string {
-  if (detail === undefined || detail === null) {
-    return "";
-  }
+/** Text detail keeps its line-collapse behaviour; anything structured gets a
+ *  readable tree instead of a JSON blob. */
+function readDetailText(detail: unknown): string {
   if (typeof detail === "string") {
     return detail;
   }
-  try {
-    return JSON.stringify(detail, null, 2) ?? "";
-  } catch {
-    return String(detail);
+  if (detail === undefined || detail === null) {
+    return "";
   }
+  // A non-string scalar (a number, a boolean) still reads fine as text.
+  return typeof detail === "object" ? "" : String(detail);
 }
 
 interface MusicRowsProps {
@@ -220,8 +220,17 @@ export function ToolDetail({
   }, [result.requestId]);
 
   const image = useMemo(() => readImage(result.detail), [result.detail]);
+  const structuredDetail = useMemo(
+    () =>
+      image === null &&
+      result.detail !== null &&
+      typeof result.detail === "object"
+        ? result.detail
+        : null,
+    [image, result.detail]
+  );
   const detailText = useMemo(
-    () => (image ? "" : formatDetail(result.detail)),
+    () => (image ? "" : readDetailText(result.detail)),
     [image, result.detail]
   );
   const lines = useMemo(() => detailText.split("\n"), [detailText]);
@@ -467,7 +476,13 @@ export function ToolDetail({
         </p>
       )}
 
-      {!hasStructured && detailText.trim().length > 0 && (
+      {!hasStructured && structuredDetail !== null && (
+        <div className="mt-2 border border-neutral-900 bg-white p-3">
+          <JsonView value={structuredDetail} />
+        </div>
+      )}
+
+      {!hasStructured && structuredDetail === null && detailText.trim().length > 0 && (
         <div className="mt-2 border border-neutral-900 bg-white">
           <pre className="overflow-x-auto p-3 font-mono text-[11px] leading-relaxed text-neutral-900 whitespace-pre-wrap break-words">
             {visibleText}
