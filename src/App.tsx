@@ -19,6 +19,7 @@ import {
   readMusicList,
 } from "./music/detail";
 import { percentToGain } from "./music/gain";
+import { documentTitle } from "./ui/documentTitle";
 import {
   CHAT_TIMEOUT_MS,
   ChatApiError,
@@ -1576,6 +1577,13 @@ export default function App() {
     },
     [applyMusicGainFromServer]
   );
+
+  // The tab title is the only thing visible when the appliance is backgrounded,
+  // so it follows the player: "Flo" at rest, "Flo — <station>" while playing.
+  // It is deliberately independent of the lock state: music outlives a lock.
+  useEffect(() => {
+    document.title = documentTitle(musicStatus, musicLabel);
+  }, [musicStatus, musicLabel]);
 
   const musicPlayer =
     musicStatus !== "idle" ? (
