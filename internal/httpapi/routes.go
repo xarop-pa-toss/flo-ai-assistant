@@ -207,7 +207,7 @@ func installResponseMiddleware(r *gin.Engine) {
 // defeat Range caching.
 func apiResponseHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !isAPIPath(c.Request.URL.Path) || isMusicTrackPath(c.Request.URL.Path) {
+		if !isAPIPath(c.Request.URL.Path) || isMusicTrackPath(c.Request.URL.Path) || streamsChatResponse(c.Request) {
 			c.Next()
 			return
 		}
@@ -229,6 +229,13 @@ func apiResponseHeaders() gin.HandlerFunc {
 		}()
 		c.Next()
 	}
+}
+
+// streamsChatResponse reports a chat turn that asked for the NDJSON body.
+// Buffering it would hold the reply until TTS finished, which is exactly the
+// wait the streamed contract exists to remove.
+func streamsChatResponse(r *http.Request) bool {
+	return r.URL.Path == "/api/chat" && AcceptsNDJSON(r.Header.Get("Accept"))
 }
 
 // bufferedResponseWriter captures an API handler's status and body so the

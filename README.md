@@ -7,7 +7,7 @@ Flo is becoming a private, multi-user household appliance: recognition suggests 
 ## Features
 
 - **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation, server-side `google_search` grounding for fresh answers, and a voice tool bridge that lets her call Flo's own non-destructive tools (music, reads, maps) inside the same audio turn. Live bills per second of streamed audio, silence included, so ten seconds with no speech, no model audio and no transcript closes the session on its own and returns the avatar to "toca no microfone para falar"; an unanswered confirmation pauses that watchdog, because reading is not an empty room.
-- **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV.
+- **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV. The browser asks for the streamed NDJSON body, so the answer appears as soon as the model turn exists while speech is still being synthesized; replies render a small safe markdown subset (bold, italics, inline/fenced code, headings, lists) built from React elements, never raw HTML.
 - **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
 - **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.
 - **Server-side secrets:** Gemini API key never enters the browser bundle.
@@ -31,6 +31,7 @@ cp .env.example .env          # set GEMINI_API_KEY for local use
 go run ./cmd/flo -probe-models   # verify the pinned Gemini models still exist
 bun run build                # Vite bundle -> dist/
 bun run lint                 # tsc --noEmit
+bun run test                 # vitest unit tests (markdown renderer)
 ```
 
 Backend:
@@ -60,6 +61,7 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 |---------|--------------|
 | `bun run lint` | `tsc --noEmit` (TypeScript check only; no ESLint/Prettier) |
 | `bun run build` | Build Vite static assets into `dist/` |
+| `bun run test` | Run the frontend unit tests (vitest) |
 | `bun run dev` | Vite dev server; proxies `/api` + `/live` to the Go backend |
 | `go run ./cmd/flo` | Run the Go backend |
 | `go run ./cmd/flo -config-check` | Validate config, print it with secrets redacted, exit 0/1 |
@@ -171,6 +173,18 @@ proxies audio.
 Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
 set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a
 second mount.
+
+## Chat wire contract
+
+`POST /api/chat` answers in one of two bodies, chosen by the request's `Accept` header:
+
+- `application/json` (default): one JSON object — `reply`, optional `audioWavBase64`, `requestId`, `model`, `toolResults`. Used by older clients and by anything that does not ask to stream.
+- `application/x-ndjson`: one JSON object per line, flushed as each part becomes ready.
+  1. `{"type":"reply","reply":"…","requestId":"…","model":"…","toolResults":[…]}` — written before TTS runs, so the text renders immediately.
+  2. `{"type":"audio","audioWavBase64":"…"}` — written once speech exists; omitted when TTS failed or was skipped.
+  3. `{"type":"done"}` — closes the stream.
+
+A stream that ends before a `reply` frame is a protocol failure the browser reports instead of rendering an empty answer. Streamed responses are exempt from the request-id buffering middleware, so the id travels inside the `reply` frame rather than in an `X-Request-Id` header.
 
 ## Architecture
 

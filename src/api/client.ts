@@ -37,6 +37,13 @@ export const CHAT_TIMEOUT_MS = 75_000;
 export interface SendChatOptions {
   withAudio?: boolean;
   signal?: AbortSignal;
+  /**
+   * Called as soon as the model turn is ready, before any speech exists.
+   * Supplying it switches the request to the streamed NDJSON contract, so the
+   * text can be read while TTS is still being synthesized; the promise still
+   * resolves with the complete response once the audio frame arrives.
+   */
+  onReply?: (reply: ChatApiResponse) => void;
 }
 
 export class ChatApiError extends Error {
@@ -88,6 +95,15 @@ function asNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0
     ? value
     : undefined;
+}
+
+/** Parse one NDJSON line; a malformed frame is skipped, not fatal. */
+function parseJsonLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
 }
 
 async function parseJsonSafely(response: Response): Promise<unknown> {
@@ -149,6 +165,9 @@ export async function sendChatMessage(
     headers: {
       "Content-Type": "application/json",
       "X-Flo-Device": getDeviceId(),
+      // Streaming is opt-in per call: without a reply callback the client keeps
+      // the single-JSON contract.
+      Accept: options?.onReply ? "application/x-ndjson" : "application/json",
     },
     body: JSON.stringify({
       // Tool entries are display-only history; never send them back to the model.
@@ -176,6 +195,10 @@ export async function sendChatMessage(
       );
     }
     throw error;
+  }
+
+  if (options?.onReply) {
+    return readChatStream(response, options.onReply);
   }
 
   const data = asRecord(payload);
@@ -210,6 +233,86 @@ export async function sendChatMessage(
     model: asNonEmptyString(data.model),
     toolResults: normalizeToolResults(data.toolResults),
   };
+}
+
+/**
+ * Read the NDJSON chat stream. The `reply` frame is handed to `onReply` the
+ * moment it lands; `audio` fills in the speech; `done` closes. A stream that
+ * ends without a reply frame is a protocol failure, not a silent empty answer.
+ */
+async function readChatStream(
+  response: Response,
+  onReply: (reply: ChatApiResponse) => void
+): Promise<ChatApiResponse> {
+  const body = response.body;
+  if (!body) {
+    throw new ChatApiError(pt.errors.invalidChatResponse, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: ChatApiResponse | null = null;
+  let finished = false;
+
+  while (!finished) {
+    const chunk = await reader.read();
+    if (chunk.done) {
+      break;
+    }
+    buffer += decoder.decode(chunk.value, { stream: true });
+
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf("\n");
+      if (!line) {
+        continue;
+      }
+
+      const frame = asRecord(parseJsonLine(line));
+      if (!frame) {
+        continue;
+      }
+      switch (frame.type) {
+        case "reply": {
+          const reply = typeof frame.reply === "string" ? frame.reply : "";
+          result = {
+            reply,
+            audioWavBase64: undefined,
+            requestId: asNonEmptyString(frame.requestId),
+            model: asNonEmptyString(frame.model),
+            toolResults: normalizeToolResults(frame.toolResults),
+          };
+          onReply(result);
+          break;
+        }
+        case "audio": {
+          if (result && typeof frame.audioWavBase64 === "string") {
+            result = { ...result, audioWavBase64: frame.audioWavBase64 };
+          }
+          break;
+        }
+        case "done":
+          finished = true;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  if (!result) {
+    throw new ChatApiError(pt.errors.invalidChatResponse, {
+      status: response.status,
+      code: "invalid_response",
+    });
+  }
+  return result;
 }
 
 /**

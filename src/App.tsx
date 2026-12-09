@@ -1283,9 +1283,34 @@ export default function App() {
       // Tail window only: history restore can fill 50 entries on its own, and
       // the server rejects any turn above 50 messages.
       const outbound = nextMessages.slice(-CHAT_CONTEXT_LIMIT);
+      // The reply frame lands before speech exists, so the text is on screen
+      // while the server is still synthesizing the audio.
+      let streamedReply = false;
       const data = await sendChatMessage(outbound, {
         withAudio: true,
         signal: controller.signal,
+        onReply: (partial) => {
+          if (epoch !== sessionEpochRef.current) {
+            return;
+          }
+          streamedReply = true;
+          setMessages((prev) => {
+            const next = [
+              ...prev,
+              {
+                id: `a-${Date.now()}`,
+                role: "assistant" as const,
+                content: partial.reply,
+                timestamp: nowTimestamp(),
+                ...(partial.requestId ? { requestId: partial.requestId } : {}),
+              },
+            ];
+            for (const toolResult of partial.toolResults ?? []) {
+              next.push(toToolMessage(toolResult));
+            }
+            return next;
+          });
+        },
       });
 
       // A lock or identity change while the turn was in flight owns the UI;
@@ -1294,24 +1319,28 @@ export default function App() {
         return;
       }
 
-      const assistantMsg: Message = {
-        id: "a-" + Date.now(),
-        role: "assistant",
-        content: data.reply,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        ...(data.requestId ? { requestId: data.requestId } : {}),
-      };
+      // Only the non-streamed fallback appends here; the streamed reply was
+      // already rendered by onReply and must not appear twice.
+      if (!streamedReply) {
+        const assistantMsg: Message = {
+          id: "a-" + Date.now(),
+          role: "assistant",
+          content: data.reply,
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+          ...(data.requestId ? { requestId: data.requestId } : {}),
+        };
 
-      setMessages((prev) => {
-        const next = [...prev, assistantMsg];
-        for (const toolResult of data.toolResults ?? []) {
-          next.push(toToolMessage(toolResult));
-        }
-        return next;
-      });
+        setMessages((prev) => {
+          const next = [...prev, assistantMsg];
+          for (const toolResult of data.toolResults ?? []) {
+            next.push(toToolMessage(toolResult));
+          }
+          return next;
+        });
+      }
 
       // Music acts only on this turn's results; history restore never sets
       // `toolResult`, so a rebuilt transcript cannot replay playback.

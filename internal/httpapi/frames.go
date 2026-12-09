@@ -91,6 +91,19 @@ type ChatResponse struct {
 	ToolResults    []tools.ToolResult `json:"toolResults,omitempty"`
 }
 
+// ChatStreamFrame is one NDJSON frame of a streamed POST /api/chat response.
+// The `reply` frame carries everything the reader needs to render the answer,
+// and arrives before any speech exists; the `audio` frame follows when TTS is
+// ready; `done` closes the stream.
+type ChatStreamFrame struct {
+	Type           string             `json:"type"` // reply | audio | done
+	Reply          string             `json:"reply,omitempty"`
+	RequestID      string             `json:"requestId,omitempty"`
+	Model          string             `json:"model,omitempty"`
+	ToolResults    []tools.ToolResult `json:"toolResults,omitempty"`
+	AudioWavBase64 string             `json:"audioWavBase64,omitempty"`
+}
+
 // AuthValidator validates an incoming WS auth frame against session storage.
 type AuthValidator func(ctx context.Context, frame ClientFrame) error
 

@@ -247,21 +247,10 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			return
 		}
 		withAudio := payload.AudioRequested()
+		streaming := AcceptsNDJSON(c.GetHeader("Accept"))
 
-		audioWavBase64 := ""
-		if withAudio && cfg.TTSEnabled {
-			ttsCtx, cancelTTS := context.WithTimeout(baseCtx, TTSTimeout)
-			wav, ttsErr := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
-			cancelTTS()
-			if ttsErr != nil {
-				// TTS degradation: a failed voice rendering must not fail the
-				// text reply, so the turn returns 200 with no audio.
-				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(ttsErr.Error(), cfg))
-			} else if len(wav) > 0 {
-				audioWavBase64 = base64.StdEncoding.EncodeToString(wav)
-			}
-		}
-
+		// Persist before any body is written: a streamed reply cannot be taken
+		// back, so the conversation_gone path must still be able to answer 409.
 		if conversations != nil && actor.UserID != "" && actor.Allows(true) {
 			userTurn := ""
 			for i := len(messages) - 1; i >= 0; i-- {
@@ -284,6 +273,55 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			}
 		}
 
+		if streaming {
+			// The model turn is done. Write the text now and let speech follow on
+			// the same connection: the reader should never wait on TTS to see
+			// what Flo said.
+			writeChatStreamHeaders(c)
+			if err := writeChatStreamFrame(c.Writer, ChatStreamFrame{
+				Type:        "reply",
+				Reply:       reply,
+				RequestID:   requestID,
+				Model:       model,
+				ToolResults: toolResults,
+			}); err != nil {
+				log.Printf("chat stream write failed requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
+				return
+			}
+			if withAudio && cfg.TTSEnabled {
+				if audioWavBase64 := synthesizeReplyWAV(baseCtx, client, cfg, requestID, reply); audioWavBase64 != "" {
+					if err := writeChatStreamFrame(c.Writer, ChatStreamFrame{
+						Type:           "audio",
+						AudioWavBase64: audioWavBase64,
+					}); err != nil {
+						log.Printf("chat stream write failed requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
+						return
+					}
+				}
+			}
+			if err := writeChatStreamFrame(c.Writer, ChatStreamFrame{Type: "done"}); err != nil {
+				log.Printf("chat stream write failed requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
+				return
+			}
+			// The body is complete, so recording now can never delay the reply.
+			recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "")
+			return
+		}
+
+		audioWavBase64 := ""
+		if withAudio && cfg.TTSEnabled {
+			ttsCtx, cancelTTS := context.WithTimeout(baseCtx, TTSTimeout)
+			wav, ttsErr := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
+			cancelTTS()
+			if ttsErr != nil {
+				// TTS degradation: a failed voice rendering must not fail the
+				// text reply, so the turn returns 200 with no audio.
+				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(ttsErr.Error(), cfg))
+			} else if len(wav) > 0 {
+				audioWavBase64 = base64.StdEncoding.EncodeToString(wav)
+			}
+		}
+
 		response := ChatResponse{
 			Reply:          reply,
 			AudioWavBase64: audioWavBase64,
@@ -295,6 +333,56 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		recordChatEvent(deps.Telemetry, actor, model, usage, modelLatency, "")
 		c.JSON(http.StatusOK, response)
 	}
+}
+
+// AcceptsNDJSON reports whether the client asked for a streamed chat body.
+// Anything else keeps the single-JSON contract, so older clients are unaffected.
+func AcceptsNDJSON(accept string) bool {
+	for _, part := range strings.Split(accept, ",") {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(part)), "application/x-ndjson") {
+			return true
+		}
+	}
+	return false
+}
+
+func writeChatStreamHeaders(c *gin.Context) {
+	c.Header("Content-Type", "application/x-ndjson")
+	c.Header("Cache-Control", "no-store")
+	// Proxies must not buffer frames: buffering would restore the very wait
+	// this streaming exists to remove.
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+}
+
+func writeChatStreamFrame(w http.ResponseWriter, frame ChatStreamFrame) error {
+	encoded, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(append(encoded, '\n')); err != nil {
+		return err
+	}
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	return nil
+}
+
+// synthesizeReplyWAV renders the spoken form of a reply. A TTS failure is a
+// warning, not a failed turn: the text already reached the reader.
+func synthesizeReplyWAV(ctx context.Context, client gemini.ChatClient, cfg config.Config, requestID, reply string) string {
+	ttsCtx, cancelTTS := context.WithTimeout(ctx, TTSTimeout)
+	defer cancelTTS()
+	wav, err := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
+	if err != nil {
+		log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(err.Error(), cfg))
+		return ""
+	}
+	if len(wav) == 0 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(wav)
 }
 
 // lastUserText returns the most recent user-authored content in the payload.

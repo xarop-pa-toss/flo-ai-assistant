@@ -11,6 +11,7 @@ import { pt } from "../ui/strings";
 import type { MusicListItem } from "../music/detail";
 import { ToolDetail } from "./ToolDetail";
 import { ConfirmationSheet } from "./ConfirmationSheet";
+import { renderRichText } from "../ui/markdown";
 
 export interface ChatDrawerProps {
   messages: Message[];
@@ -179,7 +180,7 @@ export function ChatDrawer({
                       : "bg-white text-neutral-900 border-neutral-900"
                   }`}
                 >
-                  {msg.content}
+                  {msg.role === "user" ? msg.content : renderRichText(msg.content)}
                 </div>
               </div>
             );
