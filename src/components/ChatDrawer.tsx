@@ -93,22 +93,35 @@ export function ChatDrawer({
         </div>
       )}
 
-      {/* Expression Set Tester Strip (Allows inspecting Flo's choppy animation frames) */}
-      <div className="px-5 py-3 border-b border-neutral-200 bg-neutral-50/60">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-medium text-neutral-600">
+      {/*
+        Expression set tester: every frame the avatar loaded, for inspecting the
+        choppy animation by hand. It is a developer surface, not a reading
+        surface, so it starts folded away — the transcript needs the height.
+      */}
+      <details className="group border-b border-neutral-200 bg-neutral-50/60">
+        <summary className="px-5 py-2.5 flex items-center justify-between cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+          <span className="text-xs font-medium text-neutral-600 flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block transition-transform group-open:rotate-90"
+            >
+              ▸
+            </span>
             {pt.chat.framesHeading}
           </span>
           {manualFrameOverride && (
             <button
-              onClick={() => onSelectFrame(null)}
+              onClick={(event) => {
+                event.preventDefault();
+                onSelectFrame(null);
+              }}
               className="text-xs font-mono underline text-neutral-900 cursor-pointer"
             >
               {pt.chat.autoAnimate}
             </button>
           )}
-        </div>
-        <div className="grid grid-cols-3 gap-1.5">
+        </summary>
+        <div className="px-5 pb-3 pt-1 grid grid-cols-3 gap-1.5">
           {(Object.keys(AVATAR_FRAMES) as AvatarFrameKey[]).map((key) => {
             const isSelected =
               manualFrameOverride === key ||
@@ -130,7 +143,7 @@ export function ChatDrawer({
             );
           })}
         </div>
-      </div>
+      </details>
 
       {/* Minimal Transcript Feed */}
       <div className="flex-1 overflow-y-auto p-5 space-y-4 select-text">
