@@ -1,8 +1,10 @@
 # Phase 6 — Recognition spike protocol and consent contract
 
-Status: design only. Phase 6 is DEFERRED until the physical Surface Pro 4
-(Windows 10) and the two Android phones are on the operator's bench. Nothing in
-this document is implemented today: `internal/recognition/recognition.go`
+Status: design only, and READY to run. The operator unblocked the phase on
+2026-12-09: the Surface Pro 4 (Windows 10) plus the operator's own Android phone
+are the measured fleet — the second phone is no longer required, so the protocol
+runs two-handed and the wife's phone joins later if the numbers warrant it.
+Nothing in this document is implemented today: `internal/recognition/recognition.go`
 contains only the hint contract, and the repo has no wake-word hook and no
 consent panel component.
 
@@ -16,7 +18,7 @@ Companion sources: `docs/design/DESIGN.md` §5 (contracts), §6.1 (voice session
 a local in-browser wake word is shippable for this household. The spike answers
 one question: *does hands-free addressing work reliably enough on the Surface
 Pro 4 that the household would use it instead of tapping the mic, and does
-push-to-talk on the two phones hold up in the same room?*
+push-to-talk on the Android phone hold up in the same room?*
 
 This is feasibility evidence. It ships no wake-word code and changes no
 `src/**` or `internal/**` file.
@@ -40,24 +42,24 @@ This is feasibility evidence. It ships no wake-word code and changes no
 ## 2. Hardware matrix
 
 Record one row per device before any attempt. Fill every field; "not offered" is
-a valid, informative value. The measured fleet is three devices: the Surface
-Pro 4 running Windows 10 (mains power, stationary near the main room), and the
-operator's and wife's Android phones. There is no Android tablet in this
-household.
+a valid, informative value. The measured fleet is two devices: the Surface
+Pro 4 running Windows 10 (mains power, stationary near the main room) and the
+operator's Android phone. There is no Android tablet in this household, and the
+second phone is optional.
 
-| Field | How to read it | Surface Pro 4 (Windows 10) | Android phone A | Android phone B |
-|---|---|---|---|---|
-| OS build | Windows: `winver`. Android: Settings → About phone → Build number | | | |
-| Browser + version | `edge://version` / `chrome://version` | | | |
-| Mic device | Windows: Settings → System → Sound → Input. Android: Settings → Sound → Microphone | | | |
-| Mic granted sample rate | Browser console: `(await navigator.mediaDevices.getUserMedia({audio:true})).getAudioTracks()[0].getSettings().sampleRate` | | | |
-| `AudioContext.sampleRate` | Browser console: `new AudioContext().sampleRate` | | | |
-| Requested vs actual capture rate | App requests 16000 (`src/App.tsx:580-588`, `src/App.tsx:593`); browsers may return another rate and resample. Record `getSettings().sampleRate` and the context rate. | | | |
-| Measured input latency | Section 3 step 9 (slow-motion frame count) | | | |
-| Survives screen-off | Section 3 step 10: 10 minutes screen off (Surface: display off, machine awake), then 5 wake attempts. Phones: not applicable, see step 10. | | | |
-| Install state | Current repo has no `manifest.webmanifest` and no service worker (`index.html`, `public/` contain neither), so the browser offers only a shortcut, not an installed PWA. Record which was used: browser tab, or home-screen shortcut (Android "Add to Home Screen"; Windows "Install this site as an app" / "Create shortcut"). | | | |
-| 30-minute soak: CPU / battery | Section 3 step 11. The Surface is on mains power, so record Task Manager CPU and display state instead of a battery delta; the phones record battery before/after and Android Settings → Battery → Chrome. | | | |
-| Thermal / throttle note | Any "device is warm" or frame-drop observation during the soak | | | |
+| Field | How to read it | Surface Pro 4 (Windows 10) | Android phone |
+|---|---|---|---|
+| OS build | Windows: `winver`. Android: Settings → About phone → Build number | | |
+| Browser + version | `edge://version` / `chrome://version` | | |
+| Mic device | Windows: Settings → System → Sound → Input. Android: Settings → Sound → Microphone | | |
+| Mic granted sample rate | Browser console: `(await navigator.mediaDevices.getUserMedia({audio:true})).getAudioTracks()[0].getSettings().sampleRate` | | |
+| `AudioContext.sampleRate` | Browser console: `new AudioContext().sampleRate` | | |
+| Requested vs actual capture rate | App requests 16000 (`src/App.tsx:580-588`, `src/App.tsx:593`); browsers may return another rate and resample. Record `getSettings().sampleRate` and the context rate. | | |
+| Measured input latency | Section 3 step 9 (slow-motion frame count) | | |
+| Survives screen-off | Section 3 step 10: 10 minutes screen off (Surface: display off, machine awake), then 5 wake attempts. Phones: not applicable, see step 10. | | |
+| Install state | Current repo has no `manifest.webmanifest` and no service worker (`index.html`, `public/` contain neither), so the browser offers only a shortcut, not an installed PWA. Record which was used: browser tab, or home-screen shortcut (Android "Add to Home Screen"; Windows "Install this site as an app" / "Create shortcut"). | | |
+| 30-minute soak: CPU / battery | Section 3 step 11. The Surface is on mains power, so record Task Manager CPU and display state instead of a battery delta; the phones record battery before/after and Android Settings → Battery → Chrome. | | |
+| Thermal / throttle note | Any "device is warm" or frame-drop observation during the soak | | |
 
 Permission notes, one per device — these are the only device-level grants the
 spike depends on. Flo requests no camera track (`src/App.tsx:841` asks for
@@ -66,7 +68,7 @@ spike depends on. Flo requests no camera track (`src/App.tsx:841` asks for
 - **Surface Pro 4.** Grant the microphone in the browser prompt, and confirm
   Windows Settings → Privacy → Microphone allows desktop apps, or the browser
   sees a device and captures nothing. Expect no camera prompt.
-- **Android phone A and phone B.** Grant the microphone for `https://flo.home`
+- **Android phone.** Grant the microphone for `https://flo.home`
   in Chrome's site settings, and confirm Android Settings → Apps → Chrome →
   Permissions → Microphone. Record whether the prompt granted "while using the
   app" or "only this time" — the latter lapses and breaks a later step. Expect
@@ -120,7 +122,7 @@ Pre-flight must pass before any measurement; a failure here invalidates the run.
 6. **Wake attempts — 30 per device.** The Surface Pro 4 is the stationary
    hands-free candidate, so it stays on mains power at the marked distances and
    takes the full protocol: 10 attempts at 1 m facing the device, 10 at 2 m at
-   45° off-axis, 10 at 3 m with your back turned. The two phones take the same
+   45° off-axis, 10 at 3 m with your back turned. The phone takes the same
    30 attempts propped upright on a stand at the same distances, recorded as
    diagnostic only — their realistic mode is push-to-talk in the hand (step
    12), so their numbers fill the matrix without selecting a branch. Normal
@@ -165,7 +167,7 @@ Pre-flight must pass before any measurement; a failure here invalidates the run.
     discarded or reloaded, and any thermal note.
 12. **Push-to-talk fallback.** Stop the session, confirm the mic indicator is off,
     tap the avatar, speak, and confirm the normal voice turn works. Repeat after a
-    page reload with the permission already granted. On the two phones this is the
+    page reload with the permission already granted. On the phone this is the
     primary mode, so run it while holding the device, screen on, at arm's length.
     This is the behaviour the household keeps if the wake word loses.
 13. **Privacy check (hard gate).** With DevTools open on the device
@@ -229,7 +231,7 @@ the log. The log is evidence about the detector, not about the people.
 ## 5. Decision gates
 
 Evaluate the Surface Pro 4 against the section 3 criteria, then apply the
-worst-device rule. The two phones are classified the same way and their numbers
+worst-device rule. The phone is classified the same way and its numbers
 are recorded in section 9, but a phone result never selects the branch: they are
 push-to-talk devices by design (section 8), and their gating measurement is the
 held push-to-talk turn. One branch, no per-device split for the wake word (a
@@ -249,7 +251,7 @@ contract, so it is not shippable at any accuracy.
 
 | Worst device | Branch | What happens next |
 |---|---|---|
-| Surface Pro 4 PASS | (a) | Ship browser-only wake word behind an explicit per-user enroll toggle, hands-free on the Surface only. PTT stays, and remains the only mode on both phones. |
+| Surface Pro 4 PASS | (a) | Ship browser-only wake word behind an explicit per-user enroll toggle, hands-free on the Surface only. PTT stays, and remains the only mode on the phone. |
 | Surface Pro 4 BORDERLINE, no FAIL | (c) | Do not ship. Revisit with a different local detector before writing feature code; the current one is marginal on real hardware. |
 | Any Surface Pro 4 FAIL | (b) | Push-to-talk only; drop the wake word. Remove it from Phase 6 scope and note the result in `PROJECT-ROADMAP.md`. |
 
@@ -381,8 +383,7 @@ it. Aggregate counts only — no audio, no transcripts, no template material.
 | Device | Detections / 30 | Ambient FP / 50 min | Latency p95 (ms) | Latency method | Pre-gate egress | Screen-off detections / 5 | 30-min battery delta | Class (PASS / BORDERLINE / FAIL) |
 |---|---|---|---|---|---|---|---|---|
 | Surface Pro 4 (Windows 10) | | | | | | | | |
-| Android phone A | | | | | | | | |
-| Android phone B | | | | | | | | |
+| Android phone | | | | | | | | |
 
 Phone screen-off cells read `n/a — PTT while held`; the phone's gating record is
 the held push-to-talk turn from step 12.
