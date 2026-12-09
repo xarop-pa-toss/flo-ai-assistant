@@ -6,7 +6,12 @@ export type AvatarFrameKey =
   | "talk_open"
   | "talk_o"
   | "listening"
-  | "thinking";
+  | "thinking"
+  | "metal_1"
+  | "metal_2"
+  | "metal_3"
+  | "metal_4"
+  | "metal_5";
 
 export type LiveConnectionStatus =
   | "disconnected"

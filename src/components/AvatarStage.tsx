@@ -34,7 +34,45 @@ export const AVATAR_FRAMES: Record<
     src: "/assets/aistudio/flo_thinking.png",
     label: pt.avatar.frames.thinking,
   },
+  metal_1: {
+    src: "/assets/aistudio/metal/flo_metal_1.png",
+    label: pt.avatar.frames.metal_1,
+  },
+  metal_2: {
+    src: "/assets/aistudio/metal/flo_metal_2.png",
+    label: pt.avatar.frames.metal_2,
+  },
+  metal_3: {
+    src: "/assets/aistudio/metal/flo_metal_3.png",
+    label: pt.avatar.frames.metal_3,
+  },
+  metal_4: {
+    src: "/assets/aistudio/metal/flo_metal_4.png",
+    label: pt.avatar.frames.metal_4,
+  },
+  metal_5: {
+    src: "/assets/aistudio/metal/flo_metal_5.png",
+    label: pt.avatar.frames.metal_5,
+  },
 };
+
+/**
+ * The headbang flipbook, in beat order: hair lifting, down, across, up, settle.
+ * Five poses is enough for one rotation; looping the clip reads as a circle.
+ */
+export const METAL_FRAMES: AvatarFrameKey[] = [
+  "metal_1",
+  "metal_2",
+  "metal_3",
+  "metal_4",
+  "metal_5",
+];
+
+/** The frame for headbang tick `index`, wrapping over the flipbook. */
+export function selectHeadbangFrame(index: number): AvatarFrameKey {
+  const safe = ((index % METAL_FRAMES.length) + METAL_FRAMES.length) % METAL_FRAMES.length;
+  return METAL_FRAMES[safe];
+}
 
 export interface SelectAvatarFrameInput {
   mode: AvatarMode;
@@ -113,6 +151,12 @@ export interface AvatarStageProps {
   isMicActive: boolean;
   onToggleMic: () => void;
   onFrameChange?: (frame: AvatarFrameKey) => void;
+  /**
+   * Plays the hidden headbang flipbook instead of the normal expression
+   * sequence. Only the metal easter egg turns this on; the normal modes keep
+   * their own cadence.
+   */
+  headbang?: boolean;
   /** Lock-screen usage renders Flo as a decorative, non-interactive stage. */
   interactive?: boolean;
   /**
@@ -132,11 +176,13 @@ export function AvatarStage({
   isMicActive,
   onToggleMic,
   onFrameChange,
+  headbang = false,
   interactive = true,
 }: AvatarStageProps) {
   const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
 
   const avatarModeRef = useRef<AvatarMode>(avatarMode);
+  const headbangRef = useRef<boolean>(headbang);
   const manualOverrideRef = useRef<AvatarFrameKey | null>(manualFrameOverride);
   const onFrameChangeRef = useRef(onFrameChange);
   const tickCountRef = useRef<number>(0);
@@ -148,6 +194,16 @@ export function AvatarStage({
   useEffect(() => {
     manualOverrideRef.current = manualFrameOverride;
   }, [manualFrameOverride]);
+
+  useEffect(() => {
+    headbangRef.current = headbang;
+    if (!headbang) {
+      return;
+    }
+    // Enter on the first beat rather than one tick late: the clip is short.
+    tickCountRef.current = 0;
+    setCurrentFrame(METAL_FRAMES[0]);
+  }, [headbang]);
 
   useEffect(() => {
     onFrameChangeRef.current = onFrameChange;
@@ -175,6 +231,11 @@ export function AvatarStage({
 
       if (manualOverrideRef.current) {
         setCurrentFrame(manualOverrideRef.current);
+        return;
+      }
+
+      if (headbangRef.current) {
+        setCurrentFrame(selectHeadbangFrame(tick - 1));
         return;
       }
 

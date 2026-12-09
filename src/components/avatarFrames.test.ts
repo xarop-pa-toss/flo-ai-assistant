@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { frameOffsetClass, selectAvatarFrame } from "./AvatarStage";
+import {
+  frameOffsetClass,
+  selectAvatarFrame,
+  selectHeadbangFrame,
+} from "./AvatarStage";
 
 /**
  * The idle blink and the stop-motion tilt are the two parts of Phase 15 item 4
@@ -32,5 +36,23 @@ describe("frameOffsetClass", () => {
     expect(frameOffsetClass("talk_open", "speaking")).toBe("translate-y-[-2px]");
     expect(frameOffsetClass("thinking", "thinking")).toContain("rotate-[-0.5deg]");
     expect(frameOffsetClass("base", "idle")).toBe("translate-y-0");
+  });
+});
+
+describe("selectHeadbangFrame", () => {
+  it("walks the five beats in order and wraps", () => {
+    expect([0, 1, 2, 3, 4, 5].map(selectHeadbangFrame)).toEqual([
+      "metal_1",
+      "metal_2",
+      "metal_3",
+      "metal_4",
+      "metal_5",
+      "metal_1",
+    ]);
+  });
+
+  it("keeps negative ticks inside the flipbook", () => {
+    expect(selectHeadbangFrame(-1)).toBe("metal_5");
+    expect(selectHeadbangFrame(-7)).toBe("metal_4");
   });
 });

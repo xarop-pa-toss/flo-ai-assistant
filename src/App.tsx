@@ -59,6 +59,7 @@ import {
 import { AvatarStage } from "./components/AvatarStage";
 import { MusicGainNotice } from "./components/MusicGainNotice";
 import { MusicPlayer } from "./components/MusicPlayer";
+import { HEADBANG_MS, isMetalSource } from "./audio/musicMetal";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -295,6 +296,18 @@ export default function App() {
     dismissGain: dismissMusicGain,
     enableOnTap: enableMusicOnTap,
   } = useMusicPlayer({ outputDeviceId });
+
+  // The hidden headbang: when metal starts, Flo headbangs for three rotations
+  // of the five-frame flipbook, then goes back to whatever she was doing.
+  const [headbang, setHeadbang] = useState(false);
+  useEffect(() => {
+    if (musicStatus !== "playing" || !isMetalSource(musicSourceId, musicLabel)) {
+      return;
+    }
+    setHeadbang(true);
+    const timer = window.setTimeout(() => setHeadbang(false), HEADBANG_MS);
+    return () => window.clearTimeout(timer);
+  }, [musicStatus, musicSourceId, musicLabel]);
 
   // The stations the server may play, fetched when the drawer opens: the
   // strip never needs the list, so the page does not pay for it on boot. The
@@ -2095,6 +2108,7 @@ export default function App() {
           isMicActive={isMicActive}
           onToggleMic={handleToggleMic}
           onFrameChange={setCurrentFrame}
+          headbang={headbang}
         />
       </div>
 

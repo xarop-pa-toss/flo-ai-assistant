@@ -36,6 +36,13 @@ export const pt = Object.freeze({
       talk_o: "Falar (O)",
       listening: "A ouvir / Piscar",
       thinking: "A pensar",
+      // The metal flipbook is an easter egg: the labels only ever appear in the
+      // developer frame preview, never in normal use.
+      metal_1: "Metal 1",
+      metal_2: "Metal 2",
+      metal_3: "Metal 3",
+      metal_4: "Metal 4",
+      metal_5: "Metal 5",
     },
     status: {
       previewing: "A pré-visualizar: {label}",
