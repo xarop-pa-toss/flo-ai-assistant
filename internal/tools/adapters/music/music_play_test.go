@@ -67,6 +67,7 @@ type playDetail struct {
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
 	DefaultGain float64 `json:"defaultGain"`
+	CurrentGain float64 `json:"currentGain"`
 }
 
 func invokePlay(t *testing.T, r *tools.Registry, ctx context.Context, input string, actor auth.AuthSession) (tools.ToolResult, playDetail) {
@@ -96,7 +97,7 @@ func TestPlayStreamBySourceID(t *testing.T) {
 	if want := "A tocar TSF."; result.Spoken != want {
 		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
 	}
-	want := playDetail{Kind: "stream", URL: testSources[0].URL, Label: "TSF", DefaultGain: 0.25}
+	want := playDetail{Kind: "stream", URL: testSources[0].URL, Label: "TSF", DefaultGain: 0.25, CurrentGain: 0.25}
 	if detail != want {
 		t.Fatalf("detail = %+v, want %+v", detail, want)
 	}
@@ -221,12 +222,14 @@ func TestPlayShortQueryIsBadInput(t *testing.T) {
 	}
 }
 
-// TestPlayDetailPublishesOnlyTheDefaultGain is the wire-shape guard: the browser
-// owns the applied volume, so play must not advertise a server-side current gain
-// or a gain notice.
-func TestPlayDetailPublishesOnlyTheDefaultGain(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+// TestPlayDetailPublishesCurrentAndDefaultGain is the wire-shape guard: the
+// server owns the current level, and defaultGain stays for a fresh playback.
+func TestPlayDetailPublishesCurrentAndDefaultGain(t *testing.T) {
+	repo, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+	if err := repo.SetMusicGain(context.Background(), "u_owner", 42); err != nil {
+		t.Fatalf("set stored gain: %v", err)
+	}
 
 	result, err := r.Invoke(context.Background(), music.ToolPlay, json.RawMessage(`{"source":"tsf"}`), owner)
 	if err != nil {
@@ -242,10 +245,11 @@ func TestPlayDetailPublishesOnlyTheDefaultGain(t *testing.T) {
 	if got := string(detail["defaultGain"]); got != "0.25" {
 		t.Fatalf("defaultGain = %s, want 0.25", got)
 	}
-	for _, gone := range []string{"currentGain", "gainNotice"} {
-		if _, ok := detail[gone]; ok {
-			t.Fatalf("detail has %q, want the browser to own that state: %s", gone, result.Detail)
-		}
+	if got := string(detail["currentGain"]); got != "0.42" {
+		t.Fatalf("currentGain = %s, want the stored 0.42", got)
+	}
+	if _, ok := detail["gainNotice"]; ok {
+		t.Fatalf("detail has gainNotice, want no gain notice: %s", result.Detail)
 	}
 }
 
@@ -254,8 +258,8 @@ func TestPlayGuestGetsDefaultGain(t *testing.T) {
 	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
 
 	_, detail := invokePlay(t, r, context.Background(), `{"source":"comercial"}`, guest)
-	if detail.DefaultGain != 0.25 {
-		t.Fatalf("guest detail = %+v, want the default gain", detail)
+	if detail.DefaultGain != 0.25 || detail.CurrentGain != 0.25 {
+		t.Fatalf("guest detail = %+v, want the default gain as current gain", detail)
 	}
 }
 

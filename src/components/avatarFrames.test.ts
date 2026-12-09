@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { frameOffsetClass, selectAvatarFrame } from "./AvatarStage";
+
+/**
+ * The idle blink and the stop-motion tilt are the two parts of Phase 15 item 4
+ * that can be pinned without a browser: the blink must last long enough to
+ * read, and the listening tilt must not follow the frame into idle mode.
+ */
+
+describe("selectAvatarFrame idle blink", () => {
+  it("holds the closed-eye frame for two ticks", () => {
+    // Tick 52 is the first blink of the cycle; the frame is 145 ms per tick.
+    expect(selectAvatarFrame({ mode: "idle", tick: 52 })).toBe("listening");
+    expect(selectAvatarFrame({ mode: "idle", tick: 53 })).toBe("listening");
+    expect(selectAvatarFrame({ mode: "idle", tick: 54 })).toBe("base");
+  });
+
+  it("does not blink on every tick", () => {
+    expect(selectAvatarFrame({ mode: "idle", tick: 51 })).toBe("base");
+    expect(selectAvatarFrame({ mode: "idle", tick: 60 })).toBe("base");
+  });
+});
+
+describe("frameOffsetClass", () => {
+  it("tilts the listening pose only while Flo is listening", () => {
+    expect(frameOffsetClass("listening", "listening")).toContain("rotate");
+    expect(frameOffsetClass("listening", "idle")).toBe("translate-y-0");
+    expect(frameOffsetClass("listening", "thinking")).toBe("translate-y-0");
+  });
+
+  it("keeps the speaking and thinking steps", () => {
+    expect(frameOffsetClass("talk_open", "speaking")).toBe("translate-y-[-2px]");
+    expect(frameOffsetClass("thinking", "thinking")).toContain("rotate-[-0.5deg]");
+    expect(frameOffsetClass("base", "idle")).toBe("translate-y-0");
+  });
+});

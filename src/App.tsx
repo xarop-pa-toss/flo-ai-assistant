@@ -18,12 +18,14 @@ import {
   readMusicGain,
   readMusicList,
 } from "./music/detail";
+import { percentToGain } from "./music/gain";
 import {
   CHAT_TIMEOUT_MS,
   ChatApiError,
   confirmTool,
   invokeTool,
   sendChatMessage,
+  setMusicGain as postMusicGain,
 } from "./api/client";
 import {
   LiveSessionStatus,
@@ -31,10 +33,12 @@ import {
 } from "./hooks/useLiveSession";
 import { AvatarStage } from "./components/AvatarStage";
 import { MusicGainNotice } from "./components/MusicGainNotice";
+import { MusicPlayer } from "./components/MusicPlayer";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { LockScreen } from "./components/LockScreen";
+import { TopControlsMenu } from "./components/TopControlsMenu";
 import {
   AuthApiError,
   SessionExpiredError,
@@ -43,6 +47,7 @@ import {
   useAuthSession,
 } from "./auth/session";
 import { fmt, pt } from "./ui/strings";
+import type { TopControlId } from "./ui/topControls";
 
 /**
  * The Go server rejects a turn with more than 50 messages, and history restore
@@ -53,6 +58,12 @@ const CHAT_CONTEXT_LIMIT = 20;
 
 /** Keep the per-session tool-result dedupe set bounded (FIFO eviction). */
 const MUSIC_HANDLED_LIMIT = 200;
+
+/**
+ * A slider drag emits many values; only the last one is persisted. The player
+ * applies every move locally, so playback never waits for this request.
+ */
+const MUSIC_GAIN_SAVE_MS = 300;
 
 /**
  * Live bills per second of streamed audio, silence included, so an open
@@ -230,11 +241,14 @@ export default function App() {
   // context. A blocked play retries through the same tap-to-enable caption.
   const {
     status: musicStatus,
+    label: musicLabel,
+    currentGain: musicCurrentGain,
     gainPrompt: musicGainPrompt,
     countdown: musicCountdown,
     play: playMusic,
     stop: stopMusic,
     setGain: setMusicGain,
+    applyGainFromServer: applyMusicGainFromServer,
     resetGainMemory: resetMusicGainMemory,
     chooseGain: chooseMusicGain,
     dismissGain: dismissMusicGain,
@@ -295,6 +309,15 @@ export default function App() {
   const resolvedRequestsRef = useRef<Set<string>>(new Set());
   /** Music tool results already acted on, keyed by tool + request id. */
   const musicHandledRequestsRef = useRef<Set<string>>(new Set());
+  /** Pending debounced slider save; cleared on lock, member change, unmount. */
+  const musicGainSaveRef = useRef<number | null>(null);
+
+  const cancelMusicGainSave = useCallback(() => {
+    if (musicGainSaveRef.current !== null) {
+      window.clearTimeout(musicGainSaveRef.current);
+      musicGainSaveRef.current = null;
+    }
+  }, []);
 
   // Derived during render (not in an effect) so a pending fetch or
   // getUserMedia continuation sees a lock/identity change immediately.
@@ -579,6 +602,38 @@ export default function App() {
       }
     },
     [playMusic, setMusicGain, stopMusic]
+  );
+
+  /**
+   * A slider move is optimistic: the player applies the new level at once and
+   * only the last value of a drag is persisted. The server owns the stored
+   * level, so the confirmed gain is applied back (it may be clamped there).
+   * Playback never waits for the request; a failure only raises the notice.
+   */
+  const handleMusicGainChange = useCallback(
+    (percent: number) => {
+      const gain = percentToGain(percent);
+      applyMusicGainFromServer(gain);
+      cancelMusicGainSave();
+      musicGainSaveRef.current = window.setTimeout(() => {
+        musicGainSaveRef.current = null;
+        void postMusicGain(gain).then(
+          (serverGain) => {
+            applyMusicGainFromServer(serverGain);
+          },
+          (err: unknown) => {
+            if (err instanceof ChatApiError) {
+              setErrorDetail(err.toDetail());
+              return;
+            }
+            setErrorDetail({
+              message: err instanceof Error ? err.message : pt.music.error,
+            });
+          }
+        );
+      }, MUSIC_GAIN_SAVE_MS);
+    },
+    [applyMusicGainFromServer, cancelMusicGainSave]
   );
 
   const appendToolResult = useCallback(
@@ -927,8 +982,11 @@ export default function App() {
     chatAbortRef.current = null;
     stopLiveSession();
     closeOutputAudioSystem();
-    stopMusic();
-    resetMusicGainMemory();
+    // Music deliberately keeps playing: lock owns identity, chat, and the mic,
+    // not the shared speaker. The lock screen carries a player that can stop
+    // it, and the member-change effect stops it when a different person takes
+    // over the screen.
+    cancelMusicGainSave();
     setDrawer("none");
     setMessages([]);
     setTextInput("");
@@ -948,13 +1006,7 @@ export default function App() {
     setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
     confirmingRef.current = false;
     void lockAuth();
-  }, [
-    closeOutputAudioSystem,
-    lockAuth,
-    resetMusicGainMemory,
-    stopLiveSession,
-    stopMusic,
-  ]);
+  }, [closeOutputAudioSystem, lockAuth, stopLiveSession, cancelMusicGainSave]);
 
   // Session expiry (or an explicit lock from elsewhere) returns to the lock screen
   // and tears down every live resource without touching the normal mic path.
@@ -966,8 +1018,9 @@ export default function App() {
       stopLiveSession();
     }
     closeOutputAudioSystem();
-    stopMusic();
-    resetMusicGainMemory();
+    // Same rule as an explicit lock: an expired session is still a lock, and
+    // the speaker keeps playing until someone stops it from the lock screen.
+    cancelMusicGainSave();
     setDrawer("none");
     setMessages((prev) => (prev.length === 0 ? prev : []));
     setPendingConfirmation(null);
@@ -982,27 +1035,33 @@ export default function App() {
     resolvedRequestsRef.current.clear();
     musicHandledRequestsRef.current.clear();
     setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
-  }, [
-    closeOutputAudioSystem,
-    isAuthorized,
-    resetMusicGainMemory,
-    stopLiveSession,
-    stopMusic,
-  ]);
+  }, [closeOutputAudioSystem, isAuthorized, stopLiveSession, cancelMusicGainSave]);
 
   // A different member (or guest) owns the screen now: music must not carry over.
+  // Locking or an expiry clears the session too, but that is not a new owner —
+  // the lock screen keeps the speaker playing until someone stops it.
   const musicUserRef = useRef<string>("");
   useEffect(() => {
     const nextUser = authSession?.userId ?? "";
     if (musicUserRef.current === nextUser) {
       return;
     }
+    if (nextUser === "" && authStatus !== "guest") {
+      return;
+    }
     musicUserRef.current = nextUser;
     stopMusic();
     resetMusicGainMemory();
+    cancelMusicGainSave();
     musicHandledRequestsRef.current.clear();
     setFavouriteIds((prev) => (prev.size === 0 ? prev : new Set()));
-  }, [authSession?.userId, resetMusicGainMemory, stopMusic]);
+  }, [
+    authSession?.userId,
+    authStatus,
+    resetMusicGainMemory,
+    stopMusic,
+    cancelMusicGainSave,
+  ]);
 
   // Authorized sessions restore the last 15 days when the drawer first opens.
   // Guests never call /api/history and see a caption instead.
@@ -1466,8 +1525,9 @@ export default function App() {
   useEffect(() => {
     return () => {
       stopLiveSession();
+      cancelMusicGainSave();
     };
-  }, [stopLiveSession]);
+  }, [stopLiveSession, cancelMusicGainSave]);
 
   const isMicActive =
     connectionStatus === "connected" || connectionStatus === "connecting";
@@ -1494,12 +1554,49 @@ export default function App() {
     setDrawer((prev) => (prev === "settings" ? "none" : "settings"));
   }, []);
 
+  const handleSelectTopControl = useCallback(
+    (id: TopControlId) => {
+      if (id === "usage") {
+        handleToggleUsage();
+      } else if (id === "settings") {
+        handleToggleSettings();
+      } else {
+        handleLock();
+      }
+    },
+    [handleToggleUsage, handleToggleSettings, handleLock]
+  );
+
+  // Music outlives a lock, so both branches render the same strip. Only an
+  // authorized session may persist a level; on the lock screen the slider is
+  // local, because the POST would be rejected without a session.
+  const handleLockedMusicGainChange = useCallback(
+    (percent: number) => {
+      applyMusicGainFromServer(percentToGain(percent));
+    },
+    [applyMusicGainFromServer]
+  );
+
+  const musicPlayer =
+    musicStatus !== "idle" ? (
+      <MusicPlayer
+        status={musicStatus}
+        label={musicLabel}
+        currentGain={musicCurrentGain}
+        onGainChange={
+          isAuthorized ? handleMusicGainChange : handleLockedMusicGainChange
+        }
+        onStop={stopMusic}
+      />
+    ) : null;
+
   if (!isAuthorized) {
     return (
       <LockScreen
         config={authConfig}
         loading={authStatus === "loading"}
         error={authError}
+        music={musicPlayer}
         onLoginWithPin={loginWithPin}
         onEnterAsGuest={enterAsGuest}
         onRetry={handleRetryAuth}
@@ -1537,40 +1634,12 @@ export default function App() {
             {identityLabel}
           </span>
           <div className="flex items-center gap-1">
-            {!isGuest && (
-              <button
-                type="button"
-                onClick={handleToggleUsage}
-                aria-label={pt.controls.usageAria}
-                aria-pressed={usageOpen}
-                className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
-                  usageOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
-                }`}
-              >
-                {pt.controls.usage}
-              </button>
-            )}
-            {authSession?.role === "owner" && (
-              <button
-                type="button"
-                onClick={handleToggleSettings}
-                aria-label={pt.controls.settingsAria}
-                aria-pressed={settingsOpen}
-                className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
-                  settingsOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
-                }`}
-              >
-                {pt.controls.settings}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleLock}
-              aria-label={pt.controls.lockAria}
-              className="font-mono text-[11px] text-neutral-900 px-2 py-1 hover:bg-neutral-100 cursor-pointer"
-            >
-              {pt.controls.lock}
-            </button>
+            <TopControlsMenu
+              isGuest={isGuest}
+              isOwner={authSession?.role === "owner"}
+              active={usageOpen ? "usage" : settingsOpen ? "settings" : null}
+              onSelect={handleSelectTopControl}
+            />
           </div>
         </div>
         {errorDetail && (
@@ -1652,6 +1721,11 @@ export default function App() {
           onFrameChange={setCurrentFrame}
         />
       </div>
+
+      {/* MUSIC STRIP — volume mirrors the server-owned member level */}
+      {musicPlayer && (
+        <div className="w-full max-w-xl px-6 pb-2 z-20">{musicPlayer}</div>
+      )}
 
       {/* BOTTOM MINIMAL CONTROLS — Just Mic & Chat Toggle */}
       <footer className="w-full max-w-md px-6 pb-8 pt-2 flex items-center justify-center gap-4 z-20">

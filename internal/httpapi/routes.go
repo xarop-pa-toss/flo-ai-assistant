@@ -102,6 +102,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), RequireMember(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
 		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources))
+		r.POST("/api/music/gain", deps.Auth.RequireSession(), requireMusicMember(), NewMusicGainHandler(deps.Store))
 		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools, deps.Telemetry))
 		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools, deps.Telemetry))

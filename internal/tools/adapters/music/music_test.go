@@ -81,9 +81,8 @@ func TestSetGainTable(t *testing.T) {
 	}
 }
 
-// TestSetGainIsNotConfirmationGated pins the stateless contract: no jump, guest
-// or member, is destructive enough to prompt, because the server owns no
-// playback level to protect.
+// TestSetGainIsNotConfirmationGated pins that a volume change is harmless: it
+// prompts for neither a guest nor a member, even though it now persists.
 func TestSetGainIsNotConfirmationGated(t *testing.T) {
 	_, r := fixture(t)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}

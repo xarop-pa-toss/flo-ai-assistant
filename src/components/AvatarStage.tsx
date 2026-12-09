@@ -76,8 +76,32 @@ export function selectAvatarFrame({
     return tick % 24 === 0 || tick % 24 === 1 ? "listening" : "base";
   }
 
-  // Idle mode: mostly base smile with an occasional crisp stop-motion blink
-  return tick % 52 === 0 ? "listening" : "base";
+  // Idle mode: mostly base smile with an occasional stop-motion blink. The
+  // closed-eye frame is held for two ticks (290 ms): one 145 ms tick read as a
+  // jolt rather than a blink.
+  return tick % 52 === 0 || tick % 52 === 1 ? "listening" : "base";
+}
+
+/**
+ * The discrete stop-motion step applied to one frame. The 0.5° tilt belongs to
+ * the listening pose only while Flo is actually listening: the idle blink
+ * reuses the closed-eye frame, and tilting the whole drawing for one blink
+ * frame made the avatar appear to rotate.
+ */
+export function frameOffsetClass(
+  frame: AvatarFrameKey,
+  mode: AvatarMode
+): string {
+  if (frame === "talk_open") {
+    return "translate-y-[-2px]";
+  }
+  if (frame === "thinking") {
+    return "translate-y-[-1px] rotate-[-0.5deg]";
+  }
+  if (frame === "listening" && mode === "listening") {
+    return "rotate-[0.5deg]";
+  }
+  return "translate-y-0";
 }
 
 export interface AvatarStageProps {
@@ -190,14 +214,7 @@ export function AvatarStage({
       : pt.avatar.status.idle;
 
   // Subtle discrete step offset for authentic choppy stop-motion character movement
-  const frameStepOffset =
-    currentFrame === "talk_open"
-      ? "translate-y-[-2px]"
-      : currentFrame === "thinking"
-      ? "translate-y-[-1px] rotate-[-0.5deg]"
-      : currentFrame === "listening"
-      ? "rotate-[0.5deg]"
-      : "translate-y-0";
+  const frameStepOffset = frameOffsetClass(currentFrame, avatarMode);
 
   return (
     <main className="flex-1 flex flex-col items-center justify-center px-6 w-full max-w-2xl">

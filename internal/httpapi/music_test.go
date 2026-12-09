@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -259,4 +260,62 @@ func tamperToken(url string) string {
 		replacement = 'B'
 	}
 	return url[:i+1] + string(replacement)
+}
+
+func TestMusicGainMemberSetsAndReadsBack(t *testing.T) {
+	env, _ := newMusicTestEnv(t)
+	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
+
+	rec := env.request(http.MethodPost, "/api/music/gain", map[string]any{"gain": 0.42}, cookie, "owner-device")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Gain    float64 `json:"gain"`
+		Percent int     `json:"percent"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body.Gain != 0.42 || body.Percent != 42 {
+		t.Fatalf("body = %+v, want gain 0.42 and percent 42", body)
+	}
+	percent, ok, err := env.store.MusicGain(context.Background(), "u_owner")
+	if err != nil || !ok || percent != 42 {
+		t.Fatalf("stored gain = %d, %v, %v; want 42, true, nil", percent, ok, err)
+	}
+}
+
+func TestMusicGainRejectsInvalidGain(t *testing.T) {
+	env, _ := newMusicTestEnv(t)
+	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
+
+	for _, value := range []any{1.5, -0.1, "loud", nil} {
+		rec := env.request(http.MethodPost, "/api/music/gain", map[string]any{"gain": value}, cookie, "owner-device")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("gain %v status = %d, want 400; body = %s", value, rec.Code, rec.Body.String())
+		}
+		if code := decodeAPIError(t, rec).Error.Code; code != "invalid_gain" {
+			t.Fatalf("gain %v error code = %q, want invalid_gain", value, code)
+		}
+	}
+}
+
+func TestMusicGainGuestForbidden(t *testing.T) {
+	env, _ := newMusicTestEnv(t)
+	guest := env.request(http.MethodPost, "/api/auth/guest", map[string]string{
+		"deviceId": "guest-device", "mode": "open",
+	}, nil, "")
+	if guest.Code != http.StatusOK {
+		t.Fatalf("guest login status = %d, body = %s", guest.Code, guest.Body.String())
+	}
+	cookie := findCookie(t, guest, httpapi.SessionCookieName)
+
+	rec := env.request(http.MethodPost, "/api/music/gain", map[string]any{"gain": 0.5}, cookie, "guest-device")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body = %s", rec.Code, rec.Body.String())
+	}
+	if code := decodeAPIError(t, rec).Error.Code; code != "guest_forbidden" {
+		t.Fatalf("error code = %q, want guest_forbidden", code)
+	}
 }

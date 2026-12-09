@@ -165,10 +165,22 @@ proxies audio.
   current track and the last five from SomaFM's public song feed (60 s cache).
   Local tracks and other radio streams return `unsupported` with an honest answer
   instead of guessing.
-- **Gain.** `FLO_DEFAULT_MUSIC_GAIN` is the 25% default and the only gain the
-  server publishes (`music.play` returns `defaultGain`). `music.set_gain` is a
-  stateless intent: it returns the validated value and the client owns the
-  applied volume and its own prompt.
+- **Gain.** The server owns the level per member: `user_music_gain` stores one
+  percent per user, `music.play` returns both `defaultGain` (the
+  `FLO_DEFAULT_MUSIC_GAIN` fallback, 25%) and `currentGain` (the member's stored
+  level), and `music.set_gain` takes exactly one of `delta` (relative step; voice
+  maps "aumenta o volume" to `0.10` and "um bocado" to `0.05`) or `gain`
+  (absolute `0..1`). The spoken percentage is clamped to 0–100 and stored, so a
+  later turn and the on-screen slider agree. Guests stay stateless and compute
+  from the default. `POST /api/music/gain {"gain":0..1}` is the player UI's write
+  path (member sessions only; out-of-range values are rejected, not clamped) and
+  answers `{"gain":0.35,"percent":35}`. The browser applies the level and keeps
+  its own jump prompt; the server never touches the audio element.
+- **Across a lock.** Locking stops the microphone, the voice socket, and the
+  chat, but not the speaker: playback continues and the lock screen carries the
+  same player strip, with a volume slider that stays local because no session
+  exists to persist against. A different member (or a guest) taking over the
+  screen stops it.
 
 Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
 set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a

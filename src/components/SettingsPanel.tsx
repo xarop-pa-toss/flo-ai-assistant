@@ -804,27 +804,27 @@ export function SettingsPanel({
                   aria-label={pt.settings.usageRowsAria}
                   className="space-y-1"
                 >
-                  <h2 className={captionClass()}>
-                    {pt.settings.usageHeading}
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className={captionClass()}>
+                      {pt.settings.usageHeading}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setUsageToken((token) => token + 1)}
+                      aria-label={pt.settings.usageRefreshAria}
+                      className={miniButtonClass()}
+                    >
+                      {pt.settings.usageRefresh}
+                    </button>
+                  </div>
                   <UsageTable usage={usage} />
                 </section>
 
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-mono text-[10px] text-neutral-500 break-words">
-                    {fmt(pt.settings.asOf, {
-                      timestamp: formatOperatorTimestamp(usage.asOf),
-                    })}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setUsageToken((token) => token + 1)}
-                    aria-label={pt.settings.usageRefreshAria}
-                    className={miniButtonClass()}
-                  >
-                    {pt.settings.usageRefresh}
-                  </button>
-                </div>
+                <p className="font-mono text-[10px] text-neutral-500 break-words">
+                  {fmt(pt.settings.asOf, {
+                    timestamp: formatOperatorTimestamp(usage.asOf),
+                  })}
+                </p>
               </>
             )}
           </>

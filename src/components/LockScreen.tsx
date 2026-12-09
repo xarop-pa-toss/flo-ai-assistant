@@ -8,6 +8,12 @@ import { fmt, pt } from "../ui/strings";
 export interface LockScreenProps {
   config: AuthConfig | null;
   loading?: boolean;
+  /**
+   * Optional music strip. Playback outlives a lock, so the player travels with
+   * the lock screen; its volume slider stays local because no session exists
+   * to persist a level against.
+   */
+  music?: React.ReactNode;
   error?: string | null;
   onLoginWithPin: (
     userId: string,
@@ -22,6 +28,7 @@ export function LockScreen({
   config,
   loading = false,
   error = null,
+  music = null,
   onLoginWithPin,
   onEnterAsGuest,
   onRetry,
@@ -86,6 +93,8 @@ export function LockScreen({
           interactive={false}
         />
       </div>
+
+      {music && <div className="w-full max-w-sm pb-4">{music}</div>}
 
       <div className="w-full max-w-sm">
         <header className="mb-5 text-center">

@@ -148,6 +148,11 @@ CREATE TABLE IF NOT EXISTS user_music_favourites (
 	created_at TEXT NOT NULL,
 	PRIMARY KEY (user_id, source_id)
 );
+CREATE TABLE IF NOT EXISTS user_music_gain (
+	user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	percent INTEGER NOT NULL,
+	updated_at TEXT NOT NULL
+);
 
 CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_user_music_favourites_user ON user_music_favourites(user_id, created_at);

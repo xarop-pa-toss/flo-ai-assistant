@@ -44,43 +44,84 @@ type sourceRef struct {
 	Label string `json:"label"`
 }
 
-// SetGainInput is the input for music.set_gain.
+// SetGainInput is the input for music.set_gain. Gain and Delta are mutually
+// exclusive: Gain is an absolute fraction and Delta a relative step.
 type SetGainInput struct {
-	Gain *float64 `json:"gain"`
+	Gain  *float64 `json:"gain"`
+	Delta *float64 `json:"delta"`
 }
 
-// SetGain is a stateless intent tool: it validates and reports the gain the
-// caller asked for, and the browser applies it to its own audio element. The
-// server keeps no playback level beyond the configured default, so there is no
-// confirmation and nothing to persist.
-type SetGain struct{}
+// SetGain owns the current playback level per member: the server stores the
+// percent a voice command or the player UI sets, and the browser applies it.
+// Guests stay stateless and compute from the configured default.
+type SetGain struct {
+	Store       *store.Store
+	DefaultGain float64
+}
 
 func (*SetGain) Name() string { return ToolSetGain }
 
-func (*SetGain) Run(ctx context.Context, in SetGainInput, _ auth.AuthSession) (tools.ToolResult, error) {
+func (t *SetGain) Run(ctx context.Context, in SetGainInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
-	gain, err := clampGain(in.Gain)
-	if err != nil {
-		return adaptutil.BadInput(lang, ToolSetGain, err.Error()), nil
+	if (in.Gain == nil) == (in.Delta == nil) {
+		return adaptutil.BadInput(lang, ToolSetGain, "set exactly one of gain or delta"), nil
 	}
-	percent := strconv.Itoa(int(math.Round(gain * 100)))
-	return adaptutil.Result(ToolSetGain,
-		lingo.T(lang, "Volume da música em "+percent+" por cento.", "Music volume set to "+percent+" percent."),
-		map[string]any{"gain": gain}), nil
-}
+	if in.Gain != nil && (math.IsNaN(*in.Gain) || math.IsInf(*in.Gain, 0)) {
+		return adaptutil.BadInput(lang, ToolSetGain, "gain must be a finite number"), nil
+	}
+	if in.Delta != nil && (math.IsNaN(*in.Delta) || math.IsInf(*in.Delta, 0)) {
+		return adaptutil.BadInput(lang, ToolSetGain, "delta must be a finite number"), nil
+	}
 
-func clampGain(raw *float64) (float64, error) {
-	if raw == nil || math.IsNaN(*raw) || math.IsInf(*raw, 0) {
-		return 0, fmt.Errorf("gain must be a finite number")
+	current, err := t.currentGain(ctx, actor)
+	if err != nil {
+		return adaptutil.Internal(lang, ToolSetGain, "could not read the current music gain"), nil
 	}
-	gain := *raw
+	gain := current
+	if in.Gain != nil {
+		gain = *in.Gain
+	} else {
+		gain += *in.Delta
+	}
 	if gain < 0 {
 		gain = 0
 	}
 	if gain > 1 {
 		gain = 1
 	}
-	return gain, nil
+	percent := int(math.Round(gain * 100))
+
+	if strings.TrimSpace(actor.UserID) != "" && t.Store != nil {
+		if err := t.Store.SetMusicGain(ctx, actor.UserID, percent); err != nil {
+			return adaptutil.Internal(lang, ToolSetGain, "could not save the music gain"), nil
+		}
+	}
+
+	level := strconv.Itoa(percent)
+	return adaptutil.Result(ToolSetGain,
+		lingo.T(lang, "Volume da música em "+level+" por cento.", "Music volume set to "+level+" percent."),
+		map[string]any{"gain": float64(percent) / 100, "percent": percent}), nil
+}
+
+// currentGain resolves the level a step starts from: the member's stored
+// percent, or the configured default when there is no row, no store, or the
+// actor is a guest.
+func (t *SetGain) currentGain(ctx context.Context, actor auth.AuthSession) (float64, error) {
+	def := t.DefaultGain
+	if math.IsNaN(def) || math.IsInf(def, 0) || def < 0 || def > 1 {
+		def = config.DefaultMusicGain
+	}
+	if strings.TrimSpace(actor.UserID) == "" || t.Store == nil {
+		return def, nil
+	}
+	percent, ok, err := t.Store.MusicGain(ctx, actor.UserID)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
+		return def, nil
+	}
+	return float64(percent) / 100, nil
 }
 
 // PlayInput is the input for music.play. Both fields are optional: a source id
@@ -117,17 +158,30 @@ type playDetail struct {
 	Title       string  `json:"title"`
 	Artist      string  `json:"artist"`
 	DefaultGain float64 `json:"defaultGain"`
+	// CurrentGain is the server-owned level for this member; guests get the
+	// same value as DefaultGain.
+	CurrentGain float64 `json:"currentGain"`
 	// Alternatives lists up to three other stations the query also matched.
 	Alternatives []alternative `json:"alternatives,omitempty"`
 }
 
 func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
-	// The server only publishes the configured default; the browser computes
-	// its own current volume and whether to prompt from its audio element.
+	// The browser applies the server-owned level; defaultGain stays published
+	// for a fresh playback where no level has been stored yet.
 	def := t.DefaultGain
 	if math.IsNaN(def) || math.IsInf(def, 0) || def < 0 || def > 1 {
 		def = config.DefaultMusicGain
+	}
+	current := def
+	if strings.TrimSpace(actor.UserID) != "" && t.Store != nil {
+		percent, ok, err := t.Store.MusicGain(ctx, actor.UserID)
+		if err != nil {
+			return adaptutil.Internal(lang, ToolPlay, "could not read the music gain"), nil
+		}
+		if ok {
+			current = float64(percent) / 100
+		}
 	}
 
 	if in.Favourites {
@@ -143,7 +197,7 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 			return adaptutil.Error(ToolPlay, "not_found", "the member has no favourites",
 				lingo.T(lang, "Ainda não tens favoritos. Diz-me uma estação para guardar.", "You have no favourites yet. Tell me a station to save.")), nil
 		}
-		return streamResult(lang, source, def, nil), nil
+		return streamResult(lang, source, def, current, nil), nil
 	}
 
 	if sourceID := strings.TrimSpace(in.Source); sourceID != "" {
@@ -152,7 +206,7 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 			return adaptutil.Error(ToolPlay, "bad_input", unknownSourceMessage(sourceID, t.Sources),
 				lingo.T(lang, "Não tenho essa estação. "+sourceChoicesPT(t.Sources), "I don't have that station. "+sourceChoicesEN(t.Sources))), nil
 		}
-		return streamResult(lang, source, def, nil), nil
+		return streamResult(lang, source, def, current, nil), nil
 	}
 
 	if query := strings.TrimSpace(in.Query); query != "" {
@@ -167,13 +221,13 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 		}
 		top := candidates[0]
 		if top.kind == "track" {
-			return t.trackResult(lang, top.track, actor, def, t.alternativesFor(query, top, candidates)), nil
+			return t.trackResult(lang, top.track, actor, def, current, t.alternativesFor(query, top, candidates)), nil
 		}
-		return streamResult(lang, top.source, def, t.alternativesFor(query, top, candidates)), nil
+		return streamResult(lang, top.source, def, current, t.alternativesFor(query, top, candidates)), nil
 	}
 
 	if len(t.Sources) == 1 {
-		return streamResult(lang, t.Sources[0], def, nil), nil
+		return streamResult(lang, t.Sources[0], def, current, nil), nil
 	}
 	if len(t.Sources) == 0 {
 		return adaptutil.Error(ToolPlay, "bad_input", "no stream sources are configured and no query was given",
@@ -222,7 +276,7 @@ func (t *Play) randomFavourite(ctx context.Context, userID string) (config.Music
 	return known[rand.IntN(len(known))], true, nil
 }
 
-func streamResult(lang lingo.Lang, source config.MusicSource, def float64, alternatives []alternative) tools.ToolResult {
+func streamResult(lang lingo.Lang, source config.MusicSource, def, current float64, alternatives []alternative) tools.ToolResult {
 	return adaptutil.Result(ToolPlay,
 		withAlternatives(lang, lingo.T(lang, "A tocar "+source.Label+".", "Playing "+source.Label+"."), alternatives),
 		playDetail{
@@ -230,6 +284,7 @@ func streamResult(lang lingo.Lang, source config.MusicSource, def float64, alter
 			URL:          source.URL,
 			Label:        source.Label,
 			DefaultGain:  def,
+			CurrentGain:  current,
 			Alternatives: alternatives,
 		})
 }
@@ -252,7 +307,7 @@ func withAlternatives(lang lingo.Lang, spoken string, alternatives []alternative
 // what lets the browser play audio.src: it cannot attach the X-Flo-Device
 // header, so the URL itself proves the track, user, and device for five
 // minutes.
-func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.AuthSession, def float64, alternatives []alternative) tools.ToolResult {
+func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.AuthSession, def, current float64, alternatives []alternative) tools.ToolResult {
 	label := track.Title
 	if track.Artist != "" {
 		label = track.Title + " — " + track.Artist
@@ -272,6 +327,7 @@ func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.Aut
 		Title:        track.Title,
 		Artist:       track.Artist,
 		DefaultGain:  def,
+		CurrentGain:  current,
 		Alternatives: alternatives,
 	})
 }
@@ -355,17 +411,17 @@ func Register(r *tools.Registry, cfg Config) {
 	if r == nil {
 		return
 	}
-	gain := &SetGain{}
+	gain := &SetGain{Store: cfg.Store, DefaultGain: cfg.DefaultGain}
 	tools.Register(r, gain, tools.Spec{
 		Name:         ToolSetGain,
-		Description:  "Ask the browser to set its music playback gain between 0 and 1; the server stores nothing.",
+		Description:  "Set the music playback level. The server owns the current level per member. Use exactly one of gain (absolute 0..1) or delta (relative step). Speech mapping: \"aumenta o volume\" -> delta 0.10; \"baixa o volume\" -> delta -0.10; \"um bocado\"/\"um bocadinho\" -> delta 0.05 or -0.05; an explicit percentage such as \"mete em 30 por cento\" -> gain 0.30.",
 		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"gain": map[string]any{"type": "number", "description": "Gain from 0.0 to 1.0; values outside are clamped."},
+				"gain":  map[string]any{"type": "number", "description": "Absolute level from 0.0 to 1.0, for example 0.30 for 30 percent. Mutually exclusive with delta."},
+				"delta": map[string]any{"type": "number", "description": "Relative step, for example 0.10 to raise, -0.10 to lower, 0.05 or -0.05 for a small step. Mutually exclusive with gain."},
 			},
-			"required": []any{"gain"},
 		},
 	})
 	play := &Play{Library: cfg.Library, Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey)}

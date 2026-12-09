@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readServerGain } from "../music/gain";
 
 /**
  * Music playback for the `music.play` / `music.stop` tool results.
  *
- * The browser owns the applied volume end to end: `audio.volume` plus one
- * in-memory gain for the page session. The server only supplies the default
- * (`detail.defaultGain`) and echoes the gain of an explicit `music.set_gain`.
+ * The server owns the member's stored level: `music.play` supplies
+ * `detail.currentGain`, `music.set_gain` confirms a new one and
+ * `POST /api/music/gain` persists a slider move. The browser still applies it
+ * through `audio.volume` plus one in-memory gain for the page session, and
+ * `detail.defaultGain` remains the fallback for details without a stored
+ * level (older server, guests).
  *
  * State machine
  * ─────────────
@@ -13,7 +17,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *                        └─NotAllowedError──▶ blocked
  *                        └─other error──────▶ error
  *
- *   play() with currentGain > defaultGain + 0.05 and no decision yet:
+ *   play() with a server-supplied currentGain: adopt it and play, no prompt.
+ *
+ *   play() without currentGain, current > defaultGain + 0.05, no decision yet:
  *     loading + prompt(default) ──5 s / [ usar ]──────────▶ loading ──▶ playing (default)
  *                               ──[ manter ] / Escape────▶ loading ──▶ playing (current)
  *
@@ -21,14 +27,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *     prompt(jump) ──5 s / [ manter ] / Escape──▶ unchanged
  *                  ──[ aplicar ]───────────────▶ new volume
  *
+ *   applyGainFromServer() ──▶ new volume, never asks (slider save confirmed)
+ *
  *   any ──stop() / lock / unmount──▶ idle (gain memory is reset by the caller)
  *
  * The default prompt is asked at most once per session, and only when the
  * current gain sits above the default: the first play of a session starts at
- * `defaultGain` without asking. A jump prompt never stops playback; it only
- * defers a large volume change. `enableOnTap` retries the exact action the
- * browser refused so an autoplay block can be recovered from a real user
- * gesture.
+ * `defaultGain` without asking, and a server-supplied level answers the
+ * question by itself. A jump prompt never stops playback; it only defers a
+ * large volume change. `enableOnTap` retries the exact action the browser
+ * refused so an autoplay block can be recovered from a real user gesture.
  */
 
 export type MusicStatus = "idle" | "loading" | "playing" | "blocked" | "error";
@@ -52,8 +60,8 @@ export interface MusicPlayDetail {
   title?: string;
   artist?: string;
   defaultGain?: number;
-  // A stale server may still send the former `currentGain` / `gainNotice`
-  // fields; they are deliberately ignored because the browser owns volume.
+  /** The member's stored level (0..1); absent for guests/older servers. */
+  currentGain?: number;
 }
 
 export interface UseMusicPlayerResult {
@@ -71,6 +79,8 @@ export interface UseMusicPlayerResult {
   stop: () => void;
   /** Apply a gain the server returns from `music.set_gain`. */
   setGain: (gain: number) => void;
+  /** Apply the level the server confirmed for a slider save, without asking. */
+  applyGainFromServer: (gain: number) => void;
   /** Forget the session's gain and the once-per-session prompt decision. */
   resetGainMemory: () => void;
   /** Resolve the open prompt with this gain. */
@@ -130,6 +140,10 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
   }
   if (typeof record.defaultGain === "number" && Number.isFinite(record.defaultGain)) {
     detail.defaultGain = record.defaultGain;
+  }
+  const serverGain = readServerGain(record);
+  if (serverGain !== null) {
+    detail.currentGain = serverGain;
   }
   return detail;
 }
@@ -307,6 +321,16 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       setLabel(detail.label?.trim() ?? "");
       setDefaultGain(nextDefault);
 
+      // A server-supplied level is the member's own stored choice: adopt it
+      // and play, without the default/current question.
+      const serverGain = readServerGain(detail);
+      if (serverGain !== null) {
+        defaultPromptResolvedRef.current = true;
+        applyGain(serverGain);
+        beginPlayback(url, serverGain);
+        return;
+      }
+
       // First play of the session: use the default and never ask.
       if (!hasGainRef.current) {
         applyGain(nextDefault);
@@ -402,6 +426,29 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     ]
   );
 
+  /**
+   * Apply a level the server has confirmed (a saved slider move). Unlike
+   * setGain this never opens the jump prompt, because the slider already shows
+   * the value the household chose.
+   */
+  const applyGainFromServer = useCallback(
+    (gain: number) => {
+      const next = clampGain(gain, currentGainRef.current);
+      const pending = pendingPlayRef.current;
+      pendingPlayRef.current = null;
+      if (gainPromptRef.current) {
+        clearCountdown();
+        setGainPrompt(null);
+      }
+      defaultPromptResolvedRef.current = true;
+      applyGain(next);
+      if (pending) {
+        beginPlayback(pending.url, next);
+      }
+    },
+    [applyGain, beginPlayback, clearCountdown, setGainPrompt]
+  );
+
   const resetGainMemory = useCallback(() => {
     clearCountdown();
     setGainPrompt(null);
@@ -462,6 +509,7 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     play,
     stop,
     setGain,
+    applyGainFromServer,
     resetGainMemory,
     chooseGain,
     dismissGain,

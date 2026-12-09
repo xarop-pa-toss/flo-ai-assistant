@@ -551,6 +551,43 @@ export async function confirmTool(
   return postToolRequest("/api/tools/confirm", { requestId, approve });
 }
 
+/**
+ * Persist the member's music volume. The server owns the level, so the
+ * confirmed gain — not the requested one — is returned to the caller.
+ */
+export async function setMusicGain(gain: number): Promise<number> {
+  const response = await fetch("/api/music/gain", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Flo-Device": getDeviceId(),
+    },
+    body: JSON.stringify({ gain }),
+    credentials: "same-origin",
+  });
+
+  const payload = await parseJsonSafely(response);
+
+  if (!response.ok) {
+    const error = extractChatError(payload, response.status);
+    if (error.code === "unauthenticated" || error.code === "device_mismatch") {
+      throw new SessionExpiredError(error.code, error.message, response.status);
+    }
+    throw error;
+  }
+
+  const data = asRecord(payload);
+  const stored = data?.gain;
+  if (typeof stored !== "number" || !Number.isFinite(stored)) {
+    throw new ChatApiError(pt.errors.invalidToolResponse, {
+      status: response.status,
+      code: "invalid_response",
+      requestId: asNonEmptyString(data?.requestId),
+    });
+  }
+  return Math.min(1, Math.max(0, stored));
+}
+
 export function buildLiveWebSocketUrl(
   loc: Pick<Location, "protocol" | "host"> = window.location
 ): string {

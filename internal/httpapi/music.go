@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -48,6 +49,40 @@ func NewMusicSourcesHandler(sources []config.MusicSource) gin.HandlerFunc {
 			out = append(out, sourceView{ID: source.ID, Label: source.Label})
 		}
 		c.JSON(http.StatusOK, gin.H{"sources": out})
+	}
+}
+
+// NewMusicGainHandler serves POST /api/music/gain. The server is the single
+// source of truth for a member's playback level, so the player UI and voice
+// commands read and write the same percent. Out-of-range or non-finite gains
+// are rejected rather than clamped: a bad client should not silently become a
+// valid volume.
+func NewMusicGainHandler(st *store.Store) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if st == nil {
+			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+			return
+		}
+		sess, ok := SessionFrom(c)
+		if !ok {
+			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
+			return
+		}
+		var body struct {
+			Gain *float64 `json:"gain"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil || body.Gain == nil ||
+			math.IsNaN(*body.Gain) || math.IsInf(*body.Gain, 0) ||
+			*body.Gain < 0 || *body.Gain > 1 {
+			writeAPIError(c, http.StatusBadRequest, "invalid_gain", "gain must be a number from 0 to 1")
+			return
+		}
+		percent := int(math.Round(*body.Gain * 100))
+		if err := st.SetMusicGain(c.Request.Context(), sess.UserID, percent); err != nil {
+			writeAPIError(c, http.StatusInternalServerError, "internal_error", "could not save the music gain")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"gain": float64(percent) / 100, "percent": percent})
 	}
 }
 
