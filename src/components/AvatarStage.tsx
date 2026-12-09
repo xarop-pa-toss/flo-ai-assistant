@@ -54,7 +54,41 @@ export const AVATAR_FRAMES: Record<
     src: "/assets/aistudio/metal/flo_metal_5.png",
     label: pt.avatar.frames.metal_5,
   },
+  prodigy_base: {
+    src: "/assets/aistudio/prodigy/flo_prodigy_base.png",
+    label: pt.avatar.frames.prodigy_base,
+  },
+  prodigy_talk_mid: {
+    src: "/assets/aistudio/prodigy/flo_prodigy_talk_mid.png",
+    label: pt.avatar.frames.prodigy_talk_mid,
+  },
+  prodigy_talk_open: {
+    src: "/assets/aistudio/prodigy/flo_prodigy_talk_open.png",
+    label: pt.avatar.frames.prodigy_talk_open,
+  },
 };
+
+/**
+ * The Prodigy face has three mouths, not six poses: every automatic frame maps
+ * onto one of them, so her likeness never drops back to the curly-haired set
+ * while a Prodigy track is playing.
+ */
+const PRODIGY_FRAME_MAP: Partial<Record<AvatarFrameKey, AvatarFrameKey>> = {
+  base: "prodigy_base",
+  listening: "prodigy_base",
+  thinking: "prodigy_base",
+  talk_mid: "prodigy_talk_mid",
+  talk_open: "prodigy_talk_open",
+  talk_o: "prodigy_talk_open",
+  prodigy_base: "prodigy_base",
+  prodigy_talk_mid: "prodigy_talk_mid",
+  prodigy_talk_open: "prodigy_talk_open",
+};
+
+/** The Prodigy variant of an automatic avatar frame. */
+export function selectProdigyFrame(frame: AvatarFrameKey): AvatarFrameKey {
+  return PRODIGY_FRAME_MAP[frame] ?? "prodigy_base";
+}
 
 /**
  * The headbang flipbook, in beat order: hair lifting, down, across, up, settle.
@@ -157,6 +191,12 @@ export interface AvatarStageProps {
    * their own cadence.
    */
   headbang?: boolean;
+  /**
+   * Swaps in the shaved-head, green-mohawk, black-eyeshadow likeness used while
+   * a Prodigy track plays from the library. The animation cadence is unchanged;
+   * only the drawing changes.
+   */
+  prodigy?: boolean;
   /** Lock-screen usage renders Flo as a decorative, non-interactive stage. */
   interactive?: boolean;
   /**
@@ -177,12 +217,14 @@ export function AvatarStage({
   onToggleMic,
   onFrameChange,
   headbang = false,
+  prodigy = false,
   interactive = true,
 }: AvatarStageProps) {
   const [currentFrame, setCurrentFrame] = useState<AvatarFrameKey>("base");
 
   const avatarModeRef = useRef<AvatarMode>(avatarMode);
   const headbangRef = useRef<boolean>(headbang);
+  const prodigyRef = useRef<boolean>(prodigy);
   const manualOverrideRef = useRef<AvatarFrameKey | null>(manualFrameOverride);
   const onFrameChangeRef = useRef(onFrameChange);
   const tickCountRef = useRef<number>(0);
@@ -194,6 +236,10 @@ export function AvatarStage({
   useEffect(() => {
     manualOverrideRef.current = manualFrameOverride;
   }, [manualFrameOverride]);
+
+  useEffect(() => {
+    prodigyRef.current = prodigy;
+  }, [prodigy]);
 
   useEffect(() => {
     headbangRef.current = headbang;
@@ -235,7 +281,8 @@ export function AvatarStage({
       }
 
       if (headbangRef.current) {
-        setCurrentFrame(selectHeadbangFrame(tick - 1));
+        const metalFrame = selectHeadbangFrame(tick - 1);
+        setCurrentFrame(prodigyRef.current ? selectProdigyFrame(metalFrame) : metalFrame);
         return;
       }
 
@@ -252,14 +299,13 @@ export function AvatarStage({
         outputRms = Math.sqrt(sumSq / timeDomainBuf.length);
       }
 
-      setCurrentFrame(
-        selectAvatarFrame({
-          mode,
-          tick,
-          outputRms,
-          micRms: micRmsRef.current,
-        })
-      );
+      const frame = selectAvatarFrame({
+        mode,
+        tick,
+        outputRms,
+        micRms: micRmsRef.current,
+      });
+      setCurrentFrame(prodigyRef.current ? selectProdigyFrame(frame) : frame);
     }, 145);
 
     return () => window.clearInterval(interval);

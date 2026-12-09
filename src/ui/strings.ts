@@ -43,6 +43,9 @@ export const pt = Object.freeze({
       metal_3: "Metal 3",
       metal_4: "Metal 4",
       metal_5: "Metal 5",
+      prodigy_base: "Prodigy (base)",
+      prodigy_talk_mid: "Prodigy (falar)",
+      prodigy_talk_open: "Prodigy (grito)",
     },
     status: {
       previewing: "A pré-visualizar: {label}",

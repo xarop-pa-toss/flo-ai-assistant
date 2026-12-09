@@ -11,7 +11,10 @@ export type AvatarFrameKey =
   | "metal_2"
   | "metal_3"
   | "metal_4"
-  | "metal_5";
+  | "metal_5"
+  | "prodigy_base"
+  | "prodigy_talk_mid"
+  | "prodigy_talk_open";
 
 export type LiveConnectionStatus =
   | "disconnected"

@@ -60,6 +60,7 @@ import { AvatarStage } from "./components/AvatarStage";
 import { MusicGainNotice } from "./components/MusicGainNotice";
 import { MusicPlayer } from "./components/MusicPlayer";
 import { HEADBANG_MS, isMetalSource } from "./audio/musicMetal";
+import { isProdigyTrack } from "./audio/musicProdigy";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -296,6 +297,10 @@ export default function App() {
     dismissGain: dismissMusicGain,
     enableOnTap: enableMusicOnTap,
   } = useMusicPlayer({ outputDeviceId });
+
+  // The Prodigy face: while one of her tracks plays from the library, the
+  // shaved head with the green mohawks replaces the curly-haired likeness.
+  const prodigy = musicStatus === "playing" && isProdigyTrack(musicArtist, musicLabel, musicKind);
 
   // The hidden headbang: when metal starts, Flo headbangs for three rotations
   // of the five-frame flipbook, then goes back to whatever she was doing.
@@ -2109,6 +2114,7 @@ export default function App() {
           onToggleMic={handleToggleMic}
           onFrameChange={setCurrentFrame}
           headbang={headbang}
+          prodigy={prodigy}
         />
       </div>
 

@@ -3,6 +3,7 @@ import {
   frameOffsetClass,
   selectAvatarFrame,
   selectHeadbangFrame,
+  selectProdigyFrame,
 } from "./AvatarStage";
 
 /**
@@ -54,5 +55,26 @@ describe("selectHeadbangFrame", () => {
   it("keeps negative ticks inside the flipbook", () => {
     expect(selectHeadbangFrame(-1)).toBe("metal_5");
     expect(selectHeadbangFrame(-7)).toBe("metal_4");
+  });
+});
+
+describe("selectProdigyFrame", () => {
+  it("maps every automatic pose onto one of the three drawn mouths", () => {
+    expect(selectProdigyFrame("base")).toBe("prodigy_base");
+    expect(selectProdigyFrame("listening")).toBe("prodigy_base");
+    expect(selectProdigyFrame("thinking")).toBe("prodigy_base");
+    expect(selectProdigyFrame("talk_mid")).toBe("prodigy_talk_mid");
+    expect(selectProdigyFrame("talk_open")).toBe("prodigy_talk_open");
+    expect(selectProdigyFrame("talk_o")).toBe("prodigy_talk_open");
+  });
+
+  it("keeps the variant frames on themselves", () => {
+    expect(selectProdigyFrame("prodigy_base")).toBe("prodigy_base");
+    expect(selectProdigyFrame("prodigy_talk_mid")).toBe("prodigy_talk_mid");
+    expect(selectProdigyFrame("prodigy_talk_open")).toBe("prodigy_talk_open");
+  });
+
+  it("falls back to the base face for the metal flipbook", () => {
+    expect(selectProdigyFrame("metal_3")).toBe("prodigy_base");
   });
 });
