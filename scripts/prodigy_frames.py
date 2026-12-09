@@ -1,20 +1,24 @@
-"""Normalize the Prodigy face into the avatar's art format, keeping the green.
+"""Build the Prodigy variant's three frames from the model's raw output.
 
 This is the one avatar variant with colour: the two side mohawks are bright
 green on purpose. So the levels pass cannot be the metal flipbook's
 black-and-white clip -- it whitens the paper and crushes the ink without
 touching a saturated channel, which is exactly what keeps the mohawks green.
 
-Regenerating: send `public/assets/aistudio/flo_body.png` to
-`gemini-3.1-flash-lite-image` with a prompt that keeps the character, the ink
-style, the crop, the glasses and the shoulders, and that removes the curly
-hair completely in favour of a shaved dome with two bright green side mohawks
-and heavy blotched black eyeshadow (Keith Flint, The Prodigy). Then feed the
-result back as the reference twice more, asking for only the mouth to change:
-slightly open for `prod_talk_mid`, wide open shouting for `prod_talk_open`.
+The raw frames come from `gemini-3.1-flash-lite-image`, chained: the first call
+takes `public/assets/aistudio/flo_body.png` as the reference and asks for the
+curly hair removed in favour of a shaved dome with two long bright green side
+mohawks, heavy blotched black eyeshadow, and a nametag reading KEITH instead
+of FLO. The two mouth poses then take that result as their reference.
 
-Usage:  python3 scripts/prodigy_frames.py [source-dir]
-Default source: /tmp/prodigy-frames   Default output: public/assets/aistudio/prodigy
+Chaining preserves the character but not the pixels: each re-render nudges the
+shirt, the stripes and the tag by a few pixels, which at 7 fps reads as the
+whole body jittering. So the two mouth poses are not used whole. Only the part
+of the face that actually changed is copied onto the base frame, which pins the
+body, the shoulders and the nametag to one drawing.
+
+Usage:  python3 scripts/prodigy_frames.py [raw-dir]
+Default raw dir: /tmp/prodigy-frames   Output: public/assets/aistudio/prodigy
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public" / "assets" / "aistudio" / "prodigy"
@@ -32,6 +36,10 @@ WIDTH, HEIGHT = 654, 942
 # Paper is anything the camera made nearly white; ink is anything nearly black.
 # Everything between keeps its line antialiasing, and colour is never clipped.
 PAPER, INK = 236, 52
+# Below this row the mouth poses are body drift, not expression: discarded.
+FACE_FLOOR = 760
+# A changed pixel is a changed pixel; the halo hides the seam on white skin.
+CHANGE, HALO = 60, 13
 
 
 def clip_levels(pixels: np.ndarray) -> np.ndarray:
@@ -43,25 +51,35 @@ def clip_levels(pixels: np.ndarray) -> np.ndarray:
     return pixels
 
 
+def compose_mouth(base: Image.Image, variant: Image.Image) -> Image.Image:
+    """The variant's mouth on the base's body, so nothing else can move."""
+    changed = np.abs(np.array(variant).astype(int) - np.array(base).astype(int)).max(axis=2) > CHANGE
+    changed[FACE_FLOOR:, :] = False
+    mask = Image.fromarray((changed * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(HALO))
+
+    composed = base.copy()
+    composed.paste(variant, (0, 0), mask)
+    return composed
+
+
 def main() -> None:
     source = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/prodigy-frames")
     OUT.mkdir(parents=True, exist_ok=True)
 
-    for name, target_name in (
-        ("prod_long", "base"),
-        ("prod_long_mid", "talk_mid"),
-        ("prod_long_open", "talk_open"),
-    ):
-        path = source / f"{name}.png"
-        if not path.exists():
-            raise SystemExit(f"missing {path}")
+    base = Image.open(source / "prod_keith.png").convert("RGB")
+    poses = {
+        "base": base,
+        "talk_mid": compose_mouth(base, Image.open(source / "prod_keith_mid2.png").convert("RGB")),
+        "talk_open": compose_mouth(base, Image.open(source / "prod_keith_open.png").convert("RGB")),
+    }
 
-        image = Image.open(path).convert("RGB").resize((WIDTH, HEIGHT), Image.LANCZOS)
-        pixels = clip_levels(np.array(image, dtype=np.uint8))
+    for name, image in poses.items():
+        frame = image.resize((WIDTH, HEIGHT), Image.LANCZOS)
+        pixels = clip_levels(np.array(frame, dtype=np.uint8))
 
-        target = OUT / f"flo_prodigy_{target_name}.png"
+        target = OUT / f"flo_prodigy_{name}.png"
         Image.fromarray(pixels, mode="RGB").convert("RGBA").save(target, optimize=True)
-        print(f"{target.relative_to(ROOT)} {image.size} {target.stat().st_size // 1024} KiB")
+        print(f"{target.relative_to(ROOT)} {frame.size} {target.stat().st_size // 1024} KiB")
 
 
 if __name__ == "__main__":
