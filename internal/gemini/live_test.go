@@ -409,6 +409,39 @@ func TestLiveInstructionMentionsToolsOnlyWhenPresent(t *testing.T) {
 	}
 }
 
+// TestLiveInstructionNamesWhatThisSessionCanDo pins the orientation the voice
+// model gets: only the capability families it actually holds, plus the caller's
+// context block. A model told "you can do things" without the list behaves as
+// if it could do nothing.
+func TestLiveInstructionNamesWhatThisSessionCanDo(t *testing.T) {
+	withTools := liveInstruction(LiveConnectConfig{
+		Language: "pt-PT",
+		Tools: []*genai.FunctionDeclaration{
+			{Name: "music.play"},
+			{Name: "todo.add"},
+			{Name: "llm.unrelated"},
+		},
+		Context: "Agora: sexta-feira, 11 de dezembro de 2026, 15:45.",
+	})
+	if !strings.Contains(withTools, "música (tocar, parar, volume, favoritos)") {
+		t.Errorf("instruction = %q, want the music capability", withTools)
+	}
+	if !strings.Contains(withTools, "tarefas da casa") {
+		t.Errorf("instruction = %q, want the to-do capability", withTools)
+	}
+	if strings.Contains(withTools, "mapas") || strings.Contains(withTools, "pesquisa na web") {
+		t.Errorf("instruction = %q, want only the capabilities this session holds", withTools)
+	}
+	if !strings.Contains(withTools, "Contexto desta conversa") || !strings.Contains(withTools, "sexta-feira, 11 de dezembro de 2026") {
+		t.Errorf("instruction = %q, want the caller's context block", withTools)
+	}
+
+	without := liveInstruction(LiveConnectConfig{Language: "pt-PT"})
+	if strings.Contains(without, "Contexto desta conversa") {
+		t.Error("empty context must not add an empty section")
+	}
+}
+
 // TestLiveSessionConfigCarriesToolDeclarations checks the handshake, not the
 // behaviour: declarations must reach the API under a FunctionDeclarations tool.
 func TestLiveSessionConfigCarriesToolDeclarations(t *testing.T) {

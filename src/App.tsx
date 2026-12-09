@@ -1881,8 +1881,6 @@ export default function App() {
     (id: TopControlId) => {
       if (id === "sound") {
         handleToggleSound();
-      } else if (id === "music") {
-        handleToggleMusicDrawer();
       } else if (id === "usage") {
         handleToggleUsage();
       } else if (id === "settings") {
@@ -1991,19 +1989,30 @@ export default function App() {
             {identityLabel}
           </span>
           <div className="flex items-center gap-1">
+            {!isGuest && (
+              <button
+                type="button"
+                aria-label={pt.controls.musicAria}
+                aria-pressed={musicDrawerOpen}
+                onClick={handleToggleMusicDrawer}
+                className={`font-mono text-[11px] text-neutral-900 px-2 py-1 cursor-pointer ${
+                  musicDrawerOpen ? "bg-neutral-100" : "hover:bg-neutral-100"
+                }`}
+              >
+                {pt.controls.music}
+              </button>
+            )}
             <TopControlsMenu
               isGuest={isGuest}
               isOwner={authSession?.role === "owner"}
               active={
-                musicDrawerOpen
-                  ? "music"
-                  : soundOpen
-                    ? "sound"
-                    : usageOpen
-                      ? "usage"
-                      : settingsOpen
-                        ? "settings"
-                        : null
+                soundOpen
+                  ? "sound"
+                  : usageOpen
+                    ? "usage"
+                    : settingsOpen
+                      ? "settings"
+                      : null
               }
               onSelect={handleSelectTopControl}
             />

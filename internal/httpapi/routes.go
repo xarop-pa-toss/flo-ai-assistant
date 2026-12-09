@@ -150,7 +150,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if liveAuth == nil && deps.Auth != nil {
 		liveAuth = deps.Auth.LiveAuth
 	}
-	r.GET("/live", UpgradeLiveHandlerWithTelemetry(cfg, deps.LiveDialer, liveAuth, deps.Telemetry, deps.Tools))
+	r.GET("/live", UpgradeLiveHandlerWithContext(cfg, deps.LiveDialer, liveAuth, deps.Telemetry, deps.Store, deps.Tools))
 
 	apiNotFound := func(c *gin.Context) {
 		writeAPIError(c, http.StatusNotFound, "not_found", "api endpoint not found")

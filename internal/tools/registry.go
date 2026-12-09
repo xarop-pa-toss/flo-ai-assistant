@@ -129,6 +129,13 @@ func (r *Registry) LiveDeclarations(actor auth.AuthSession) []*genai.FunctionDec
 	return r.declarations(actor, true)
 }
 
+// liveUnsafeTools never reach a voice session even though they are harmless:
+// their result is something the caller has to see, and a voice socket has no
+// surface to show it on.
+var liveUnsafeTools = map[string]string{
+	"images.generate": "the generated image has no surface on a voice socket",
+}
+
 func (r *Registry) declarations(actor auth.AuthSession, liveSafe bool) []*genai.FunctionDeclaration {
 	if r == nil || !knownRole(actor.Role) {
 		return nil
@@ -146,8 +153,13 @@ func (r *Registry) declarations(actor auth.AuthSession, liveSafe bool) []*genai.
 		if !allowsSpec(spec, actor) {
 			continue
 		}
-		if liveSafe && (spec.Destructive || spec.NeedsConfirmation != nil) {
-			continue
+		if liveSafe {
+			if _, hidden := liveUnsafeTools[spec.Name]; hidden {
+				continue
+			}
+			if spec.Destructive || spec.NeedsConfirmation != nil {
+				continue
+			}
 		}
 		decls = append(decls, &genai.FunctionDeclaration{
 			Name:        spec.Name,

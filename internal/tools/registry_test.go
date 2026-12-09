@@ -366,6 +366,29 @@ func TestGenericConfirmationPromptUsesHumanLabel(t *testing.T) {
 // TestLiveDeclarationsExcludeGatedTools keeps voice honest: a tool that can
 // require approval must never be advertised to a socket with no approval
 // surface, or the model would call it and the registry would refuse mid-turn.
+// TestLiveDeclarationsExcludeSurfacelessTools: a voice socket cannot show a
+// generated image, so the tool must not be advertised there even though it is
+// harmless.
+func TestLiveDeclarationsExcludeSurfacelessTools(t *testing.T) {
+	r := tools.NewRegistry()
+	tools.Register(r, echoTool{}, tools.Spec{
+		Name:   "images.generate",
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+	tools.Register(r, echoTool{}, tools.Spec{
+		Name:   "music.play",
+		Schema: map[string]any{"type": "object", "properties": map[string]any{}},
+	})
+
+	live := r.LiveDeclarations(ownerActor())
+	if len(live) != 1 || live[0].Name != "music.play" {
+		t.Fatalf("live declarations = %v, want only music.play", live)
+	}
+	if typed := r.ToolSpecs(ownerActor()); len(typed) != 2 {
+		t.Fatalf("typed specs = %v, want both tools", typed)
+	}
+}
+
 func TestLiveDeclarationsExcludeGatedTools(t *testing.T) {
 	r := tools.NewRegistry()
 	tools.Register(r, echoTool{}, tools.Spec{

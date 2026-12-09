@@ -6,7 +6,7 @@ function ids(input: { isGuest: boolean; isOwner: boolean }): string[] {
 }
 
 describe("topControlItems", () => {
-  it("gives a guest sound and lock, but no music", () => {
+  it("gives a guest sound and lock, and no household actions", () => {
     expect(ids({ isGuest: true, isOwner: false })).toEqual(["sound", "lock"]);
   });
 
@@ -20,17 +20,27 @@ describe("topControlItems", () => {
     const memberIds = ids({ isGuest: false, isOwner: false });
     expect(memberIds).toContain("usage");
     expect(memberIds).not.toContain("settings");
-    expect(memberIds).toEqual(["sound", "music", "usage", "lock"]);
+    expect(memberIds).toEqual(["sound", "usage", "lock"]);
   });
 
   it("gives the owner usage, settings and lock in the button order", () => {
     expect(ids({ isGuest: false, isOwner: true })).toEqual([
       "sound",
-      "music",
       "usage",
       "settings",
       "lock",
     ]);
+  });
+
+  // Music has its own root-level button, so the menu must not repeat it.
+  it("never offers music inside the menu", () => {
+    for (const input of [
+      { isGuest: true, isOwner: false },
+      { isGuest: false, isOwner: false },
+      { isGuest: false, isOwner: true },
+    ]) {
+      expect(ids(input)).not.toContain("music");
+    }
   });
 
   it("always includes lock, last", () => {
@@ -48,7 +58,6 @@ describe("topControlItems", () => {
   it("points every entry at its existing pt.controls captions", () => {
     expect(topControlItems({ isGuest: false, isOwner: true })).toEqual([
       { id: "sound", labelKey: "sound", ariaKey: "soundAria" },
-      { id: "music", labelKey: "music", ariaKey: "musicAria" },
       { id: "usage", labelKey: "usage", ariaKey: "usageAria" },
       { id: "settings", labelKey: "settings", ariaKey: "settingsAria" },
       { id: "lock", labelKey: "lock", ariaKey: "lockAria" },

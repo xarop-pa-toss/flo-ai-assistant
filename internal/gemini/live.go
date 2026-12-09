@@ -54,6 +54,11 @@ type LiveConnectConfig struct {
 	// alongside grounding; the HTTP bridge executes them and answers with
 	// SendToolResponse.
 	Tools []*genai.FunctionDeclaration
+	// Context is the per-session block the caller composes (date, who is
+	// speaking, what was said recently). It is plain text appended to the
+	// system instruction, so the voice model starts a session already oriented
+	// instead of asking questions the chat side already answered.
+	Context string
 }
 
 // LiveFunctionCall is one function invocation requested by the model.
@@ -218,8 +223,9 @@ func liveSessionConfig(cfg LiveConnectConfig) *genai.LiveConnectConfig {
 // LiveToolDirective tells the voice model how to behave when it has Flo's own
 // tools. It is appended only when declarations are actually sent: a model told
 // about tools it was not given either stalls or invents results.
-const LiveToolDirective = `You can call Flo's own tools during this voice conversation (music, to-do, calendar reads, maps and similar).
+const LiveToolDirective = `You can call Flo's own tools during this voice conversation: %s.
 - Call a tool whenever the user asks for something a tool does, instead of guessing or saying you cannot.
+- A request with more than one possible answer (an artist with several albums, an ambiguous day) gets one short question back, then the tool call. Never guess between options.
 - Every result carries a spoken summary: say that summary in your own words, in the conversation language, and never read raw JSON aloud.
 - When a result has ok:false, say plainly that it did not work. Never claim something happened when the result says it did not.
 - Destructive actions cannot be done by voice: when asked, say you can do it in the chat instead.`
@@ -229,8 +235,11 @@ const LiveToolDirective = `You can call Flo's own tools during this voice conver
 // for the session's speech language.
 func liveInstruction(cfg LiveConnectConfig) string {
 	instruction := FloSystemInstruction
-	if len(cfg.Tools) > 0 {
-		instruction += "\n\n" + LiveToolDirective
+	if capabilities := liveCapabilities(cfg.Tools); capabilities != "" {
+		instruction += "\n\n" + fmt.Sprintf(LiveToolDirective, capabilities)
+	}
+	if context := strings.TrimSpace(cfg.Context); context != "" {
+		instruction += "\n\nContexto desta conversa (usa-o, nao o repitas):\n" + context
 	}
 	switch {
 	case strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "pt"):
@@ -239,6 +248,38 @@ func liveInstruction(cfg LiveConnectConfig) string {
 		instruction += "\n\nConversation language: English."
 	}
 	return instruction
+}
+
+// liveCapabilities turns the declared tool names into the one phrase the tool
+// directive needs, so the model is told what it can actually do in this
+// session instead of a generic list of things it may not have.
+func liveCapabilities(tools []*genai.FunctionDeclaration) string {
+	type capability struct{ prefix, phrase string }
+	order := []capability{
+		{"music.", "música (tocar, parar, volume, favoritos)"},
+		{"todo.", "tarefas da casa"},
+		{"calendar.", "agenda"},
+		{"maps.", "mapas e sítios"},
+		{"search.", "pesquisa na web"},
+	}
+	present := make(map[string]bool, len(tools))
+	for _, tool := range tools {
+		if tool == nil {
+			continue
+		}
+		for _, cap := range order {
+			if strings.HasPrefix(tool.Name, cap.prefix) {
+				present[cap.prefix] = true
+			}
+		}
+	}
+	phrases := make([]string, 0, len(order))
+	for _, cap := range order {
+		if present[cap.prefix] {
+			phrases = append(phrases, cap.phrase)
+		}
+	}
+	return strings.Join(phrases, ", ")
 }
 
 // isGroundingRejection reports whether a Live connect error looks like the

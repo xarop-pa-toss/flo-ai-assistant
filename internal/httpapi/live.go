@@ -22,6 +22,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 )
@@ -70,6 +71,14 @@ func UpgradeLiveHandlerWithTelemetry(cfg config.Config, dialer gemini.LiveDialer
 	return upgradeLiveHandler(cfg, dialer, validate, defaultAuthTimeout, recorder, managers...)
 }
 
+// UpgradeLiveHandlerWithContext is UpgradeLiveHandlerWithTelemetry plus the
+// store the handler reads to orient each session: who is speaking and what was
+// said to Flo recently. A nil store simply yields a session without that
+// context block.
+func UpgradeLiveHandlerWithContext(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, recorder *telemetry.Recorder, st *store.Store, managers ...*tools.Registry) gin.HandlerFunc {
+	return upgradeLiveHandlerWithStore(cfg, dialer, validate, defaultAuthTimeout, recorder, st, managers...)
+}
+
 // UpgradeLiveHandlerWithTimeout returns the GET /live handler. The first frame
 // must be a valid auth frame received before authTimeout; failures close the
 // socket with a typed error and never open a Gemini session.
@@ -78,6 +87,10 @@ func UpgradeLiveHandlerWithTimeout(cfg config.Config, dialer gemini.LiveDialer, 
 }
 
 func upgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration, recorder *telemetry.Recorder, managers ...*tools.Registry) gin.HandlerFunc {
+	return upgradeLiveHandlerWithStore(cfg, dialer, validate, authTimeout, recorder, nil, managers...)
+}
+
+func upgradeLiveHandlerWithStore(cfg config.Config, dialer gemini.LiveDialer, validate LiveAuthValidator, authTimeout time.Duration, recorder *telemetry.Recorder, st *store.Store, managers ...*tools.Registry) gin.HandlerFunc {
 	if authTimeout <= 0 {
 		authTimeout = defaultAuthTimeout
 	}
@@ -137,7 +150,7 @@ func upgradeLiveHandler(cfg config.Config, dialer gemini.LiveDialer, validate Li
 		}
 		conn.SetReadLimit(authenticatedReadLimit)
 
-		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder, func(ctx context.Context) (auth.AuthSession, error) {
+		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder, st, func(ctx context.Context) (auth.AuthSession, error) {
 			return validate(ctx, c.Request, frame)
 		})
 	}
@@ -186,7 +199,7 @@ type liveBridge struct {
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
 // frames in both directions until either side closes.
-func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder, validate LiveSessionValidator) {
+func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder, st *store.Store, validate LiveSessionValidator) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -229,6 +242,7 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		Voice:     cfg.TTSVoice,
 		Language:  cfg.TTSLanguage,
 		Grounding: cfg.LiveGrounding,
+		Context:   buildLiveContext(ctx, st, actor, time.Now()),
 	}
 	if cfg.LiveTools && registry != nil {
 		// Only live-safe declarations: destructive tools and tools whose
@@ -848,4 +862,88 @@ func newLiveSessionID() (string, error) {
 		return "", fmt.Errorf("generate live bridge id: %w", err)
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+// liveContextMessageLimit bounds how much of the recent chat a voice session
+// carries. Enough to continue a thread; short enough to stay cheap per turn.
+const liveContextMessageLimit = 8
+
+// liveContextMessageRunes truncates one carried message so a pasted document
+// cannot turn the system instruction into a payload.
+const liveContextMessageRunes = 240
+
+// buildLiveContext composes the per-session orientation block: the current
+// time, who is speaking and what that person last said to Flo. It is best
+// effort — a missing store or a failed query yields a shorter block, never a
+// failed session.
+func buildLiveContext(ctx context.Context, st *store.Store, actor auth.AuthSession, now time.Time) string {
+	parts := make([]string, 0, 3)
+	parts = append(parts, "Agora: "+portugueseMoment(now)+".")
+
+	name := strings.TrimSpace(actorRoleNoun(actor.Role))
+	if st != nil && actor.UserID != "" {
+		if user, err := st.UserByID(ctx, actor.UserID); err == nil && strings.TrimSpace(user.DisplayName) != "" {
+			name = user.DisplayName + " (" + actorRoleNoun(actor.Role) + ")"
+		}
+	}
+	parts = append(parts, "Estás a falar com "+name+".")
+
+	if st != nil && actor.UserID != "" {
+		if transcript := recentTranscript(ctx, st, actor.UserID, now); transcript != "" {
+			parts = append(parts, "Conversa recente (contexto, não repitas):\n"+transcript)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// recentTranscript renders the last few messages of the user's latest
+// conversation as plain lines, oldest first.
+func recentTranscript(ctx context.Context, st *store.Store, userID string, now time.Time) string {
+	since := now.Add(-24 * time.Hour)
+	messages, err := st.RecentMessages(ctx, userID, since, liveContextMessageLimit)
+	if err != nil || len(messages) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(messages))
+	for _, message := range messages {
+		body := strings.Join(strings.Fields(message.Content), " ")
+		if body == "" {
+			continue
+		}
+		if runes := []rune(body); len(runes) > liveContextMessageRunes {
+			body = string(runes[:liveContextMessageRunes]) + "…"
+		}
+		speaker := "utilizador"
+		if message.Role == "assistant" || message.Role == "model" {
+			speaker = "Flo"
+		}
+		lines = append(lines, "- "+speaker+": "+body)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// actorRoleNoun names the speaker's standing in the house, in the household
+// language, for the context block.
+func actorRoleNoun(role string) string {
+	switch role {
+	case auth.RoleOwner:
+		return "dono da casa"
+	case auth.RoleWife:
+		return "dona da casa"
+	default:
+		return "convidado"
+	}
+}
+
+// portugueseMoment renders a local timestamp the way a person says it.
+func portugueseMoment(now time.Time) string {
+	location, err := time.LoadLocation("Europe/Lisbon")
+	if err != nil {
+		location = time.UTC
+	}
+	local := now.In(location)
+	weekdays := [...]string{"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"}
+	months := [...]string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
+	return fmt.Sprintf("%s, %d de %s de %d, %02d:%02d",
+		weekdays[int(local.Weekday())], local.Day(), months[int(local.Month())-1], local.Year(), local.Hour(), local.Minute())
 }
