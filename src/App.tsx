@@ -13,6 +13,11 @@ import {
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
 import { readMusicPlayDetail, useMusicPlayer } from "./audio/useMusicPlayer";
 import {
+  applyOutputDevice,
+  readStoredOutputDevice,
+  writeStoredOutputDevice,
+} from "./audio/outputDevice";
+import {
   MusicListItem,
   readMusicFavouriteSource,
   readMusicGain,
@@ -31,6 +36,7 @@ import {
   ChatApiError,
   MusicFavourite,
   MusicLibraryPage,
+  MusicStation,
   MusicTrackRow,
   addMusicFavourite,
   confirmTool,
@@ -38,6 +44,7 @@ import {
   invokeTool,
   listMusicFavourites,
   listMusicLibrary,
+  listMusicStations,
   removeMusicFavourite,
   sendChatMessage,
   setMusicGain as postMusicGain,
@@ -53,6 +60,8 @@ import { MusicPlayer } from "./components/MusicPlayer";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
+import { SoundPanel } from "./components/SoundPanel";
+import { MusicPanel } from "./components/MusicPanel";
 import { LockScreen } from "./components/LockScreen";
 import { TopControlsMenu } from "./components/TopControlsMenu";
 import {
@@ -116,7 +125,7 @@ function isLiveAuthErrorCode(code: string | undefined): boolean {
 }
 
 /** The right-hand drawer slot; only one panel may occupy it. */
-type Drawer = "none" | "chat" | "usage" | "settings";
+type Drawer = "none" | "chat" | "usage" | "settings" | "sound" | "music";
 
 /** Stable identity for de-duplicating a restored history turn. */
 function turnDedupeKey(
@@ -236,6 +245,8 @@ export default function App() {
   const chatOpen = drawer === "chat";
   const usageOpen = drawer === "usage";
   const settingsOpen = drawer === "settings";
+  const soundOpen = drawer === "sound";
+  const musicDrawerOpen = drawer === "music";
   const [messages, setMessages] = useState<Message[]>([]);
   const [textInput, setTextInput] = useState("");
   const [isSendingText, setIsSendingText] = useState(false);
@@ -253,11 +264,19 @@ export default function App() {
   // Autoplay was refused; Flo must not mouth words the user cannot hear.
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
 
+  // Output routing is a browser capability: the picker only exists where
+  // setSinkId does, and the choice is remembered per device.
+  const [outputDeviceId, setOutputDeviceId] = useState(() =>
+    readStoredOutputDevice()
+  );
+
   // Music is a second, independent HTMLAudioElement; it never touches the TTS
   // context. A blocked play retries through the same tap-to-enable caption.
   const {
     status: musicStatus,
     label: musicLabel,
+    artist: musicArtist,
+    kind: musicKind,
     currentGain: musicCurrentGain,
     sourceId: musicSourceId,
     gainPrompt: musicGainPrompt,
@@ -270,7 +289,12 @@ export default function App() {
     chooseGain: chooseMusicGain,
     dismissGain: dismissMusicGain,
     enableOnTap: enableMusicOnTap,
-  } = useMusicPlayer();
+  } = useMusicPlayer({ outputDeviceId });
+
+  // The stations the server may play, fetched when the drawer opens: the
+  // strip never needs the list, so the page does not pay for it on boot.
+  const [musicStations, setMusicStations] = useState<MusicStation[]>([]);
+  const [musicStationsLoading, setMusicStationsLoading] = useState(false);
 
   /**
    * Optimistic music favourites for the current member. The server is the
@@ -301,6 +325,14 @@ export default function App() {
   const processorRef = useRef<ScriptProcessorNode | null>(null);
 
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
+  const outputDeviceIdRef = useRef(outputDeviceId);
+  outputDeviceIdRef.current = outputDeviceId;
+
+  const handleSelectOutputDevice = useCallback((deviceId: string) => {
+    setOutputDeviceId(deviceId);
+    writeStoredOutputDevice(deviceId);
+    void applyOutputDevice(outputAudioCtxRef.current, deviceId);
+  }, []);
   const outputAnalyserRef = useRef<AnalyserNode | null>(null);
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
@@ -394,6 +426,8 @@ export default function App() {
         analyser.connect(ctx.destination);
         outputAudioCtxRef.current = ctx;
         outputAnalyserRef.current = analyser;
+        // A context created after the household picked a speaker must honour it.
+        void applyOutputDevice(ctx, outputDeviceIdRef.current);
       } catch {
         setPlaybackBlocked(true);
         return null;
@@ -926,6 +960,51 @@ export default function App() {
       });
     },
     [playMusicSource]
+  );
+
+  const handleRefreshMusicStations = useCallback(async () => {
+    if (authStatus !== "authorized") {
+      return;
+    }
+    setMusicStationsLoading(true);
+    try {
+      setMusicStations(await listMusicStations());
+    } catch (err: unknown) {
+      if (err instanceof SessionExpiredError) {
+        void refreshAuth();
+      }
+      // The drawer still plays and manages the library without the list.
+    } finally {
+      setMusicStationsLoading(false);
+    }
+  }, [authStatus, refreshAuth]);
+
+  useEffect(() => {
+    if (musicDrawerOpen) {
+      void handleRefreshMusicStations();
+    }
+  }, [musicDrawerOpen, handleRefreshMusicStations]);
+
+  const handleMusicPanelPlayStation = useCallback(
+    (source: string) => {
+      void playMusicSource(source).catch((err: unknown) => {
+        setMusicLibraryError(
+          err instanceof Error ? err.message : pt.music.error
+        );
+      });
+    },
+    [playMusicSource]
+  );
+
+  const handleMusicPanelToggleFavourite = useCallback(
+    (source: string) => {
+      const station = musicStations.find((entry) => entry.id === source);
+      void handleMusicToggleFavourite({
+        source,
+        label: station?.label ?? source,
+      });
+    },
+    [musicStations, handleMusicToggleFavourite]
   );
 
   /**
@@ -1781,9 +1860,21 @@ export default function App() {
     setDrawer((prev) => (prev === "settings" ? "none" : "settings"));
   }, []);
 
+  const handleToggleSound = useCallback(() => {
+    setDrawer((prev) => (prev === "sound" ? "none" : "sound"));
+  }, []);
+
+  const handleToggleMusicDrawer = useCallback(() => {
+    setDrawer((prev) => (prev === "music" ? "none" : "music"));
+  }, []);
+
   const handleSelectTopControl = useCallback(
     (id: TopControlId) => {
-      if (id === "usage") {
+      if (id === "sound") {
+        handleToggleSound();
+      } else if (id === "music") {
+        handleToggleMusicDrawer();
+      } else if (id === "usage") {
         handleToggleUsage();
       } else if (id === "settings") {
         handleToggleSettings();
@@ -1816,6 +1907,7 @@ export default function App() {
       <MusicPlayer
         status={musicStatus}
         label={musicLabel}
+        artist={musicArtist}
         currentGain={musicCurrentGain}
         onGainChange={
           isAuthorized ? handleMusicGainChange : handleLockedMusicGainChange
@@ -1893,7 +1985,17 @@ export default function App() {
             <TopControlsMenu
               isGuest={isGuest}
               isOwner={authSession?.role === "owner"}
-              active={usageOpen ? "usage" : settingsOpen ? "settings" : null}
+              active={
+                musicDrawerOpen
+                  ? "music"
+                  : soundOpen
+                    ? "sound"
+                    : usageOpen
+                      ? "usage"
+                      : settingsOpen
+                        ? "settings"
+                        : null
+              }
               onSelect={handleSelectTopControl}
             />
           </div>
@@ -2067,6 +2169,41 @@ export default function App() {
           open
           onClose={() => setDrawer("none")}
           onSessionExpired={() => void refreshAuth()}
+        />
+      )}
+      {musicDrawerOpen && (
+        <MusicPanel
+          open
+          onClose={() => setDrawer("none")}
+          status={musicStatus}
+          label={musicLabel}
+          artist={musicArtist}
+          kind={musicKind}
+          sourceId={musicSourceId}
+          currentGain={musicCurrentGain}
+          onGainChange={handleMusicGainChange}
+          onStop={stopMusic}
+          stations={musicStations}
+          favourites={musicFavourites}
+          stationsLoading={musicStationsLoading}
+          onPlayStation={handleMusicPanelPlayStation}
+          onToggleFavourite={handleMusicPanelToggleFavourite}
+          library={musicLibrary}
+          libraryLoading={musicLibraryLoading}
+          libraryError={musicLibraryError}
+          uploading={musicUploading}
+          onRefreshLibrary={handleRefreshMusicLibrary}
+          onUpload={handleMusicUpload}
+          onDeleteTrack={handleMusicDeleteTrack}
+          onPlayTrack={handleMusicPlayTrack}
+        />
+      )}
+      {soundOpen && (
+        <SoundPanel
+          open
+          onClose={() => setDrawer("none")}
+          deviceId={outputDeviceId}
+          onSelect={handleSelectOutputDevice}
         />
       )}
       {/* Owner-only provider settings in the same drawer slot. */}

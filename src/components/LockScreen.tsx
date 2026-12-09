@@ -77,12 +77,13 @@ export function LockScreen({
   }, [mode, onEnterAsGuest, pending]);
 
   return (
-    <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col items-center px-6 py-8 overflow-y-auto select-none">
+    <div className="min-h-screen w-full bg-white text-neutral-950 flex flex-col items-center px-6 py-4 overflow-y-auto select-none">
       <div
-        className="w-full max-w-sm flex justify-center opacity-40 mb-2"
+        className="w-full max-w-sm flex justify-center opacity-40 mb-1"
         aria-hidden="true"
       >
         <AvatarStage
+          size="compact"
           avatarMode="idle"
           connectionStatus="disconnected"
           manualFrameOverride={null}

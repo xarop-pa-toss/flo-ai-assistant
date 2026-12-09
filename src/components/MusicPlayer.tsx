@@ -14,6 +14,8 @@ export interface MusicPlayerProps {
   status: MusicStatus;
   /** Station or track caption; falls back to the tool's own label. */
   label: string;
+  /** Track artist, when the source reported one; the station line when not. */
+  artist?: string;
   /** Fraction 0..1, mirrored from the player's applied volume. */
   currentGain: number;
   /** A whole percentage 0..100 from the slider. */
@@ -57,6 +59,7 @@ const TAP = "min-h-[40px] min-w-[40px]";
 export function MusicPlayer({
   status,
   label,
+  artist,
   currentGain,
   onGainChange,
   onStop,
@@ -119,10 +122,17 @@ export function MusicPlayer({
           {pt.music.label}
         </span>
         <span
-          className="flex-1 min-w-0 truncate"
-          title={label || pt.music.label}
+          className="flex-1 min-w-0 flex flex-col leading-tight gap-0.5"
+          title={[label || pt.music.label, artist].filter(Boolean).join(" · ")}
         >
-          {label || pt.music.label}
+          <span className="line-clamp-2 break-words">
+            {label || pt.music.label}
+          </span>
+          {artist && (
+            <span className="truncate text-[10px] text-neutral-500">
+              {artist}
+            </span>
+          )}
         </span>
         {currentSource && onToggleFavourite && (
           <button

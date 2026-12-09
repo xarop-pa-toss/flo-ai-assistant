@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readServerGain } from "../music/gain";
+import {
+  SYSTEM_OUTPUT_DEVICE_ID,
+  applyOutputDevice,
+} from "./outputDevice";
 
 /**
  * Music playback for the `music.play` / `music.stop` tool results.
@@ -72,6 +76,10 @@ export interface MusicPlayDetail {
 export interface UseMusicPlayerResult {
   status: MusicStatus;
   label: string;
+  /** Album artist of a library file; empty for a radio station. */
+  artist: string;
+  /** What kind of thing is playing, or null while idle. */
+  kind: "track" | "stream" | null;
   /** Configured stream id of what plays, or null for a library file. */
   sourceId: string | null;
   /** Fraction 0..1, formatted as a percentage by the caller. */
@@ -164,6 +172,12 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
   return detail;
 }
 
+/** Where this browser should route the music element. */
+export interface UseMusicPlayerOptions {
+  /** Chosen output device id; the empty id keeps the system default. */
+  outputDeviceId?: string;
+}
+
 function createAudioElement(): HTMLAudioElement {
   const audio = new Audio();
   // Never fetch a source the user did not ask to play.
@@ -171,9 +185,16 @@ function createAudioElement(): HTMLAudioElement {
   return audio;
 }
 
-export function useMusicPlayer(): UseMusicPlayerResult {
+export function useMusicPlayer(
+  options: UseMusicPlayerOptions = {}
+): UseMusicPlayerResult {
+  const outputDeviceId = options.outputDeviceId ?? SYSTEM_OUTPUT_DEVICE_ID;
+  const outputDeviceIdRef = useRef(outputDeviceId);
+  outputDeviceIdRef.current = outputDeviceId;
   const [status, setStatus] = useState<MusicStatus>("idle");
   const [label, setLabel] = useState("");
+  const [artist, setArtist] = useState("");
+  const [kind, setKind] = useState<"track" | "stream" | null>(null);
   // Configured stream id of what is playing, or null for a library file: only
   // stations can be favourited, and the star lives on the strip for that.
   const [sourceId, setSourceId] = useState<string | null>(null);
@@ -205,6 +226,11 @@ export function useMusicPlayer(): UseMusicPlayerResult {
   const currentGainRef = useRef(currentGain);
   currentGainRef.current = currentGain;
 
+  // Switching output mid-song is a normal household move (headset paired in).
+  useEffect(() => {
+    void applyOutputDevice(audioRef.current, outputDeviceId);
+  }, [outputDeviceId]);
+
   const setGainPrompt = useCallback((next: MusicGainPrompt | null) => {
     gainPromptRef.current = next;
     setGainPromptState(next);
@@ -231,6 +257,8 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       }
     });
     audioRef.current = audio;
+    // An element created after the picker was used still plays on it.
+    void applyOutputDevice(audio, outputDeviceIdRef.current);
     return audio;
   }, []);
 
@@ -338,6 +366,8 @@ export function useMusicPlayer(): UseMusicPlayerResult {
       pendingPlayRef.current = null;
       pendingActionRef.current = null;
       setLabel(detail.label?.trim() ?? "");
+      setArtist(detail.artist?.trim() ?? "");
+      setKind(detail.kind === "track" ? "track" : "stream");
       setSourceId(detail.source?.id?.trim() || null);
       setDefaultGain(nextDefault);
 
@@ -397,6 +427,8 @@ export function useMusicPlayer(): UseMusicPlayerResult {
     setGainPrompt(null);
     setStatus("idle");
     setLabel("");
+    setArtist("");
+    setKind(null);
     setSourceId(null);
     const audio = audioRef.current;
     if (audio) {
@@ -523,6 +555,8 @@ export function useMusicPlayer(): UseMusicPlayerResult {
   return {
     status,
     label,
+    artist,
+    kind,
     sourceId,
     currentGain,
     defaultGain,

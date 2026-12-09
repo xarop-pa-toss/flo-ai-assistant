@@ -54,6 +54,10 @@ export const pt = Object.freeze({
     usageAria: "Utilização da casa",
     settings: "[ definições ]",
     settingsAria: "Definições do operador",
+    sound: "[ som ]",
+    soundAria: "Escolher a saída de som deste dispositivo",
+    music: "[ música ]",
+    musicAria: "Gerir a música da casa",
     lock: "[ bloquear ]",
     lockAria: "Bloquear sessão",
     menu: "[ ações ]",
@@ -90,6 +94,21 @@ export const pt = Object.freeze({
     sendAria: "Enviar mensagem",
   },
 
+  sound: {
+    title: "saída de som",
+    aria: "Saída de som deste dispositivo",
+    closeAria: "Fechar a saída de som",
+    deviceLabel: "tocar em",
+    systemDefault: "Predefinido do sistema",
+    refresh: "[ procurar ]",
+    refreshing: "[ a procurar… ]",
+    hint:
+      "Vale só para este navegador. As colunas internas e o Bluetooth são escolhidos aqui, " +
+      "ou no sistema, quando a lista não aparece.",
+    unsupported:
+      "Este navegador não deixa escolher a saída de som; usa o seletor do sistema.",
+    unavailable: "Não foi possível listar as saídas deste dispositivo.",
+  },
   music: {
     label: "música",
     listAria: "Resultados de música",
@@ -137,6 +156,16 @@ export const pt = Object.freeze({
     uploadsDisabled: "O envio de ficheiros está desligado.",
     notFound: "Esse tema já não existe na biblioteca.",
     unknownSource: "Essa estação não está configurada.",
+    panelTitle: "música",
+    panelAria: "Música da casa",
+    panelCloseAria: "Fechar a música",
+    nowPlayingHeading: "a tocar",
+    nothingPlaying: "nada a tocar",
+    untitled: "sem título",
+    stationCaption: "estação de rádio",
+    stationsHeading: "estação ({total})",
+    noStations: "sem estações configuradas",
+    currentStation: "a dar agora",
   },
 
   confirmation: {

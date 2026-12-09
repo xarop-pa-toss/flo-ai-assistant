@@ -115,12 +115,18 @@ export interface AvatarStageProps {
   onFrameChange?: (frame: AvatarFrameKey) => void;
   /** Lock-screen usage renders Flo as a decorative, non-interactive stage. */
   interactive?: boolean;
+  /**
+   * `compact` keeps Flo decorative but small, so the lock screen shows the
+   * identity picker and the PIN pad without scrolling on a phone.
+   */
+  size?: "default" | "compact";
 }
 
 export function AvatarStage({
   avatarMode,
   connectionStatus,
   manualFrameOverride,
+  size = "default",
   outputAnalyserRef,
   micRmsRef,
   isMicActive,
@@ -247,7 +253,9 @@ export function AvatarStage({
         }`}
       >
         <div
-          className={`w-64 sm:w-72 md:w-80 aspect-[654/942] bg-white flex items-center justify-center ${frameStepOffset}`}
+          className={`${
+            size === "compact" ? "w-28 sm:w-32" : "w-64 sm:w-72 md:w-80"
+          } aspect-[654/942] bg-white flex items-center justify-center ${frameStepOffset}`}
         >
           <img
             src={AVATAR_FRAMES[currentFrame].src}

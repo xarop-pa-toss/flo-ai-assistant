@@ -5,18 +5,18 @@
  */
 
 /** A top-bar action the single menu can offer. */
-export type TopControlId = "usage" | "settings" | "lock";
+export type TopControlId = "sound" | "music" | "usage" | "settings" | "lock";
 
 /** One menu entry, pointing at its existing caption and aria label. */
 export interface TopControlItem {
   id: TopControlId;
-  labelKey: "usage" | "settings" | "lock";
-  ariaKey: "usageAria" | "settingsAria" | "lockAria";
+  labelKey: "sound" | "music" | "usage" | "settings" | "lock";
+  ariaKey: "soundAria" | "musicAria" | "usageAria" | "settingsAria" | "lockAria";
 }
 
 /**
  * Resolves the entries the current user may perform, in the order the separate
- * buttons used to appear: usage, then settings, then lock.
+ * buttons used to appear: sound, then music, usage, settings and lock.
  */
 export function topControlItems({
   isGuest,
@@ -26,7 +26,11 @@ export function topControlItems({
   isOwner: boolean;
 }): TopControlItem[] {
   const items: TopControlItem[] = [];
+  // Where this device plays sound is a device preference, so every signed-in
+  // person may change it, guests included.
+  items.push({ id: "sound", labelKey: "sound", ariaKey: "soundAria" });
   if (!isGuest) {
+    items.push({ id: "music", labelKey: "music", ariaKey: "musicAria" });
     items.push({ id: "usage", labelKey: "usage", ariaKey: "usageAria" });
   }
   if (isOwner) {

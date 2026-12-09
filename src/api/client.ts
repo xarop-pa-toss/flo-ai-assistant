@@ -614,6 +614,12 @@ export interface MusicFavourite {
   label: string;
 }
 
+/** A station the server has configured, without its stream URL. */
+export interface MusicStation {
+  id: string;
+  label: string;
+}
+
 /**
  * Typed failures keep their server code (`file_too_large`, `admin_forbidden`, …)
  * so the panel can caption the exact reason; an expired session still crosses
@@ -747,6 +753,31 @@ export async function deleteMusicTrack(id: string): Promise<void> {
 }
 
 /** The member's saved music favourites. */
+/** The stations the server may play; URLs stay server-side. */
+export async function listMusicStations(): Promise<MusicStation[]> {
+  const response = await fetch("/api/music/sources", {
+    method: "GET",
+    headers: { "X-Flo-Device": getDeviceId() },
+    credentials: "same-origin",
+  });
+  const payload = await parseJsonSafely(response);
+  if (!response.ok) {
+    throwMusicError(payload, response.status);
+  }
+  const data = asRecord(payload);
+  const raw = Array.isArray(data?.sources) ? data.sources : [];
+  const stations: MusicStation[] = [];
+  for (const entry of raw) {
+    const record = asRecord(entry);
+    const id = asNonEmptyString(record?.id);
+    if (!id) {
+      continue;
+    }
+    stations.push({ id, label: asNonEmptyString(record?.label) ?? id });
+  }
+  return stations;
+}
+
 export async function listMusicFavourites(): Promise<MusicFavourite[]> {
   const response = await fetch("/api/music/favourites", {
     method: "GET",

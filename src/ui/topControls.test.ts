@@ -6,8 +6,8 @@ function ids(input: { isGuest: boolean; isOwner: boolean }): string[] {
 }
 
 describe("topControlItems", () => {
-  it("gives a guest only the lock entry", () => {
-    expect(ids({ isGuest: true, isOwner: false })).toEqual(["lock"]);
+  it("gives a guest sound and lock, but no music", () => {
+    expect(ids({ isGuest: true, isOwner: false })).toEqual(["sound", "lock"]);
   });
 
   it("hides usage and settings from a guest", () => {
@@ -20,11 +20,13 @@ describe("topControlItems", () => {
     const memberIds = ids({ isGuest: false, isOwner: false });
     expect(memberIds).toContain("usage");
     expect(memberIds).not.toContain("settings");
-    expect(memberIds).toEqual(["usage", "lock"]);
+    expect(memberIds).toEqual(["sound", "music", "usage", "lock"]);
   });
 
   it("gives the owner usage, settings and lock in the button order", () => {
     expect(ids({ isGuest: false, isOwner: true })).toEqual([
+      "sound",
+      "music",
       "usage",
       "settings",
       "lock",
@@ -45,6 +47,8 @@ describe("topControlItems", () => {
 
   it("points every entry at its existing pt.controls captions", () => {
     expect(topControlItems({ isGuest: false, isOwner: true })).toEqual([
+      { id: "sound", labelKey: "sound", ariaKey: "soundAria" },
+      { id: "music", labelKey: "music", ariaKey: "musicAria" },
       { id: "usage", labelKey: "usage", ariaKey: "usageAria" },
       { id: "settings", labelKey: "settings", ariaKey: "settingsAria" },
       { id: "lock", labelKey: "lock", ariaKey: "lockAria" },
