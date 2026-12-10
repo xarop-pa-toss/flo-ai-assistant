@@ -59,6 +59,11 @@ Each has a recommended default and the cost of the other branch. Nothing here ca
 - Why: model selection is role-based in exactly one place (`internal/httpapi/chat.go:136-139`) and TTS in one place (`internal/httpapi/chat.go:197`); a third precedence axis (env → household → user) makes every read site a 3-level lookup.
 - Other branch (true per-user settings table): reusable `settings` table already exists but is user-scoped with `PRIMARY KEY (user_id, key)` and an FK to `users` (`internal/store/sqlite.go:115-120`), so it cannot hold a global row and would need a second table anyway; plus every consumer must learn the extra level.
 
+**(g) Do the existing `[ definições ]` drawer and the admin settings form coexist — `OPERATOR DECISION`**
+- Recommended: **admin absorbs `[ definições ]`**. One settings home: the provider key, per-role model selection and the usage gauges become tabs of the admin panel, the top-bar `[ definições ]` entry disappears, and `Drawer` loses `"settings"`.
+- Why: both surfaces write the same keys and both gate on the same column (`sessions.admin_elevated_at` — `internal/httpapi/settings.go:109`, `auth_middleware.go:89`), so keeping both means two PIN prompts, two validation paths and two places where a stale row can be read. The household does not need a one-tap provider switch; it needs one place that is obviously the place.
+- Other branch (keep both): zero frontend churn now, permanent duplicate-write surface. Rejected by the operator 2026-12-10.
+
 **Also needing an answer but low-risk (defaults proposed, no branch analysis):** elevation TTL 10 min; admin PIN length 6-12; retention interval stays env-only; `guest.allowed` becomes editable; dead integration env vars shown as `unused` (§2).
 
 ---
@@ -226,6 +231,11 @@ All routes are concrete (the router has a real `/api/chat` route, so no `/api/*p
 | 20 | `POST /api/admin/devices/:deviceId/revoke` | — | 204 | as above |
 | 21 | `GET /api/admin/audit?limit=&before=` | — | `{rows:[…]}` | admin |
 | 22 | `POST /api/admin/confirm` | `{requestId,approve}` | `{result}` | admin+elevated |
+| 23 | `GET /api/admin/status` | — | `{build,startedAt,uptimeSeconds,db,retention,music,catalogue}` | admin |
+| 24 | `GET /api/admin/network` | — | `{remoteAddr,clientIP,trusted,trustedProxies,forwardedFor}` | admin |
+| 25 | `POST /api/admin/music/rescan` | — | `{tracks,skipped:[{path,reason}],scannedAt}` | admin+elevated |
+| 26 | `GET /api/admin/music/skipped` | — | `{files:[{path,reason}],scannedAt}` | admin |
+| 27 | `DELETE /api/admin/users/:id/history` | — | 202 → confirm | admin+elevated + confirm |
 
 Shapes worth pinning:
 
@@ -250,6 +260,26 @@ Read/never-write rules:
 - Setting writes: unknown key → 400 `unknown_setting`; RR/AF key → 400 `setting_not_editable`; type/clamp failure → 400 `setting_out_of_range` / `setting_invalid_type`. `PATCH` is all-or-nothing in one transaction.
 - Typed codes used: `bad_request, unauthenticated, device_mismatch, admin_forbidden, elevation_required, invalid_admin_pin, too_many_attempts, unknown_setting, setting_not_editable, setting_out_of_range, setting_invalid_type, user_exists, user_not_found, invalid_role, invalid_pin, last_admin, self_delete, credential_invalid, template_not_found, confirmation_required, confirmation_expired, confirmation_mismatch, policy_invalid, store_unavailable, internal_error`.
 
+**Absorbed settings surface (operator decision 2026-12-10).** The five existing owner routes move under the admin prefix and keep their handlers: `POST /api/settings/elevate` → `POST /api/admin/elevate` (which additionally requires `is_admin`, the only behavioural change), `GET /api/settings/provider` → `GET /api/admin/provider`, `PUT /api/settings/provider/key` → `PUT /api/admin/provider/key`, `PATCH /api/settings/provider` → `PATCH /api/admin/provider`, `GET /api/settings/usage` → `GET /api/admin/usage`. `/api/settings/*` is removed rather than aliased: nothing outside `src/components/SettingsPanel.tsx` calls it, so an alias would only preserve a surface the operator just deleted. Elevation is one column and one TTL for both halves, so the provider tab and the settings tab share a single unlock.
+
+Shapes worth pinning for the new reads:
+
+```json
+// GET /api/admin/status
+{"build":{"version":"…","commit":"…","builtAt":"…"},"startedAt":"…","uptimeSeconds":98123,
+ "db":{"bytes":1048576,"walBytes":40960,"path":"/data/flo.db"},
+ "retention":{"intervalSeconds":86400,"lastSweepAt":"…","nextSweepAt":"…","lastDeleted":3},
+ "music":{"tracks":142,"skipped":2,"scannedAt":"…"},
+ "catalogue":{"somafm":{"refreshedAt":"…","stale":false},"radio":{"refreshedAt":"…","stale":true}}}
+// GET /api/admin/network
+{"remoteAddr":"172.17.0.1:51234","clientIP":"192.168.10.5","trusted":true,
+ "trustedProxies":["192.168.10.2","172.17.0.1"],"forwardedFor":["192.168.10.5"]}
+```
+
+`db` comes from `os.Stat` on `FLO_DB_PATH` and its `-wal` sibling, never from a query. `retention` reads the scheduler's last run and the configured interval (`main.go:376-392`) through a small shared holder, because the sweep lives in `cmd/flo` and the handler does not. `catalogue` reports the background refreshers' last success — the SomaFM snapshot refresher and the radio-browser cache — and `stale` is `refreshedAt` older than the refresh interval, which is the one piece of that block that can legitimately be `null` on a cold start. `network.clientIP` is `c.ClientIP()` and `trusted` is whether `remoteAddr` matched `FLO_TRUSTED_PROXIES`; the panel prints the answer, it never changes the configuration.
+
+`music/skipped` needs a small backend change: `music.Scan` (`internal/music/library.go:92`) drops non-audio files and unreadable entries with a log line only, so `Library` gains `skipped []Skipped{Path,Reason}` and `Index` republishes it atomically with the tracks. Reasons stay a closed set (`extension`, `unreadable`, `too_large`, `symlink`) so the panel can group them without parsing prose.
+
 Route registration: a single `registerAdminRoutes(r *gin.Engine, deps RouterDeps)` called from `NewRouterWithDeps` next to the existing auth block, guarded by the same `deps.Auth != nil` check so a nil-auth router still answers 503 `auth_unavailable` instead of 404.
 
 ---
@@ -265,7 +295,8 @@ src/App.tsx
 └── drawer === "admin" && <AdminPanel …/>                    // sibling of App.tsx:1300-1328
     src/components/AdminPanel.tsx        aside w-full sm:w-[28rem], header "admin" + X
     ├── AdminGate.tsx                    elevation prompt (reuses PinPad.tsx idiom, admin PIN only)
-    └── section tabs (mono, aria-pressed): [ settings ] [ users ] [ sessions ] [ audit ]
+    └── section tabs (mono, aria-pressed):
+        [ settings ] [ provider ] [ users ] [ sessions ] [ audit ] [ status ]
         ├── admin/SettingsForm.tsx       one row per setting: key, value input, source badge
         │                                (env/db/default), caption "env-owned · restart", reset button
         ├── admin/UsersList.tsx          table like TelemetryPanel's DaysTable
@@ -274,11 +305,16 @@ src/App.tsx
         │   ├── CredentialForm.tsx       write-only secret + [ clear ]; lists provider names only
         │   └── TemplateList.tsx         id + kind + [ delete ] (no undo caption)
         ├── admin/SessionList.tsx        userId, deviceId (truncated), expires, [ revoke ]
-        └── admin/AuditLog.tsx           time, actor, action, target, outcome
+        ├── admin/AuditLog.tsx           time, actor, action, target, outcome
+        ├── admin/ProviderForm.tsx       SettingsPanel.tsx lifted in unchanged, minus its own gate
+        ├── admin/UsagePanel.tsx         TelemetryPanel.tsx's gauges + CSV, reused
+        ├── admin/StatusPanel.tsx        build, uptime, db/wal bytes, retention, catalogues
+        └── admin/NetworkLine.tsx        clientIP, trusted, proxied-for — one mono line
+    src/components/admin/MusicAdmin.tsx  track count, skipped files with reasons, [ rescan ]
     src/components/ConfirmationSheet.tsx  ← reused unchanged for every destructive action
 ```
 
-Files to add: `src/components/AdminPanel.tsx`, `src/components/admin/{AdminGate,SettingsForm,UsersList,UserEditor,PinResetForm,CredentialForm,TemplateList,SessionList,AuditLog}.tsx`, `src/api/admin.ts`, plus `src/types.ts` additions (`AdminConfigRow`, `AdminUser`, `AdminSessionRow`, `AdminAuditRow`, `AdminConfirmation`). Files to modify: `src/App.tsx` (union, button, drawer mount, `admin` flag from session), `src/api/client.ts` (only if shared fetch helpers are extracted; the admin client can be standalone), `src/auth/session.ts` (`AuthSession.admin`, `AuthSession.adminElevated`).
+Files to add: `src/components/AdminPanel.tsx`, `src/components/admin/{AdminGate,SettingsForm,UsersList,UserEditor,PinResetForm,CredentialForm,TemplateList,SessionList,AuditLog}.tsx`, `src/api/admin.ts`, plus `src/types.ts` additions (`AdminConfigRow`, `AdminUser`, `AdminSessionRow`, `AdminAuditRow`, `AdminConfirmation`). Files to modify: `src/App.tsx` (union, button, drawer mount, `admin` flag from session), `src/components/TopControlsMenu.tsx` (drop the `settings` entry and its gating), `src/api/client.ts` (only if shared fetch helpers are extracted; the admin client can be standalone), `src/auth/session.ts` (`AuthSession.admin`, `AuthSession.adminElevated`). Files to delete: nothing — `SettingsPanel.tsx` and `TelemetryPanel.tsx` are lifted into the admin panel rather than rewritten, which is the whole point of absorbing rather than duplicating.
 
 Keyboard rules — `ConfirmationSheet` already implements all four: `cancelRef.current?.focus()` (`src/components/ConfirmationSheet.tsx:49`), focus return to the opener (`:38-44`), scoped Escape that stops propagation and never cancels while pending (`:60-73`), Tab trap (`:74-119`), and the sheet container itself is never an action target so Enter on the container does nothing (`:100-110`). Therefore:
 - every destructive admin form must submit through `ConfirmationSheet`, never through the form's own submit button;
@@ -297,6 +333,9 @@ Staying out of the voice UI's way: the panel occupies the one drawer slot (`App.
 | Guests cannot reach any `/api/admin` route | `internal/httpapi/admin_test.go` — matrix over guest/unauthorized/member/admin sessions asserting 403 `admin_forbidden` (pattern: `internal/httpapi/auth_test.go` session matrix) |
 | Members without `is_admin` are denied identically to guests (no capability inference from `role`) | same table test, asserting `role=owner && is_admin=0` → 403 |
 | Admin without elevation is denied on every non-GET route | `admin_test.go` — 403 `elevation_required`; plus expiry test advancing the injected clock past `admin_elevation_seconds` |
+| Status and network reads never leak a secret: `FLO_DATA_KEY`/`GEMINI_API_KEY` appear as `set`/`unset` only, and `network` echoes the header it received verbatim rather than resolving anything | `admin_test.go` — response bodies scanned for the key material that the test process set, mirroring the credential test |
+| The absorbed provider routes are reachable only through admin: `/api/settings/*` answers 404 after the move, and `/api/admin/provider` denies members without `is_admin` | `admin_test.go` route table asserting 404 on the old paths and the 403 matrix on the new ones |
+| A history purge deletes only the target member's conversations and messages, and is audited | `admin_test.go` seeds two members' histories, purges one, asserts the other is intact and `admin_audit.action = 'user.history_purge'` |
 | A PIN is never returned, logged, or written to audit | `admin_test.go` asserts response bodies and `admin_audit.detail` contain neither the PIN nor `pin_hash`; `store.BootstrapUsers` precedent (`bootstrap.go:86`, "Messages name the field and the user id, never the PIN") |
 | A stored credential is never readable over HTTP | `admin_test.go`: `GET …/credentials` returns providers only; asserted JSON has no `secret`/`blob` field. Store-level: `internal/tools/credentials_test.go:36-55` already pins plaintext-only-to-caller |
 | One audit row per destructive action, in the same transaction | `internal/store/admin_audit_test.go` — force the audit insert to fail and assert the mutation rolls back (fail-closed audit) |
@@ -351,6 +390,7 @@ Each phase is independently committable and keeps `go test ./...`, `go run ./cmd
 - **No RBAC beyond admin/member/guest.** No permissions table, no scopes, no per-tool grants; `is_admin` is one boolean.
 - **No settings import/export, no config file editing, no `.env` writes.** The process never rewrites its own environment; env changes remain an operator edit + restart.
 - **No remote admin.** No admin API reachable from outside the Caddy-fronted `flo.home`, no tokens, no CLI-over-HTTP.
+- **No backup button, no log tail, no chart.** The status block reports sizes and timestamps, not series; the nightly Proxmox backup of the LXC remains the restore path (`PROJECT-ROADMAP.md` Phase 9); "why did it fail at 21:04" is still answered by `docker compose logs`.
 - **No metrics dashboards.** Usage stays `GET /api/telemetry/summary` + `-telemetry-report`; the audit log is a table, not charts (`DESIGN.md` §1 non-goals: no colourful dashboard).
 - **No second factor, no password login, no OAuth admin.** Admin PIN + elevation only.
 - **No adapter refactor.** Credentials CRUD provisions rows; the six adapters keep their global keys (`internal/tools/adapters/all.go:20-24`) until a separate phase makes `Resolver` their source.
@@ -369,4 +409,6 @@ These settle the `OPERATOR DECISION` items in §1(a)–(f) and the provisioning 
 - **Entry point: drawer panel**, `type Drawer = "none" | "chat" | "usage" | "admin"`, `[ admin ]` in the top bar; no router and no `#/admin` route. Rationale: the repo has no router and the drawer is the documented single slot, so a real route would add a second navigation model to a one-screen appliance.
 - **Audit storage: a new `admin_audit` table**, surviving the 15-day retention sweep and user deletion, as in §3. Rationale: `tool_audit` is swept at 15 days and cascades on user delete, so it would lose the "who deleted whom" record exactly when it is needed.
 - **Per-user settings: per-user artifacts only** — credentials, recognition templates, PIN/admin PIN, display name, role, sessions/devices, and the existing per-user PIN budget. No per-user model/TTS table for v1. Rationale: model and TTS selection are role-based in one place each, and a third precedence axis would turn every read site into a 3-level lookup.
+- **First-build extras (2026-12-10): status block, trusted-proxy readout, music rescan with skip reasons, per-user history purge.** Each answers a question the household has already hit: how big the database has grown, why a PIN prompt locked out the whole household (a trusted-proxy mismatch), why an uploaded song is missing, and how to remove one member's history before the 15-day sweep. They are read-only or confirmed-destructive, so they add three admin reads, one elevated rescan and one confirmed purge — not a new surface.
+- **`[ definições ]` is absorbed into the admin panel (2026-12-10).** The five `/api/settings/*` routes move under `/api/admin/*` and the drawer type loses `"settings"`. One elevation, one settings home, no second place where `FLO_CHAT_MODEL` can be written.
 - **Credential CRUD scope: ship write-only provisioning in v1** — provider names listable, secrets settable/clearable, never readable — with an explicit UI caption that no adapter consumes stored credentials yet. Rationale: provisioning is useful immediately, while making `Resolver` the adapters' source is a separate phase (§9).
