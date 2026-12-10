@@ -6,6 +6,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -36,6 +37,9 @@ type Config struct {
 	// Soulbeet calls the household music server over MCP. Nil leaves the
 	// Soulbeet tools unregistered.
 	Soulbeet soulbeet.Caller
+	// Navidrome streams the remote library and answers music.play searches
+	// when no MCP grant is usable. Nil keeps playback local.
+	Navidrome *navidrome.Client
 }
 
 // NewRegistry builds the full registry with its own confirmation manager.
@@ -65,6 +69,7 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 		DefaultGain: cfg.DefaultMusicGain,
 		Store:       st,
 		DataKey:     cfg.DataKey,
+		Remote:      cfg.Navidrome,
 	})
 
 	searchModel := strings.TrimSpace(cfg.SearchModel)

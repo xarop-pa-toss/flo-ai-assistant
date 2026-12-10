@@ -18,9 +18,11 @@ import (
 // middleware must not buffer it or force no-store on it.
 const musicTrackPathPrefix = "/api/music/track/"
 
-// isMusicTrackPath reports whether p addresses a streamed track.
+// isMusicTrackPath reports whether p addresses a streamed track, local or
+// remote.
 func isMusicTrackPath(p string) bool {
-	return strings.HasPrefix(strings.ToLower(p), musicTrackPathPrefix)
+	lower := strings.ToLower(p)
+	return strings.HasPrefix(lower, musicTrackPathPrefix) || strings.HasPrefix(lower, remoteTrackPathPrefix)
 }
 
 // requireMusicMember rejects guests from the member-only music endpoints.
@@ -56,7 +58,7 @@ type musicSourceGroup struct {
 // and the local library group stays empty because tracks are served by the
 // library endpoint. Live catalogue sources win over the startup copy so a
 // background refresh appears without a restart.
-func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.Catalogue) gin.HandlerFunc {
+func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.Catalogue, remote bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		merged := make([]config.MusicSource, 0, len(sources)+radio.Len())
 		merged = append(merged, sources...)
@@ -85,11 +87,20 @@ func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.C
 			radioPT = append(radioPT, view)
 		}
 
-		c.JSON(http.StatusOK, gin.H{"groups": []musicSourceGroup{
-			{ID: "radio-pt", Label: "RÁDIO PT", Sources: radioPT},
-			{ID: "somafm", Label: "SOMA FM", Sources: somaFM},
-			{ID: "library", Label: "BIBLIOTECA", Sources: []musicSourceView{}},
-		}})
+		var remoteSource *musicSourceView
+		if remote {
+			// The household library is listed like any source, never with a
+			// URL: its bytes arrive through Flo's signed proxy.
+			remoteSource = &musicSourceView{ID: "navidrome", Label: "BIBLIOTECA DE CASA"}
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"remote": remoteSource,
+			"groups": []musicSourceGroup{
+				{ID: "radio-pt", Label: "RÁDIO PT", Sources: radioPT},
+				{ID: "somafm", Label: "SOMA FM", Sources: somaFM},
+				{ID: "library", Label: "BIBLIOTECA", Sources: []musicSourceView{}},
+			},
+		})
 	}
 }
 

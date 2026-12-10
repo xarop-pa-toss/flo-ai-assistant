@@ -20,6 +20,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
@@ -79,6 +80,9 @@ type RouterDeps struct {
 	// Soulbeet is the household music server link. Nil means the integration
 	// is not configured on this deployment.
 	Soulbeet *mcp.Service
+	// Navidrome streams the remote library through Flo's signed proxy. Nil
+	// means no Subsonic account is configured.
+	Navidrome *navidrome.Client
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

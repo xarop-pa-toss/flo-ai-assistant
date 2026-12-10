@@ -16,6 +16,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -34,6 +35,13 @@ const (
 	// unambiguousLead is the confidence gap above which the runner-up is so far
 	// behind that offering alternatives is noise (and costs a second match).
 	unambiguousLead = 12
+	// remoteSourceID names the household music server in music.play source
+	// lookups. It is not a station: the bytes arrive through the signed proxy.
+	remoteSourceID = "navidrome"
+	// remoteSearchLimit bounds a remote lookup before titles are disambiguated.
+	remoteSearchLimit = 8
+	// remoteChoiceLimit caps how many remote titles are read out at once.
+	remoteChoiceLimit = 3
 )
 
 // sourceRef is the wire shape every music detail uses for a station: the
@@ -149,9 +157,13 @@ type Play struct {
 	Catalogue   *somafm.Catalogue
 	DefaultGain float64
 	Store       *store.Store
-	// TokenKey signs the short-lived query token on local track URLs. It
-	// derives from the deployment data key, so no extra secret is configured.
+	// TokenKey signs the short-lived query token on local and remote track
+	// URLs. It derives from the deployment data key, so no extra secret is
+	// configured.
 	TokenKey []byte
+	// Remote searches the household music server when the local library has
+	// no match. It is consulted only for the owner, whose account it uses.
+	Remote *navidrome.Client
 }
 
 func (*Play) Name() string { return ToolPlay }
@@ -210,6 +222,9 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 	}
 
 	if sourceID := strings.TrimSpace(in.Source); sourceID != "" {
+		if strings.EqualFold(sourceID, remoteSourceID) {
+			return t.playRemoteSource(ctx, lang, in.Query, actor, def, current), nil
+		}
 		source, ok := t.sourceByID(sourceID)
 		if !ok {
 			return adaptutil.Error(ToolPlay, "bad_input", unknownSourceMessage(sourceID, t.Sources),
@@ -235,6 +250,9 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 		}
 		candidates := t.candidates(lib, query, actor)
 		if len(candidates) == 0 {
+			if result, found := t.playRemote(ctx, lang, query, actor, def, current); found {
+				return result, nil
+			}
 			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("no track or station matching %q", query),
 				lingo.T(lang, "Não encontrei essa música nem essa estação.", "I couldn't find that track or station.")), nil
 		}
@@ -348,6 +366,102 @@ func (t *Play) trackResult(lang lingo.Lang, track musiclib.Track, actor auth.Aut
 		DefaultGain:  def,
 		CurrentGain:  current,
 		Alternatives: alternatives,
+	})
+}
+
+// playRemoteSource handles the explicit {"source":"navidrome"} request. The
+// owner's account is used, so a guest never reaches the server; the account
+// guard is the same one the free-query fallback applies.
+func (t *Play) playRemoteSource(ctx context.Context, lang lingo.Lang, query string, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	if t.Remote == nil {
+		return adaptutil.Error(ToolPlay, "remote_unavailable", "no Subsonic account is configured",
+			lingo.T(lang, "A biblioteca de casa não está configurada.", "The household library isn't configured."))
+	}
+	if actor.Role != auth.RoleOwner {
+		return adaptutil.Error(ToolPlay, "guest_tool_denied", "the household library belongs to the owner",
+			lingo.T(lang, "A biblioteca de casa é privada. Entra com o teu PIN para a usar.", "The household library is private. Sign in with your PIN to use it."))
+	}
+	trimmed := strings.TrimSpace(query)
+	if runes := utf8.RuneCountInString(trimmed); runes < minQueryRunes || runes > maxQueryRunes {
+		return adaptutil.Error(ToolPlay, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
+			lingo.T(lang, "Diz-me entre duas letras e uma frase curta do que queres ouvir.", "Give me between two letters and a short phrase of what you want to hear."))
+	}
+	if result, found := t.playRemote(ctx, lang, trimmed, actor, def, current); found {
+		return result
+	}
+	return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("the household library has no track matching %q", trimmed),
+		lingo.T(lang, "A biblioteca de casa não tem essa música.", "The household library doesn't have that track."))
+}
+
+// playRemote searches the household music server when the local library has
+// no match. Only the owner's account is used, so a guest query never reaches
+// it. The second return value says whether a result was produced; an
+// unreachable server is reported instead of pretending the track is missing.
+func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, query string, actor auth.AuthSession, def, current float64) (tools.ToolResult, bool) {
+	if t.Remote == nil || actor.Role != auth.RoleOwner {
+		return tools.ToolResult{}, false
+	}
+	searchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	songs, err := t.Remote.Search(searchCtx, query, remoteSearchLimit)
+	if err != nil {
+		return adaptutil.Error(ToolPlay, "remote_error", "the household music server did not answer",
+			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now.")), true
+	}
+	if len(songs) == 0 {
+		return tools.ToolResult{}, false
+	}
+	if options := remoteChoiceLabels(songs); len(options) > 1 {
+		return needsChoice(lang, "track", "", options), true
+	}
+	return t.remoteTrackResult(lang, songs[0], actor, def, current), true
+}
+
+// remoteChoiceLabels names the distinct remote titles so Flo asks instead of
+// guessing when one query matches several songs.
+func remoteChoiceLabels(songs []navidrome.Song) []string {
+	options := make([]string, 0, remoteChoiceLimit)
+	seen := make(map[string]struct{}, remoteChoiceLimit)
+	for _, song := range songs {
+		label := song.Title
+		if song.Artist != "" {
+			label = song.Title + " — " + song.Artist
+		}
+		key := strings.ToLower(label)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		options = append(options, label)
+		if len(options) == remoteChoiceLimit {
+			break
+		}
+	}
+	return options
+}
+
+// remoteTrackResult builds the signed proxy URL for one remote song. The
+// browser still plays audio.src without headers; the token proves the song,
+// user, and device.
+func (t *Play) remoteTrackResult(lang lingo.Lang, song navidrome.Song, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	label := song.Title
+	if song.Artist != "" {
+		label = song.Title + " — " + song.Artist
+	}
+	spoken := lingo.T(lang, "A tocar "+label+".", "Playing "+label+".")
+	trackID := musiclib.RemoteTrackID(song.ID)
+	token, err := musiclib.SignTrackToken(t.TokenKey, trackID, actor.UserID, actor.DeviceID, time.Now().Add(musiclib.TrackTokenTTL))
+	if err != nil {
+		return adaptutil.Internal(lang, ToolPlay, "could not sign the track URL")
+	}
+	return adaptutil.Result(ToolPlay, spoken, playDetail{
+		Kind:        "track",
+		URL:         "/api/music/remote/" + trackID + "?t=" + token,
+		Label:       label,
+		Title:       song.Title,
+		Artist:      song.Artist,
+		DefaultGain: def,
+		CurrentGain: current,
 	})
 }
 
@@ -680,6 +794,8 @@ type Config struct {
 	DefaultGain float64
 	Store       *store.Store
 	DataKey     []byte
+	// Remote is the household music server. Nil keeps playback local.
+	Remote *navidrome.Client
 }
 
 // Register adds the music tools to the registry.
@@ -700,7 +816,7 @@ func Register(r *tools.Registry, cfg Config) {
 			},
 		},
 	})
-	play := &Play{Library: cfg.Library, Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey)}
+	play := &Play{Library: cfg.Library, Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Remote: cfg.Remote}
 	tools.Register(r, play, tools.Spec{
 		Name:         ToolPlay,
 		Description:  "Play a station by source id, a local track by title/artist, or the best match for a mood/genre query. Also plays a random favourite when favourites is true.",

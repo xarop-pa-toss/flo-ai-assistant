@@ -21,6 +21,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
@@ -196,6 +197,16 @@ func main() {
 	if soulbeet.Enabled() {
 		log.Printf("soulbeet: linked household MCP endpoint %s", cfg.SoulbeetMCPURL)
 	}
+	var remoteMusic *navidrome.Client
+	if cfg.NavidromeEnabled() {
+		client, err := navidrome.New(navidrome.Config{URL: cfg.NavidromeURL, User: cfg.NavidromeUser, Password: cfg.NavidromePassword})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config error: Navidrome: %v\n", err)
+			os.Exit(1)
+		}
+		remoteMusic = client
+		log.Printf("navidrome: streaming remote library from %s as %q", cfg.NavidromeURL, cfg.NavidromeUser)
+	}
 	registry := adapters.NewRegistry(adapters.Config{
 		GeminiAPIKey:     cfg.GeminiAPIKey,
 		SearchModel:      cfg.SearchModel,
@@ -206,6 +217,7 @@ func main() {
 		DefaultMusicGain: cfg.MusicDefaultGain,
 		DataKey:          cfg.DataKey,
 		Soulbeet:         soulbeetCaller(soulbeet),
+		Navidrome:        remoteMusic,
 	}, repo)
 	recorder := telemetry.NewRecorder(db)
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
@@ -216,6 +228,7 @@ func main() {
 		MusicRadio:       radio,
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
 		Soulbeet:         soulbeet,
+		Navidrome:        remoteMusic,
 	})
 	srv := newHTTPServer(cfg.Addr, router)
 

@@ -16,6 +16,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
@@ -49,6 +50,14 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.Auth == nil && deps.Store != nil {
 		deps.Auth = NewAuthHandlersWithConversations(cfg, deps.Store, deps.Conversations)
 	}
+	if deps.Navidrome == nil && cfg.NavidromeEnabled() {
+		client, err := navidrome.New(navidrome.Config{URL: cfg.NavidromeURL, User: cfg.NavidromeUser, Password: cfg.NavidromePassword})
+		if err != nil {
+			log.Printf("WARNING: remote music library unavailable: %v", err)
+		} else {
+			deps.Navidrome = client
+		}
+	}
 	if deps.Soulbeet == nil && cfg.SoulbeetMCPURL != "" && deps.Store != nil {
 		svc, err := mcp.NewService(cfg.SoulbeetMCPURL, deps.Store, cfg.DataKey)
 		if err != nil {
@@ -70,6 +79,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		if deps.Soulbeet.Enabled() {
 			toolCfg.Soulbeet = deps.Soulbeet
 		}
+		toolCfg.Navidrome = deps.Navidrome
 		deps.Tools = adapters.NewRegistry(toolCfg, deps.Store)
 	}
 	if deps.Telemetry == nil && deps.Store != nil {
@@ -116,13 +126,14 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
 		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), RequireMember(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
-		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources, deps.MusicRadio))
+		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources, deps.MusicRadio, deps.Navidrome != nil))
 		mcpElevate := requireElevationAt(cfg.AdminElevationTTL, mcpClock(deps.AdminNow))
 		r.GET("/api/mcp/status", deps.Auth.RequireSession(), RequireOwner(), NewMCPStatusHandler(deps))
 		r.POST("/api/mcp/connect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPConnectHandler(cfg, deps))
 		r.POST("/api/mcp/disconnect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPDisconnectHandler(deps))
 		r.POST("/api/music/gain", deps.Auth.RequireSession(), requireMusicMember(), NewMusicGainHandler(deps.Store))
 		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
+		r.GET("/api/music/remote/:id", requireTrackSession(deps.Store), requireMusicMember(), NewRemoteTrackHandler(deps.Navidrome, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.GET("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), NewMusicLibraryHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
 		r.POST("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryUploadHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
 		r.DELETE("/api/music/library/:id", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryDeleteHandler(deps.MusicLibrary))

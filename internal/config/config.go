@@ -47,6 +47,9 @@ const (
 
 	// DefaultMusicDir holds the operator's own audio files, served by Go.
 	DefaultMusicDir = "./data/music"
+	// DefaultNavidromeURL is Soulbeet's same-origin Subsonic proxy. Flo keeps
+	// credentials server-side and never exposes this URL to the browser.
+	DefaultNavidromeURL = "https://music.home/api/navidrome-proxy/rest"
 	// DefaultMusicGain is the room gain Flo starts a fresh playback at. It is
 	// a policy value, not a per-user preference: the UI applies it on the
 	// first music request unless the actor chooses their stored gain.
@@ -176,8 +179,14 @@ type Config struct {
 	// SoulbeetMCPURL is the absolute URL of the household remote MCP server,
 	// normally https://music.home/mcp. Empty disables the integration.
 	SoulbeetMCPURL string
-	DataKey        []byte
-	SecureCookies  bool
+	// NavidromeURL, NavidromeUser and NavidromePassword reach the household
+	// music server's Subsonic API. Missing user or password disables the
+	// remote library; the credentials never leave the server.
+	NavidromeURL      string
+	NavidromeUser     string
+	NavidromePassword string
+	DataKey           []byte
+	SecureCookies     bool
 
 	BootstrapOwnerPIN  string
 	BootstrapOwnerName string
@@ -231,6 +240,11 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.OpenCodeFallbackModel = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_FALLBACK_MODEL", ""))
 	cfg.OpenCodeAPIKey = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_API_KEY", ""))
 	cfg.SoulbeetMCPURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_SOULBEET_MCP_URL", "")), "/")
+	cfg.NavidromeURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_NAVIDROME_URL", DefaultNavidromeURL)), "/")
+	cfg.NavidromeUser = strings.TrimSpace(envOrDefault(lookup, "FLO_NAVIDROME_USER", ""))
+	if raw, ok := lookup("FLO_NAVIDROME_PASSWORD"); ok {
+		cfg.NavidromePassword = strings.TrimSpace(raw)
+	}
 	cfg.AdminElevationTTL = DefaultAdminElevationTTL
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
 		cfg.AllowedOrigins = parseAllowedOrigins(raw)
@@ -266,6 +280,13 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return Config{}, errors.New("FLO_SOULBEET_MCP_URL must be an absolute http(s) URL such as https://music.home/mcp")
 		}
+	}
+
+	if parsed, err := url.Parse(cfg.NavidromeURL); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return Config{}, errors.New("FLO_NAVIDROME_URL must be an absolute http(s) URL such as https://music.home/api/navidrome-proxy/rest")
+	}
+	if (cfg.NavidromeUser == "") != (cfg.NavidromePassword == "") {
+		return Config{}, errors.New("FLO_NAVIDROME_USER and FLO_NAVIDROME_PASSWORD must be set together")
 	}
 
 	if rawElevation, ok := lookup("FLO_ADMIN_ELEVATION_TTL"); ok && strings.TrimSpace(rawElevation) != "" {
@@ -450,6 +471,12 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 }
 
 // String returns a redacted representation safe for logs.
+// NavidromeEnabled reports whether the remote library has usable credentials.
+// The URL alone is not enough: streaming without an account would fail.
+func (c Config) NavidromeEnabled() bool {
+	return c.NavidromeUser != "" && c.NavidromePassword != ""
+}
+
 func (c Config) String() string {
 	geminiStatus := "unset"
 	if c.GeminiAPIKey != "" {
@@ -474,8 +501,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g NavidromeURL:%q NavidromeUser:%q NavidromeConfigured:%t MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, c.NavidromeURL, c.NavidromeUser, c.NavidromeEnabled(), musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

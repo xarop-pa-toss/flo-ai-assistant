@@ -1,0 +1,208 @@
+// Package navidrome is a small Subsonic client for the household music
+// server. It keeps the account credentials server-side: Flo's browser only
+// ever sees a signed /api/music/remote/:id URL.
+package navidrome
+
+import (
+	"context"
+	"crypto/md5"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+const (
+	// apiVersion and clientName identify Flo to the Subsonic server. The
+	// version is the oldest one that supports search3 and stream ranges.
+	apiVersion = "1.16.1"
+	clientName = "Flo"
+	// maxSearchLimit bounds songCount so one call cannot flood the model.
+	maxSearchLimit = 100
+)
+
+// Config carries the Subsonic endpoint and the owner's account. All three
+// fields are required; a deployment without an account has no remote library.
+type Config struct {
+	URL      string
+	User     string
+	Password string
+}
+
+// Song is the subset of a Subsonic song Flo plays and names.
+type Song struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	Duration int    `json:"duration"`
+}
+
+// Client calls the Subsonic API with per-request salt and token. It is safe
+// for concurrent use.
+type Client struct {
+	base     string
+	user     string
+	password string
+	http     *http.Client
+	salt     func() string
+}
+
+// New validates the configuration and returns a client. Missing credentials
+// are an error; callers gate on config.NavidromeEnabled first.
+func New(cfg Config) (*Client, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	if base == "" {
+		return nil, errors.New("navidrome: the Subsonic URL is empty")
+	}
+	if strings.TrimSpace(cfg.User) == "" || cfg.Password == "" {
+		return nil, errors.New("navidrome: the Subsonic account is incomplete")
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, errors.New("navidrome: the Subsonic URL must be absolute http(s)")
+	}
+	return &Client{
+		base:     base,
+		user:     strings.TrimSpace(cfg.User),
+		password: cfg.Password,
+		http: &http.Client{
+			// A redirect would leave Flo's proxy without the bytes it promised;
+			// the browser gets the upstream answer instead.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		salt: randomSalt,
+	}, nil
+}
+
+// Search returns the songs matching query. An empty query is refused: the
+// server would otherwise stream its whole catalogue.
+func (c *Client) Search(ctx context.Context, query string, limit int) ([]Song, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("navidrome: the search query is empty")
+	}
+	if limit <= 0 || limit > maxSearchLimit {
+		limit = maxSearchLimit
+	}
+	values := c.authValues()
+	values.Set("query", query)
+	values.Set("songCount", strconv.Itoa(limit))
+	values.Set("artistCount", "0")
+	values.Set("albumCount", "0")
+
+	body, err := c.get(ctx, "/search3", values, "")
+	if err != nil {
+		return nil, err
+	}
+	var envelope struct {
+		Response struct {
+			Status        string `json:"status"`
+			Error         *code  `json:"error"`
+			SearchResult3 struct {
+				Songs []Song `json:"song"`
+			} `json:"searchResult3"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, fmt.Errorf("navidrome: undecodable search response: %w", err)
+	}
+	if err := envelopeError(envelope.Response.Status, envelope.Response.Error); err != nil {
+		return nil, err
+	}
+	return envelope.Response.SearchResult3.Songs, nil
+}
+
+// Stream opens the upstream byte stream for one song, forwarding the Range
+// header. The caller owns the body and must close it.
+func (c *Client) Stream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, errors.New("navidrome: the song id is empty")
+	}
+	values := c.authValues()
+	values.Set("id", id)
+
+	endpoint := c.base + "/stream?" + values.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("navidrome: build stream request: %w", err)
+	}
+	if rangeHeader != "" {
+		request.Header.Set("Range", rangeHeader)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("navidrome: stream: %w", err)
+	}
+	return response, nil
+}
+
+func (c *Client) get(ctx context.Context, path string, values url.Values, rangeHeader string) ([]byte, error) {
+	endpoint := c.base + path + "?" + values.Encode()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("navidrome: build request: %w", err)
+	}
+	if rangeHeader != "" {
+		request.Header.Set("Range", rangeHeader)
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("navidrome: request: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("navidrome: %s answered %d", path, response.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(response.Body, 4<<20))
+}
+
+// authValues renders the Subsonic authentication parameters. The token is
+// md5(password+salt), so the password itself never travels on the wire.
+func (c *Client) authValues() url.Values {
+	salt := c.salt()
+	sum := md5.Sum([]byte(c.password + salt))
+	values := url.Values{}
+	values.Set("u", c.user)
+	values.Set("s", salt)
+	values.Set("t", hex.EncodeToString(sum[:]))
+	values.Set("v", apiVersion)
+	values.Set("c", clientName)
+	values.Set("f", "json")
+	return values
+}
+
+type code struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func envelopeError(status string, failure *code) error {
+	if failure != nil {
+		if failure.Message != "" {
+			return fmt.Errorf("navidrome: %s (code %d)", failure.Message, failure.Code)
+		}
+		return fmt.Errorf("navidrome: upstream error code %d", failure.Code)
+	}
+	if status != "" && status != "ok" {
+		return fmt.Errorf("navidrome: upstream status %q", status)
+	}
+	return nil
+}
+
+func randomSalt() string {
+	buffer := make([]byte, 8)
+	if _, err := rand.Read(buffer); err != nil {
+		// rand.Read failing means the process cannot make a token; a fixed
+		// salt would weaken auth silently, so panic instead.
+		panic("navidrome: could not generate a salt: " + err.Error())
+	}
+	return hex.EncodeToString(buffer)
+}
