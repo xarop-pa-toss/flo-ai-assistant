@@ -9,6 +9,7 @@ Flo is becoming a private, multi-user household appliance: recognition suggests 
 - **Voice mode:** browser mic audio → WebSocket `/live` → Gemini Live; streamed 24 kHz PCM playback with analyser-driven avatar animation, server-side `google_search` grounding for fresh answers, and a voice tool bridge that lets her call Flo's own non-destructive tools (music, reads, maps) inside the same audio turn. Live bills per second of streamed audio, silence included, so ten seconds with no speech, no model audio and no transcript closes the session on its own and returns the avatar to "toca no microfone para falar"; an unanswered confirmation pauses that watchdog, because reading is not an empty room.
 - **Typed chat fallback:** `POST /api/chat` → text reply + optional TTS WAV. The browser asks for the streamed NDJSON body, so the answer appears as soon as the model turn exists while speech is still being synthesized; replies render a small safe markdown subset (bold, italics, inline/fenced code, headings, lists) built from React elements, never raw HTML.
 - **Stop-motion avatar:** six monochrome flipbook frames (`base`, `talk_mid`, `talk_open`, `talk_o`, `listening`, `thinking`) with choppy viseme stepping.
+- **Household music server:** an owner can link Soulbeet (Navidrome + beets) once from the settings drawer through its OAuth 2.1 remote MCP endpoint. Flo registers ten read tools (search, album, browse, playlists, starred, listening history) plus three confirmed writes (acquire, create playlist, add tracks); nothing destructive is ever registered, guests never see a `soulbeet.*` declaration, and voice only advertises the reads. A second, read-only Subsonic client lets `music.play` search the same collection and stream it through a signed proxy, so neither the Soulbeet token nor the Navidrome password reaches the browser.
 - **Minimal UI:** pure white canvas, black-and-white pen-and-ink art, small mono captions, mic + chat controls.
 - **Server-side secrets:** Gemini API key never enters the browser bundle.
 - **Identity:** monochrome PIN lock screen with per-person sessions, guest mode (no private history, nothing persisted), cookie- and device-bound sessions with a configurable TTL, and 15-day resumable history.
@@ -114,6 +115,10 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_MUSIC_SOMAFM_HOST` | No | Primary SomaFM ice host, default `ice5.somafm.com` |
 | `FLO_MUSIC_SOMAFM_FALLBACK_HOST` | No | Host probed when the primary ice host is unreachable, default `ice6.somafm.com` |
 | `FLO_MUSIC_SOMAFM_REFRESH` | No | Catalogue refresh interval (Go duration), default `12h`; `0` disables the repeat, negative or unparseable fails startup |
+| `FLO_SOULBEET_MCP_URL` | No | MCP endpoint of the household music server, default empty (MCP off); the owner still has to authorize it once in the settings drawer. Must be an absolute `http(s)` URL |
+| `FLO_NAVIDROME_URL` | No | Subsonic API root for remote playback, default `https://music.home/api/navidrome-proxy/rest`; empty or missing credentials disables the remote source without affecting MCP |
+| `FLO_NAVIDROME_USER` | No | Subsonic user for the read-only playback client, default empty |
+| `FLO_NAVIDROME_PASSWORD` | No | Subsonic password, used only for the server-side salt+md5 token scheme and never sent to the browser; default empty |
 | `FLO_BIND_IP` | No | Host IP for the Compose port binding; set to the LXC IP for external Caddy |
 | `FLO_TRUSTED_PROXIES` | No | Comma-separated IPs/CIDRs whose forwarding headers are trusted for client-IP attribution (default empty: trust no proxy). Behind the Caddy LXC set the address Caddy connects from, e.g. `172.17.0.1` (Docker bridge gateway) or `127.0.0.1,::1` when Caddy is on the same host; without it every request reports the Caddy IP and the per-IP PIN bucket is household-global, and startup logs a warning when `FLO_SECURE_COOKIES=true` |
 | `FLO_ENV_FILE` | No | Path of the dotenv file loaded at startup, default `.env` in the working directory |
@@ -126,7 +131,7 @@ A monochrome lock screen gates the app: pick a household member and enter their 
 
 Per-user tool credentials and biometric templates are encrypted in SQLite, not stored in `.env`.
 
-Owners get a settings panel (the `[ definições ]` button, after re-entering their PIN) with two tabs: **modelo** chooses the provider, the plan tier, and the model for household members and for guests, and accepts a new OpenCode key (written once, never displayed again); **utilização** shows the monthly cap, spend so far, three gauges (5-hour, weekly, monthly allowance) and a 30-day table from the provider's usage export. Both tabs are owner-only (`/api/settings/provider`, `/api/settings/usage`). For guests, any text-capable catalog model can be selected, and an unusable model falls back to another featured tool-capable model with a banner instead of failing. `-probe-models` checks both backends and, for OpenCode, prints the catalog, the models each role resolved to, and one live turn per model.
+Owners get a settings panel (the `[ definições ]` button, after re-entering their PIN) with three tabs: **modelo** chooses the provider, the plan tier, and the model for household members and for guests, and accepts a new OpenCode key (written once, never displayed again); **utilização** shows the monthly cap, spend so far, three gauges (5-hour, weekly, monthly allowance) and a 30-day table from the provider's usage export; **música** connects or disconnects the Soulbeet MCP server and shows whether the grant is live and how many tools are registered. All three tabs are owner-only. For guests, any text-capable catalog model can be selected, and an unusable model falls back to another featured tool-capable model with a banner instead of failing. `-probe-models` checks both backends and, for OpenCode, prints the catalog, the models each role resolved to, and one live turn per model.
 
 ## Music
 
@@ -181,11 +186,48 @@ proxies audio.
   path (member sessions only; out-of-range values are rejected, not clamped) and
   answers `{"gain":0.35,"percent":35}`. The browser applies the level and keeps
   its own jump prompt; the server never touches the audio element.
+- **Remote library (Soulbeet).** When `FLO_NAVIDROME_USER` and
+  `FLO_NAVIDROME_PASSWORD` are set, `music.play {"source":"navidrome",
+  "query":"once in a lifetime"}` searches the household's Subsonic collection.
+  One match plays directly; several matching titles return `needs_choice` with
+  the options instead of guessing. The detail URL is
+  `/api/music/remote/{id}?t=…`, signed for five minutes and bound to the track,
+  member, and device; the handler verifies it, adds the Subsonic salt/token
+  server-side, and proxies the stream with Range support so seeking works.
 - **Across a lock.** Locking stops the microphone, the voice socket, and the
   chat, but not the speaker: playback continues and the lock screen carries the
   same player strip, with a volume slider that stays local because no session
   exists to persist against. A different member (or a guest) taking over the
   screen stops it.
+
+### Soulbeet MCP
+
+`FLO_SOULBEET_MCP_URL` (for example `https://music.home/mcp`) enables a
+read-mostly MCP client. On boot Flo registers the tools already discovered for
+that server from SQLite, so an unreachable Soulbeet never blocks startup. The
+owner connects from **definições → música** after entering the elevation PIN:
+Flo discovers the protected-resource and authorization-server metadata,
+registers itself as a client (dynamic client registration), opens the consent
+page with PKCE, and stores the returned grant encrypted with `FLO_DATA_KEY`.
+Refresh tokens rotate; a revoked grant answers `mcp_reauth_required` and the
+settings card shows the connection as needing authorization again.
+
+Every tool is mapped through an explicit allowlist before it enters Flo's
+registry — the model never sees a Soulbeet tool that Flo did not choose. Reads
+(`soulbeet.status`, `stats`, `search`, `find`, `album`, `browse`, `playlists`,
+`playlist`, `starred`, `history`) are guest-denied and voice-safe; writes
+(`soulbeet.acquire`, `playlist.create`, `playlist.add`) require the confirmation
+sheet and are typed-only, because `/live` has no approval surface. Anything else
+— including Soulbeet's destructive tools — is never registered. Discovery
+failures after a successful consent are retried on the next turn; the grant is
+kept either way.
+
+Routes: `GET /api/mcp/status` reports `connected`, `needsAuth`, scope, expiry,
+and the cached tool count without exposing tokens; `POST /api/mcp/connect` and
+`POST /api/mcp/disconnect` require an owner session and elevation;
+`GET /api/mcp/oauth/callback` is the unauthenticated browser redirect whose
+signed, single-use state identifies the actor. When MCP is not configured,
+every route answers `503 mcp_unavailable`.
 
 Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
 set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a
