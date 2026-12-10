@@ -31,7 +31,11 @@ type Spec struct {
 	// OwnerOnly hides the tool from every role except the owner. It is for
 	// tools whose backing account belongs to the owner alone, such as a
 	// household music server the owner linked.
-	OwnerOnly         bool
+	OwnerOnly bool
+	// TypedOnly keeps a harmless tool out of voice sessions. Voice has no
+	// surface for the result the caller must see, or the tool writes state
+	// the operator should read before trusting (playlist writes).
+	TypedOnly         bool
 	Schema            map[string]any
 	ConfirmPrompt     func(context.Context, json.RawMessage) string
 	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
@@ -161,7 +165,7 @@ func (r *Registry) declarations(actor auth.AuthSession, liveSafe bool) []*genai.
 			if _, hidden := liveUnsafeTools[spec.Name]; hidden {
 				continue
 			}
-			if spec.Destructive || spec.NeedsConfirmation != nil {
+			if spec.Destructive || spec.TypedOnly || spec.NeedsConfirmation != nil {
 				continue
 			}
 		}

@@ -58,6 +58,7 @@ func Register(r *tools.Registry, caller Caller) {
 			},
 		},
 	})
+	registerLibraryReads(r, caller)
 	playlists := &playlistsTool{caller: caller}
 	tools.Register(r, playlists, tools.Spec{
 		Name:        PlaylistsTool,
@@ -70,6 +71,7 @@ func Register(r *tools.Registry, caller Caller) {
 			},
 		},
 	})
+	registerWrites(r, caller)
 }
 
 type statusTool struct{ caller Caller }

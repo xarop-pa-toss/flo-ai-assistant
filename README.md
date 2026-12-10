@@ -216,12 +216,13 @@ Every tool is mapped through an explicit allowlist before it enters Flo's
 registry — the model never sees a Soulbeet tool that Flo did not choose. Reads
 (`soulbeet.status`, `stats`, `search`, `find`, `album`, `browse`, `playlists`,
 `playlist`, `starred`, `history`) are guest-denied and voice-safe; writes
-(`soulbeet.acquire`, `playlist.create`, `playlist.add`) require the confirmation
-sheet and are typed-only, because `/live` has no approval surface. Anything else
-— including Soulbeet's destructive tools — is never registered. Discovery
-failures after a successful consent are retried on the next turn; the grant is
-kept either way. Milestone 1 ships the three reads (`status`, `search`,
-`playlists`); the rest of the allowlist and the confirmed writes arrive with M2.
+(`soulbeet.acquire`, `playlist.create`, `playlist.add`) are typed-only because
+`/live` has no approval surface; `acquire` starts downloads and therefore also
+needs the confirmation sheet, while the two additive playlist writes run
+directly. Anything else — including Soulbeet's destructive tools — is never
+registered. Discovery failures after a successful consent are retried on the
+next turn; the grant is kept either way. Milestones 1 and 2 are implemented: all
+ten reads plus the three writes; playback (`music.play`) arrives with M3.
 
 Routes: `GET /api/mcp/status` reports `connected`, `needsAuth`, scope, and
 expiry without exposing tokens; `POST /api/mcp/connect` and
