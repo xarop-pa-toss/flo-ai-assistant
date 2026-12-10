@@ -2,6 +2,7 @@ import {
   ChatApiResponse,
   ChatErrorDetail,
   Confirmation,
+  MCPSettings,
   Message,
   ProviderFallbackState,
   ProviderId,
@@ -1237,6 +1238,49 @@ function normalizeProviderUsage(payload: unknown, status: number): ProviderUsage
     rows,
     totals: normalizeUsageTotals(data.totals),
   };
+}
+
+/**
+ * Owner-only: the household music server link state. Answers
+ * `configured:false` when the integration is off, so the card can say so
+ * instead of failing. Never carries a token.
+ */
+export async function fetchMCPStatus(): Promise<MCPSettings> {
+  const payload = await settingsRequest("/api/mcp/status", "GET");
+  const data = asRecord(asRecord(payload)?.mcp);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return {
+    configured: asBoolean(data.configured),
+    connected: asBoolean(data.connected),
+    serverUrl: asNonEmptyString(data.serverUrl),
+    scope: asNonEmptyString(data.scope),
+    expiresAt: asNonEmptyString(data.expiresAt),
+    lastError: asNonEmptyString(data.lastError),
+    needsAuth: asBoolean(data.needsAuth),
+  };
+}
+
+/** Owner+PIN-elevated: start the consent flight, returning the URL to visit. */
+export async function connectMCP(): Promise<string> {
+  const payload = await settingsRequest("/api/mcp/connect", "POST");
+  const url = asNonEmptyString(asRecord(payload)?.authorizationUrl);
+  if (!url) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return url;
+}
+
+/** Owner+PIN-elevated: drop the grant. Idempotent server-side. */
+export async function disconnectMCP(): Promise<void> {
+  await settingsRequest("/api/mcp/disconnect", "POST");
 }
 
 /** Owner-only: unlock the settings surface for the elevation TTL. */

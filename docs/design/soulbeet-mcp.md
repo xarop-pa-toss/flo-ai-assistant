@@ -1,8 +1,8 @@
 # Phase 16 — Soulbeet MCP and Navidrome playback
 
-Status: design approved 2026-12-10; milestones 1–3 implemented
-(the ten reads, the three writes, and proxied playback; the settings-drawer
-card is M4). Operator decisions: Flo curates **and** plays;
+Status: design approved 2026-12-10; milestones 1–4 implemented
+(the ten reads, the three writes, proxied playback, and the settings-drawer
+card). Operator decisions: Flo curates **and** plays;
 one generic MCP client; the owner connects first. Implementation starts after the
 uncommitted Phase 11 admin work lands, because both touch `internal/store` and
 `internal/httpapi/routes.go`.

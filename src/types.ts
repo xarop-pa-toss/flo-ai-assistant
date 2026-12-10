@@ -172,6 +172,18 @@ export interface ProviderSettingsPatch {
   fallback?: string[];
 }
 
+/** Owner's link to the household music server (`GET /api/mcp/status`). No
+ * token is ever included: the card only reports link state. */
+export interface MCPSettings {
+  configured: boolean;
+  connected: boolean;
+  serverUrl?: string;
+  scope?: string;
+  expiresAt?: string;
+  lastError?: string;
+  needsAuth?: boolean;
+}
+
 /** Response of `POST /api/settings/elevate`. */
 export interface SettingsElevation {
   elevatedUntil: string;

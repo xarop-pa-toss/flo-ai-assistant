@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   ChatApiError,
+  connectMCP,
+  disconnectMCP,
   elevateSettings,
+  fetchMCPStatus,
   fetchProviderSettings,
   fetchProviderUsage,
   saveProviderKey,
@@ -11,6 +14,7 @@ import {
 import { SessionExpiredError } from "../auth/session";
 import { fmt, pt } from "../ui/strings";
 import {
+  MCPSettings,
   ProviderId,
   ProviderModel,
   ProviderPlan,
@@ -26,7 +30,7 @@ export interface SettingsPanelProps {
   onSessionExpired?: () => void;
 }
 
-type Section = "model" | "usage";
+type Section = "model" | "usage" | "music";
 
 interface PanelFailure {
   code?: string;
@@ -214,6 +218,11 @@ export function SettingsPanel({
   const [section, setSection] = useState<Section>("model");
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
   const [usage, setUsage] = useState<ProviderUsage | null>(null);
+  const [mcp, setMcp] = useState<MCPSettings | null>(null);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpBusy, setMcpBusy] = useState<"connect" | "disconnect" | null>(null);
+  const [mcpNotice, setMcpNotice] = useState<string | null>(null);
+  const [mcpToken, setMcpToken] = useState(0);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [usageLoading, setUsageLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -330,6 +339,66 @@ export function SettingsPanel({
     };
   }, [open, needsElevation, section, usageToken]);
 
+  useEffect(() => {
+    if (!open || needsElevation || section !== "music") {
+      return;
+    }
+
+    // The consent tab returns to "/?mcp=connected|error". Read the coarse
+    // outcome once, then strip it so a reload does not repeat the notice.
+    const outcome = new URLSearchParams(window.location.search).get("mcp");
+    if (outcome) {
+      setMcpNotice(
+        outcome === "connected" ? pt.settings.music.connectedNotice : pt.settings.music.errorNotice
+      );
+      const url = new URL(window.location.href);
+      url.searchParams.delete("mcp");
+      window.history.replaceState({}, "", url.toString());
+    }
+
+    let cancelled = false;
+    setMcpLoading(true);
+
+    void (async () => {
+      try {
+        const data = await fetchMCPStatus();
+        if (cancelled) {
+          return;
+        }
+        setMcp(data);
+        setFailure(null);
+      } catch (err: unknown) {
+        if (cancelled) {
+          return;
+        }
+        if (err instanceof ChatApiError && err.code === "elevation_required") {
+          retryRef.current = () => setMcpToken((token) => token + 1);
+          setNeedsElevation(true);
+          setFailure(null);
+        } else if (err instanceof SessionExpiredError) {
+          setFailure({ code: err.code, message: err.message, scope: "music" });
+          onSessionExpiredRef.current?.();
+        } else if (err instanceof ChatApiError) {
+          setFailure({ code: err.code, message: err.message, scope: "music" });
+        } else {
+          setFailure({
+            message:
+              err instanceof Error ? err.message : pt.settings.fallbackError,
+            scope: "music",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setMcpLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, needsElevation, section, mcpToken]);
+
   if (!open) {
     return null;
   }
@@ -391,6 +460,76 @@ export function SettingsPanel({
         reportSettingsFailure(err, () => submitKey(key));
       } finally {
         setKeySaving(false);
+      }
+    })();
+  };
+
+  const reportMCPFailure = (err: unknown, retry: () => void) => {
+    if (err instanceof ChatApiError && err.code === "elevation_required") {
+      retryRef.current = retry;
+      setNeedsElevation(true);
+      setFailure(null);
+      return;
+    }
+    if (err instanceof SessionExpiredError) {
+      setFailure({ code: err.code, message: err.message, scope: "music" });
+      onSessionExpiredRef.current?.();
+      return;
+    }
+    setFailure({
+      message: err instanceof Error ? err.message : pt.settings.fallbackError,
+      scope: "music",
+    });
+  };
+
+  const startMCPConnect = () => {
+    setMcpBusy("connect");
+    setMcpNotice(null);
+    // Opened inside the click so the consent tab is not treated as a popup
+    // blocked by the browser.
+    const tab = window.open("about:blank", "_blank");
+    void (async () => {
+      try {
+        const url = await connectMCP();
+        if (tab) {
+          tab.location.href = url;
+          setMcpNotice(pt.settings.music.opened);
+        } else {
+          window.location.assign(url);
+        }
+        setFailure(null);
+      } catch (err: unknown) {
+        tab?.close();
+        reportMCPFailure(err, startMCPConnect);
+      } finally {
+        setMcpBusy(null);
+      }
+    })();
+  };
+
+  const dropMCPLink = () => {
+    setMcpBusy("disconnect");
+    setMcpNotice(null);
+    void (async () => {
+      try {
+        await disconnectMCP();
+        setMcp((prev) =>
+          prev
+            ? {
+                ...prev,
+                connected: false,
+                needsAuth: false,
+                scope: undefined,
+                expiresAt: undefined,
+                lastError: undefined,
+              }
+            : prev
+        );
+        setFailure(null);
+      } catch (err: unknown) {
+        reportMCPFailure(err, dropMCPLink);
+      } finally {
+        setMcpBusy(null);
       }
     })();
   };
@@ -465,7 +604,7 @@ export function SettingsPanel({
         role="group"
         aria-label={pt.settings.sectionsAria}
       >
-        {(["model", "usage"] as Section[]).map((value) => {
+        {(["model", "usage", "music"] as Section[]).map((value) => {
           const selected = value === section;
           return (
             <button
@@ -481,7 +620,9 @@ export function SettingsPanel({
             >
               {value === "model"
                 ? pt.settings.sectionModel
-                : pt.settings.sectionUsage}
+                : value === "usage"
+                  ? pt.settings.sectionUsage
+                  : pt.settings.sectionMusic}
             </button>
           );
         })}
@@ -826,6 +967,138 @@ export function SettingsPanel({
                   })}
                 </p>
               </>
+            )}
+          </>
+        )}
+
+        {!needsElevation && section === "music" && (
+          <>
+            {(mcpLoading || (!mcp && !failure)) && (
+              <p className="font-mono text-xs text-neutral-500">
+                {pt.settings.loading}
+              </p>
+            )}
+
+            {!mcpLoading && failureBlock("music")}
+
+            {!mcpLoading && failure?.scope === "music" && (
+              <button
+                type="button"
+                onClick={() => setMcpToken((token) => token + 1)}
+                className={miniButtonClass()}
+              >
+                {pt.settings.music.refresh}
+              </button>
+            )}
+
+            {!mcpLoading &&
+              (!failure || failure.scope !== "music") &&
+              mcp && (
+              <section className="space-y-3">
+                <h2 className={captionClass()}>{pt.settings.music.heading}</h2>
+                {!mcp.configured ? (
+                  <p className="font-mono text-[11px] text-neutral-500 leading-relaxed">
+                    {pt.settings.music.off}
+                  </p>
+                ) : (
+                  <>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-[11px] text-neutral-900">
+                      <dt className={captionClass()}>
+                        {pt.settings.music.endpoint}
+                      </dt>
+                      <dd className="break-words">
+                        {mcp.serverUrl ?? pt.settings.none}
+                      </dd>
+                      <dt className={captionClass()}>
+                        {pt.settings.music.state}
+                      </dt>
+                      <dd>
+                        {mcp.connected
+                          ? pt.settings.music.connected
+                          : pt.settings.music.disconnected}
+                      </dd>
+                      {mcp.scope && (
+                        <>
+                          <dt className={captionClass()}>
+                            {pt.settings.music.scope}
+                          </dt>
+                          <dd className="break-words">{mcp.scope}</dd>
+                        </>
+                      )}
+                      {mcp.expiresAt && (
+                        <>
+                          <dt className={captionClass()}>
+                            {pt.settings.music.expires}
+                          </dt>
+                          <dd>{formatOperatorTimestamp(mcp.expiresAt)}</dd>
+                        </>
+                      )}
+                    </dl>
+
+                    {mcp.needsAuth && (
+                      <p className="font-mono text-[11px] text-neutral-900 leading-relaxed">
+                        {pt.settings.music.needsAuth}
+                      </p>
+                    )}
+
+                    {mcp.lastError && (
+                      <p className="font-mono text-[10px] text-neutral-500 break-words">
+                        {pt.settings.music.lastError}: {mcp.lastError}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      {mcp.connected ? (
+                        <button
+                          type="button"
+                          onClick={dropMCPLink}
+                          disabled={mcpBusy !== null}
+                          className={miniButtonClass()}
+                        >
+                          {mcpBusy === "disconnect"
+                            ? pt.settings.music.disconnecting
+                            : pt.settings.music.disconnect}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={startMCPConnect}
+                          disabled={mcpBusy !== null}
+                          className={
+                            "font-mono text-[11px] px-2 py-1 border border-neutral-950 " +
+                            "bg-neutral-950 text-white hover:bg-neutral-800 " +
+                            "disabled:opacity-50 cursor-pointer"
+                          }
+                        >
+                          {mcpBusy === "connect"
+                            ? pt.settings.music.connecting
+                            : pt.settings.music.connect}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMcpNotice(null);
+                          setMcpToken((token) => token + 1);
+                        }}
+                        disabled={mcpBusy !== null}
+                        className={miniButtonClass()}
+                      >
+                        {pt.settings.music.refresh}
+                      </button>
+                    </div>
+
+                    {mcpNotice && (
+                      <p
+                        role="status"
+                        className="font-mono text-[10px] text-neutral-500 leading-relaxed"
+                      >
+                        {mcpNotice}
+                      </p>
+                    )}
+                  </>
+                )}
+              </section>
             )}
           </>
         )}
