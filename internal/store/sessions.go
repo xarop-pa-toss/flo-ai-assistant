@@ -10,7 +10,8 @@ import (
 
 const sessionSelect = `
 SELECT s.id, COALESCE(s.user_id, ''), COALESCE(u.role, 'guest'), s.device_id, s.mode,
-       s.expires_at, s.authorized_at, s.created_at, COALESCE(s.admin_elevated_at, '')
+       s.expires_at, s.authorized_at, s.created_at, COALESCE(s.admin_elevated_at, ''),
+       COALESCE(u.is_admin, 0)
 FROM sessions s
 LEFT JOIN users u ON u.id = s.user_id`
 
@@ -44,10 +45,11 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var (
 		sess                                       Session
 		expiresAt, authorizedAt, created, elevated string
+		admin                                      int
 	)
 	if err := row.Scan(
 		&sess.ID, &sess.UserID, &sess.Role, &sess.DeviceID, &sess.Mode,
-		&expiresAt, &authorizedAt, &created, &elevated,
+		&expiresAt, &authorizedAt, &created, &elevated, &admin,
 	); err != nil {
 		return Session{}, err
 	}
@@ -65,7 +67,9 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 		if sess.ElevatedAt, err = parseTime(elevated); err != nil {
 			return Session{}, err
 		}
+		sess.AdminElevatedAt = sess.ElevatedAt
 	}
+	sess.Admin = admin == 1
 	return sess, nil
 }
 
@@ -108,7 +112,26 @@ func (s *Store) SessionForUserDevice(ctx context.Context, userID, deviceID, mode
 	return sess, nil
 }
 
-// SetSessionElevatedAt records when the owner unlocked the settings panel.
+// ClearSessionElevatedAt drops the session's admin elevation without ending
+// the session.
+func (s *Store) ClearSessionElevatedAt(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE sessions SET admin_elevated_at = '' WHERE id = ?`, id,
+	)
+	if err != nil {
+		return fmt.Errorf("clear session elevation: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count cleared sessions: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetSessionElevatedAt records when the owner unlocked the admin console.
 func (s *Store) SetSessionElevatedAt(ctx context.Context, id string, at time.Time) error {
 	res, err := s.db.ExecContext(
 		ctx,

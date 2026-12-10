@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS users (
 	id TEXT PRIMARY KEY,
 	display_name TEXT NOT NULL,
 	role TEXT NOT NULL,
-	pin_hash TEXT NOT NULL
+	pin_hash TEXT NOT NULL,
+	is_admin INTEGER NOT NULL DEFAULT 0,
+	admin_pin_hash TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -123,9 +125,9 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS app_settings (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL,
-	dtype TEXT NOT NULL DEFAULT 'string',
+	dtype TEXT NOT NULL,
 	updated_by TEXT NOT NULL DEFAULT '',
-	updated_at TEXT NOT NULL DEFAULT ''
+	updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS provider_usage (
@@ -136,6 +138,20 @@ CREATE TABLE IF NOT EXISTS provider_usage (
 	cost_usd REAL NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS admin_audit (
+	id              TEXT PRIMARY KEY,
+	actor_user_id   TEXT NOT NULL,
+	actor_device_id TEXT NOT NULL,
+	action          TEXT NOT NULL,
+	target_kind     TEXT NOT NULL,
+	target_id       TEXT NOT NULL,
+	outcome         TEXT NOT NULL,
+	detail          TEXT NOT NULL DEFAULT '{}',
+	request_id      TEXT NOT NULL,
+	created_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_user_device ON sessions(user_id, device_id, mode);
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
@@ -230,10 +246,10 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if _, err := db.ExecContext(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("migrate schema: %w", err)
 	}
-	if err := migrateSessionElevation(ctx, db); err != nil {
+	if err := migrateConversationDays(ctx, db); err != nil {
 		return err
 	}
-	if err := migrateConversationDays(ctx, db); err != nil {
+	if err := migrateAdminColumns(ctx, db); err != nil {
 		return err
 	}
 	return nil
@@ -299,21 +315,100 @@ func migrateAppSettings(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-// migrateSessionElevation adds the admin elevation timestamp to an existing
-// sessions table. A missing table is skipped: schemaSQL creates it with the
-// column already in place.
-func migrateSessionElevation(ctx context.Context, db *sql.DB) error {
-	columns, err := tableColumns(ctx, db, "sessions")
+// migrateAdminColumns adds the admin capability columns to an existing
+// database. CREATE TABLE IF NOT EXISTS never alters a table, so every column
+// added after the first release needs an explicit migrator. The whole set runs
+// in one transaction because SQLite serializes writers and a half-added admin
+// surface is worse than no admin surface. A missing table is skipped:
+// schemaSQL creates the columns for fresh databases.
+func migrateAdminColumns(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin admin migration: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	hasUsers, err := tableColumnsTx(ctx, tx, "users")
 	if err != nil {
 		return err
 	}
-	if len(columns) == 0 || columns["admin_elevated_at"] {
-		return nil
+	hasSessions, err := tableColumnsTx(ctx, tx, "sessions")
+	if err != nil {
+		return err
 	}
-	if _, err := db.ExecContext(ctx, `ALTER TABLE sessions ADD COLUMN admin_elevated_at TEXT NOT NULL DEFAULT ''`); err != nil {
-		return fmt.Errorf("add sessions.admin_elevated_at: %w", err)
+
+	additions := []struct {
+		table  string
+		exists map[string]bool
+		name   string
+		ddl    string
+	}{
+		{"users", hasUsers, "is_admin", "is_admin INTEGER NOT NULL DEFAULT 0"},
+		{"users", hasUsers, "admin_pin_hash", "admin_pin_hash TEXT NOT NULL DEFAULT ''"},
+		{"sessions", hasSessions, "admin_elevated_at", "admin_elevated_at TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, add := range additions {
+		if len(add.exists) == 0 || add.exists[add.name] {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE "+add.table+" ADD COLUMN "+add.ddl); err != nil {
+			return fmt.Errorf("add %s.%s: %w", add.table, add.name, err)
+		}
+	}
+
+	// First upgrade: make the single owner row the admin. A household with
+	// zero or several owners is left untouched rather than guessing. No admin
+	// PIN is invented, so elevation stays impossible until one is set.
+	if len(hasUsers) > 0 {
+		var owners int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM users WHERE role = 'owner'`,
+		).Scan(&owners); err != nil {
+			return fmt.Errorf("count owners: %w", err)
+		}
+		if owners == 1 {
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE users SET is_admin = 1
+				 WHERE id = (SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1)`,
+			); err != nil {
+				return fmt.Errorf("backfill is_admin: %w", err)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit admin migration: %w", err)
 	}
 	return nil
+}
+
+// tableColumnsTx is tableColumns for a transaction-scoped connection.
+func tableColumnsTx(ctx context.Context, tx *sql.Tx, table string) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return nil, fmt.Errorf("inspect %s schema: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notnull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			return nil, fmt.Errorf("scan %s schema: %w", table, err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate %s schema: %w", table, err)
+	}
+	return columns, nil
 }
 
 // migrateUsageEvents upgrades the Phase 2 usage_events table in place. The

@@ -9,6 +9,11 @@ const (
 
 	ModeDialogue = "dialogue"
 	ModeOpen     = "open"
+
+	// AdminElevationTTL is the compiled default admin elevation window. It is
+	// deliberately shorter than the session TTL because admin is a separate,
+	// narrower authority than being logged in.
+	AdminElevationTTL = 10 * time.Minute
 )
 
 // AuthSession represents an authenticated or guest session bound to a device.
@@ -27,6 +32,12 @@ type AuthSession struct {
 	// ElevatedAt is when the owner last re-entered their PIN for the settings
 	// panel. It is never serialized to JavaScript.
 	ElevatedAt time.Time `json:"-"`
+	// Admin is the users.is_admin capability. It is not a role: an admin still
+	// has an ordinary owner/wife role for tools and history.
+	Admin bool `json:"admin"`
+	// AdminElevatedAt is when the admin PIN was last accepted. It is never
+	// serialized to JavaScript.
+	AdminElevatedAt time.Time `json:"-"`
 }
 
 // Allows reports whether the session is permitted to perform an action at the
@@ -68,4 +79,25 @@ func (s AuthSession) AllowsElevated(ttl time.Duration, now time.Time) bool {
 		return false
 	}
 	return now.Before(s.ElevatedAt.Add(ttl))
+}
+
+// AllowsAdmin reports whether this session may administer the household. It is
+// independent of Allows(private): admin is a separate authority with its own
+// PIN and a shorter window, and it still requires an unexpired session.
+func (s AuthSession) AllowsAdmin(now time.Time) bool {
+	return s.AllowsAdminWithin(AdminElevationTTL, now)
+}
+
+// AllowsAdminWithin is AllowsAdmin with an explicit elevation TTL, used by the
+// HTTP layer when the household policy row overrides the compiled default.
+func (s AuthSession) AllowsAdminWithin(ttl time.Duration, now time.Time) bool {
+	// Admin is owner-only by policy; a guest or wife row with a stray
+	// is_admin flag still cannot administer the household.
+	if s.Role != RoleOwner || !s.Admin || ttl <= 0 || s.AdminElevatedAt.IsZero() {
+		return false
+	}
+	if now.Before(s.AdminElevatedAt) {
+		return false
+	}
+	return now.Before(s.AdminElevatedAt.Add(ttl)) && now.Before(s.ExpiresAt)
 }

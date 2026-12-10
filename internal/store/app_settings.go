@@ -115,3 +115,99 @@ func (s *Store) ProviderUsageSince(ctx context.Context, since time.Time) ([]Prov
 	}
 	return out, nil
 }
+
+// AppSetting is one deployment-wide settings row. The value is the raw stored
+// representation; interpretation belongs to internal/config.
+type AppSetting struct {
+	Key       string
+	Value     string
+	DType     string
+	UpdatedBy string
+	UpdatedAt string
+}
+
+// ListAppSettings returns every deployment-wide row. The resolver caches this
+// view; callers must not treat it as a live stream.
+func (s *Store) ListAppSettings(ctx context.Context) ([]AppSetting, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT key, value, dtype, updated_by, updated_at FROM app_settings ORDER BY key`)
+	if err != nil {
+		return nil, fmt.Errorf("list app settings: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var settings []AppSetting
+	for rows.Next() {
+		var row AppSetting
+		if err := rows.Scan(&row.Key, &row.Value, &row.DType, &row.UpdatedBy, &row.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan app setting: %w", err)
+		}
+		settings = append(settings, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate app settings: %w", err)
+	}
+	return settings, nil
+}
+
+// AppSettingUpdate is one validated settings write.
+type AppSettingUpdate struct {
+	Key   string
+	Value string
+	DType string
+}
+
+// ApplyAppSettings writes every update and the audit row in one transaction.
+// A settings PATCH is all-or-nothing: a failure leaves the previous values in
+// place and leaves no audit row claiming success.
+func (s *Store) ApplyAppSettings(ctx context.Context, updates []AppSettingUpdate, audit AdminAudit) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin settings update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	updatedAt := formatTime(time.Now().UTC())
+	for _, update := range updates {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO app_settings (key, value, dtype, updated_by, updated_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET
+			   value = excluded.value,
+			   dtype = excluded.dtype,
+			   updated_by = excluded.updated_by,
+			   updated_at = excluded.updated_at`,
+			update.Key, update.Value, update.DType, audit.ActorUserID, updatedAt,
+		); err != nil {
+			return fmt.Errorf("update app setting %s: %w", update.Key, err)
+		}
+	}
+	if err := appendAdminAuditTx(ctx, tx, audit); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit settings update: %w", err)
+	}
+	return nil
+}
+
+// DeleteAppSettingAudited removes one row and records the reset in the same
+// transaction. Missing rows are not an error, matching DeleteAppSetting.
+func (s *Store) DeleteAppSettingAudited(ctx context.Context, key string, audit AdminAudit) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin setting reset: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_settings WHERE key = ?`, key); err != nil {
+		return fmt.Errorf("delete app setting: %w", err)
+	}
+	if err := appendAdminAuditTx(ctx, tx, audit); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit setting reset: %w", err)
+	}
+	return nil
+}

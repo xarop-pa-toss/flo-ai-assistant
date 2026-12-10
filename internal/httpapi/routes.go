@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
@@ -113,21 +114,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.POST("/api/tools", deps.Auth.RequireSession(), NewToolsHandler(deps.Tools, deps.Telemetry))
 		r.POST("/api/tools/confirm", deps.Auth.RequireSession(), NewToolConfirmHandler(deps.Tools, deps.Telemetry))
 
-		// Owner settings. Every route requires a live session, the owner role,
-		// and a PIN elevation no older than FLO_ADMIN_ELEVATION_TTL. Unlock
-		// itself is owner-only but cannot require elevation (it grants it).
-		if deps.ProviderSettings != nil {
-			settings := NewProviderSettingsHandlers(cfg, deps.Store, deps.ProviderSettings)
-			r.POST("/api/settings/elevate", deps.Auth.RequireSession(), RequireOwner(), settings.Elevate)
-			r.GET("/api/settings/provider", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.GetProvider)
-			r.PUT("/api/settings/provider/key", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.SetProviderKey)
-			r.PATCH("/api/settings/provider", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.PatchProvider)
-			r.GET("/api/settings/usage", deps.Auth.RequireSession(), RequireOwner(), settings.RequireElevation(), settings.GetUsage)
-		} else {
-			for _, route := range settingsRouteFallbacks() {
-				route(r)
-			}
-		}
+		registerAdminRoutes(r, deps)
 	} else {
 		r.POST("/api/chat", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
@@ -141,9 +128,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/telemetry/summary", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
 		})
-		for _, route := range settingsRouteFallbacks() {
-			route(r)
-		}
+		registerAdminRoutes(r, deps)
 	}
 
 	liveAuth := deps.LiveAuth
@@ -174,18 +159,72 @@ func isAPIPath(p string) bool {
 	return p == "/api" || strings.HasPrefix(p, "/api/")
 }
 
-// settingsRouteFallbacks registers the owner settings paths when provider
-// wiring is absent, so they answer a typed 503 instead of the generic 404.
-func settingsRouteFallbacks() []func(*gin.Engine) {
-	paths := []struct {
-		method string
-		path   string
-	}{
-		{http.MethodPost, "/api/settings/elevate"},
-		{http.MethodGet, "/api/settings/provider"},
-		{http.MethodPut, "/api/settings/provider/key"},
-		{http.MethodPatch, "/api/settings/provider"},
-		{http.MethodGet, "/api/settings/usage"},
+// registerAdminRoutes wires the admin console foundation. A router built
+// without auth or a store still owns these paths, answering a typed 503 rather
+// than falling through to the generic 404: an operator must be able to tell
+// "not configured" from "route missing".
+func registerAdminRoutes(r *gin.Engine, deps RouterDeps) {
+	paths := adminRoutePaths()
+	if deps.Auth == nil || deps.Store == nil {
+		for _, route := range paths {
+			path := route
+			r.Handle(path.method, path.path, func(c *gin.Context) {
+				writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
+			})
+		}
+		return
+	}
+
+	handlers := NewAdminHandlers(deps.Store, nil, nil, deps.AdminNow)
+	requireSession := deps.Auth.RequireSession()
+
+	r.POST("/api/admin/elevate", requireSession, RequireAdmin(), handlers.Elevate)
+	r.POST("/api/admin/lock", requireSession, RequireAdmin(), handlers.Lock)
+	r.GET("/api/admin/config", requireSession, RequireAdmin(), handlers.Config)
+	r.PATCH("/api/admin/settings", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), handlers.PatchSettings)
+	r.POST("/api/admin/settings/:key/reset", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), handlers.ResetSetting)
+	r.GET("/api/admin/audit", requireSession, RequireAdmin(), handlers.Audit)
+
+	// The former /api/settings surface, absorbed under the admin prefix. The
+	// handlers are unchanged; only the gate and the paths moved.
+	if deps.ProviderSettings != nil {
+		settings := NewProviderSettingsHandlers(config.Config{AdminElevationTTL: auth.AdminElevationTTL}, deps.Store, deps.ProviderSettings)
+		r.GET("/api/admin/provider", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), settings.GetProvider)
+		r.PUT("/api/admin/provider/key", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), settings.SetProviderKey)
+		r.PATCH("/api/admin/provider", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), settings.PatchProvider)
+		r.GET("/api/admin/usage", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), settings.GetUsage)
+	} else {
+		for _, route := range adminProviderFallbacks() {
+			route(r)
+		}
+	}
+}
+
+type adminRoute struct{ method, path string }
+
+func adminRoutePaths() []adminRoute {
+	return []adminRoute{
+		{http.MethodPost, "/api/admin/elevate"},
+		{http.MethodPost, "/api/admin/lock"},
+		{http.MethodGet, "/api/admin/config"},
+		{http.MethodPatch, "/api/admin/settings"},
+		{http.MethodPost, "/api/admin/settings/:key/reset"},
+		{http.MethodGet, "/api/admin/audit"},
+		{http.MethodGet, "/api/admin/provider"},
+		{http.MethodPut, "/api/admin/provider/key"},
+		{http.MethodPatch, "/api/admin/provider"},
+		{http.MethodGet, "/api/admin/usage"},
+	}
+}
+
+// adminProviderFallbacks keeps the provider paths typed when provider wiring is
+// absent.
+func adminProviderFallbacks() []func(*gin.Engine) {
+	paths := []adminRoute{
+		{http.MethodGet, "/api/admin/provider"},
+		{http.MethodPut, "/api/admin/provider/key"},
+		{http.MethodPatch, "/api/admin/provider"},
+		{http.MethodGet, "/api/admin/usage"},
 	}
 	routes := make([]func(*gin.Engine), 0, len(paths))
 	for _, path := range paths {

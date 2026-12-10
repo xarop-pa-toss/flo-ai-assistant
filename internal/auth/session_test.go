@@ -196,7 +196,7 @@ func TestAuthSessionJSONContract(t *testing.T) {
 		t.Fatalf("marshal failed: %v", err)
 	}
 
-	want := `{"userId":"u_owner","role":"owner","deviceId":"dev_1","mode":"open","expiresAt":"2026-12-02T13:00:00Z","authorizedAt":"2026-12-02T12:00:00Z"}`
+	want := `{"userId":"u_owner","role":"owner","deviceId":"dev_1","mode":"open","expiresAt":"2026-12-02T13:00:00Z","authorizedAt":"2026-12-02T12:00:00Z","admin":false}`
 	if string(raw) != want {
 		t.Fatalf("json = %s, want %s", string(raw), want)
 	}
@@ -267,5 +267,45 @@ func TestAllowsElevated(t *testing.T) {
 		if got := tc.sess.AllowsElevated(tc.ttl, tc.now); got != tc.allow {
 			t.Errorf("%s: AllowsElevated = %v, want %v", tc.name, got, tc.allow)
 		}
+	}
+}
+
+func TestAllowsAdminRequiresCapabilityAndFreshElevation(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	base := AuthSession{
+		UserID:          "u_owner",
+		Role:            RoleOwner,
+		ExpiresAt:       now.Add(time.Hour),
+		Admin:           true,
+		AdminElevatedAt: now.Add(-time.Minute),
+	}
+	if !base.AllowsAdmin(now) {
+		t.Fatal("fresh admin elevation should allow admin")
+	}
+	if base.AllowsAdminWithin(0, now) {
+		t.Fatal("zero ttl must never allow admin")
+	}
+	if base.AllowsAdminWithin(time.Minute, now.Add(time.Second)) {
+		t.Fatal("elevation past its ttl must not allow admin")
+	}
+	notAdmin := base
+	notAdmin.Admin = false
+	if notAdmin.AllowsAdmin(now) {
+		t.Fatal("session without the admin capability must not allow admin")
+	}
+	notElevated := base
+	notElevated.AdminElevatedAt = time.Time{}
+	if notElevated.AllowsAdmin(now) {
+		t.Fatal("zero AdminElevatedAt must never allow admin")
+	}
+	expired := base
+	expired.ExpiresAt = now.Add(-time.Second)
+	if expired.AllowsAdmin(now) {
+		t.Fatal("expired session must not allow admin")
+	}
+	guest := base
+	guest.Role = RoleGuest
+	if guest.AllowsAdmin(now) {
+		t.Fatal("guest session must never allow admin")
 	}
 }

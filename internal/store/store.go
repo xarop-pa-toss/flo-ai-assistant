@@ -34,6 +34,12 @@ type User struct {
 	DisplayName string
 	Role        string
 	PINHash     string
+	// Admin grants the admin-console capability. It is a capability, not a
+	// role: role switches in the auth and tool layers must keep working.
+	Admin bool
+	// AdminPINHash is a separate secret from PINHash. Empty means the account
+	// has no admin PIN, so elevation is impossible (fail closed).
+	AdminPINHash string
 }
 
 // Session is a persisted authorization row. UserID is empty for guests.
@@ -49,6 +55,13 @@ type Session struct {
 	// ElevatedAt is when the owner last re-entered their PIN to unlock the
 	// settings panel. Zero means the session is not elevated.
 	ElevatedAt time.Time
+	// AdminElevatedAt is the admin-console elevation timestamp. It shares the
+	// same column as ElevatedAt because there is one unlock and one TTL, but it
+	// is carried separately so AllowsAdmin never depends on role alone.
+	AdminElevatedAt time.Time
+	// Admin mirrors users.is_admin for the session's account. Guests have no
+	// users row, so it stays false by construction.
+	Admin bool
 }
 
 // Conversation is a per-user history container.

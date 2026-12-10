@@ -158,14 +158,16 @@ func validateSessionID(ctx context.Context, st *store.Store, id, deviceID string
 		return auth.AuthSession{}, errDeviceMismatch
 	}
 	return auth.AuthSession{
-		ID:           row.ID,
-		UserID:       row.UserID,
-		Role:         row.Role,
-		DeviceID:     row.DeviceID,
-		Mode:         row.Mode,
-		ExpiresAt:    row.ExpiresAt,
-		AuthorizedAt: row.AuthorizedAt,
-		ElevatedAt:   row.ElevatedAt,
+		ID:              row.ID,
+		UserID:          row.UserID,
+		Role:            row.Role,
+		DeviceID:        row.DeviceID,
+		Mode:            row.Mode,
+		ExpiresAt:       row.ExpiresAt,
+		AuthorizedAt:    row.AuthorizedAt,
+		ElevatedAt:      row.ElevatedAt,
+		Admin:           row.Admin,
+		AdminElevatedAt: row.AdminElevatedAt,
 	}, nil
 }
 

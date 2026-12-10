@@ -44,6 +44,9 @@ type settingsEnv struct {
 	store  *store.Store
 	fake   *fakeProviderClient
 	clock  time.Time
+	// adminNow, when set, drives the admin console clock. It is read through a
+	// closure so a test can install it after the router is built.
+	adminNow func() time.Time
 	// devices maps a session cookie value to the device id the session is
 	// bound to; every authenticated request must echo it.
 	devices map[string]string
@@ -80,6 +83,20 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 		}
 	}
 
+	// The owner is the admin capability holder in these fixtures, and the admin
+	// PIN is deliberately the same test value as the login PIN only because the
+	// settings tests care about the gate, not the secret split.
+	adminHash, err := auth.HashPIN("482196")
+	if err != nil {
+		t.Fatalf("hash admin pin: %v", err)
+	}
+	if err := repo.SetUserAdmin(ctx, "u_owner", true); err != nil {
+		t.Fatalf("grant admin: %v", err)
+	}
+	if err := repo.SetAdminPINHash(ctx, "u_owner", adminHash); err != nil {
+		t.Fatalf("set admin pin: %v", err)
+	}
+
 	fake := &fakeProviderClient{
 		models: []opencode.Model{
 			{
@@ -110,6 +127,12 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 		Conversations:    conversation.New(repo),
 		ChatClient:       &testutil.FakeChatClient{Reply: "ok"},
 		ProviderSettings: settings,
+		AdminNow: func() time.Time {
+			if env.adminNow != nil {
+				return env.adminNow()
+			}
+			return time.Now()
+		},
 	})
 	env.router = router
 	return env
@@ -166,7 +189,7 @@ func (e *settingsEnv) guest() *http.Cookie {
 
 func (e *settingsEnv) elevate(cookie *http.Cookie, pin string) *httptest.ResponseRecorder {
 	e.t.Helper()
-	return e.request(http.MethodPost, "/api/settings/elevate", map[string]string{"pin": pin}, cookie)
+	return e.request(http.MethodPost, "/api/admin/elevate", map[string]string{"pin": pin}, cookie)
 }
 
 func (e *settingsEnv) ownerCookie() *http.Cookie {
@@ -175,7 +198,7 @@ func (e *settingsEnv) ownerCookie() *http.Cookie {
 
 func (e *settingsEnv) elevatedOwner() *http.Cookie {
 	cookie := e.ownerCookie()
-	if rec := e.elevate(cookie, "4821"); rec.Code != http.StatusOK {
+	if rec := e.elevate(cookie, "482196"); rec.Code != http.StatusOK {
 		e.t.Fatalf("elevate status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	return cookie
@@ -194,11 +217,11 @@ func TestSettingsRoutesUnavailableWithoutProviderSettings(t *testing.T) {
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{})
 
 	cases := []struct{ method, path string }{
-		{http.MethodPost, "/api/settings/elevate"},
-		{http.MethodGet, "/api/settings/provider"},
-		{http.MethodPut, "/api/settings/provider/key"},
-		{http.MethodPatch, "/api/settings/provider"},
-		{http.MethodGet, "/api/settings/usage"},
+		{http.MethodPost, "/api/admin/elevate"},
+		{http.MethodGet, "/api/admin/provider"},
+		{http.MethodPut, "/api/admin/provider/key"},
+		{http.MethodPatch, "/api/admin/provider"},
+		{http.MethodGet, "/api/admin/usage"},
 	}
 	for _, tc := range cases {
 		rec := httptest.NewRecorder()
@@ -207,8 +230,8 @@ func TestSettingsRoutesUnavailableWithoutProviderSettings(t *testing.T) {
 			t.Errorf("%s %s status = %d, want 503", tc.method, tc.path, rec.Code)
 			continue
 		}
-		if body := decodeAPIError(t, rec); body.Error.Code != "provider_unavailable" {
-			t.Errorf("%s %s code = %q, want provider_unavailable", tc.method, tc.path, body.Error.Code)
+		if body := decodeAPIError(t, rec); body.Error.Code != "auth_unavailable" {
+			t.Errorf("%s %s code = %q, want auth_unavailable", tc.method, tc.path, body.Error.Code)
 		}
 	}
 }
@@ -217,7 +240,7 @@ func TestSettingsAuthMatrix(t *testing.T) {
 	env := newSettingsEnv(t)
 
 	// No cookie.
-	rec := env.request(http.MethodGet, "/api/settings/provider", nil, nil)
+	rec := env.request(http.MethodGet, "/api/admin/provider", nil, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous status = %d, want 401", rec.Code)
 	}
@@ -231,8 +254,8 @@ func TestSettingsAuthMatrix(t *testing.T) {
 		"guest": env.guest(),
 	} {
 		for _, path := range []string{
-			"/api/settings/provider",
-			"/api/settings/usage",
+			"/api/admin/provider",
+			"/api/admin/usage",
 		} {
 			rec := env.request(http.MethodGet, path, nil, cookie)
 			if rec.Code != http.StatusForbidden {
@@ -243,7 +266,7 @@ func TestSettingsAuthMatrix(t *testing.T) {
 				t.Errorf("%s GET %s code = %q, want admin_forbidden", name, path, body.Error.Code)
 			}
 		}
-		if rec := env.elevate(cookie, "4821"); rec.Code != http.StatusForbidden {
+		if rec := env.elevate(cookie, "482196"); rec.Code != http.StatusForbidden {
 			t.Errorf("%s elevate status = %d, want 403", name, rec.Code)
 		}
 	}
@@ -251,8 +274,8 @@ func TestSettingsAuthMatrix(t *testing.T) {
 	// Owner without elevation is forbidden on every data route.
 	owner := env.ownerCookie()
 	for _, path := range []string{
-		"/api/settings/provider",
-		"/api/settings/usage",
+		"/api/admin/provider",
+		"/api/admin/usage",
 	} {
 		rec := env.request(http.MethodGet, path, nil, owner)
 		if rec.Code != http.StatusForbidden {
@@ -263,28 +286,28 @@ func TestSettingsAuthMatrix(t *testing.T) {
 			t.Errorf("unelevated GET %s code = %q, want elevation_required", path, body.Error.Code)
 		}
 	}
-	rec = env.request(http.MethodPatch, "/api/settings/provider", map[string]string{"plan": "go-plus"}, owner)
+	rec = env.request(http.MethodPatch, "/api/admin/provider", map[string]string{"plan": "go-plus"}, owner)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("unelevated PATCH status = %d, want 403", rec.Code)
 	}
-	rec = env.request(http.MethodPut, "/api/settings/provider/key", map[string]string{"key": "sk-x"}, owner)
+	rec = env.request(http.MethodPut, "/api/admin/provider/key", map[string]string{"key": "sk-x"}, owner)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("unelevated PUT key status = %d, want 403", rec.Code)
 	}
 
 	// Wrong PIN does not elevate.
-	if rec := env.elevate(owner, "0000"); rec.Code != http.StatusUnauthorized {
+	if rec := env.elevate(owner, "000000"); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong PIN status = %d, want 401", rec.Code)
-	} else if body := decodeAPIError(t, rec); body.Error.Code != "invalid_pin" {
-		t.Errorf("wrong PIN code = %q, want invalid_pin", body.Error.Code)
+	} else if body := decodeAPIError(t, rec); body.Error.Code != "invalid_admin_pin" {
+		t.Errorf("wrong PIN code = %q, want invalid_admin_pin", body.Error.Code)
 	}
-	if rec := env.request(http.MethodGet, "/api/settings/provider", nil, owner); rec.Code != http.StatusForbidden {
+	if rec := env.request(http.MethodGet, "/api/admin/provider", nil, owner); rec.Code != http.StatusForbidden {
 		t.Errorf("GET after wrong PIN status = %d, want 403", rec.Code)
 	}
 
 	// Correct PIN elevates for the configured TTL.
 	before := time.Now()
-	rec = env.elevate(owner, "4821")
+	rec = env.elevate(owner, "482196")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("elevate status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -294,12 +317,12 @@ func TestSettingsAuthMatrix(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &elevated); err != nil {
 		t.Fatalf("decode elevate body: %v", err)
 	}
-	wantUntil := before.Add(env.cfg.AdminElevationTTL)
+	wantUntil := before.Add(10 * time.Minute)
 	if elevated.ElevatedUntil.Before(wantUntil.Add(-time.Minute)) || elevated.ElevatedUntil.After(wantUntil.Add(time.Minute)) {
 		t.Errorf("elevatedUntil = %s, want within a minute of %s", elevated.ElevatedUntil, wantUntil)
 	}
 
-	rec = env.request(http.MethodGet, "/api/settings/provider", nil, owner)
+	rec = env.request(http.MethodGet, "/api/admin/provider", nil, owner)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("elevated GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -309,7 +332,7 @@ func TestProviderSnapshotShape(t *testing.T) {
 	env := newSettingsEnv(t)
 	owner := env.elevatedOwner()
 
-	rec := env.request(http.MethodGet, "/api/settings/provider", nil, owner)
+	rec := env.request(http.MethodGet, "/api/admin/provider", nil, owner)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET provider status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -360,7 +383,7 @@ func TestProviderKeyNeverEchoed(t *testing.T) {
 	owner := env.elevatedOwner()
 
 	const secret = "sk-opencode-super-secret-1234"
-	rec := env.request(http.MethodPut, "/api/settings/provider/key", map[string]string{"key": secret}, owner)
+	rec := env.request(http.MethodPut, "/api/admin/provider/key", map[string]string{"key": secret}, owner)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT key status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -377,7 +400,7 @@ func TestProviderKeyNeverEchoed(t *testing.T) {
 		t.Error("keyConfigured = false after a successful PUT")
 	}
 
-	rec = env.request(http.MethodGet, "/api/settings/provider", nil, owner)
+	rec = env.request(http.MethodGet, "/api/admin/provider", nil, owner)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET provider status = %d", rec.Code)
 	}
@@ -395,7 +418,7 @@ func TestProviderKeyNeverEchoed(t *testing.T) {
 	}
 
 	// Empty key is rejected without touching the stored one.
-	rec = env.request(http.MethodPut, "/api/settings/provider/key", map[string]string{"key": "   "}, owner)
+	rec = env.request(http.MethodPut, "/api/admin/provider/key", map[string]string{"key": "   "}, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty key status = %d, want 400", rec.Code)
 	}
@@ -405,7 +428,7 @@ func TestProviderPatchValidation(t *testing.T) {
 	env := newSettingsEnv(t)
 	owner := env.elevatedOwner()
 
-	rec := env.request(http.MethodPatch, "/api/settings/provider", map[string]string{"modelChat": "ghost"}, owner)
+	rec := env.request(http.MethodPatch, "/api/admin/provider", map[string]string{"modelChat": "ghost"}, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown model status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -413,12 +436,12 @@ func TestProviderPatchValidation(t *testing.T) {
 		t.Errorf("unknown model code = %q, want unknown_model", body.Error.Code)
 	}
 
-	rec = env.request(http.MethodPatch, "/api/settings/provider", map[string]string{"modelChat": "no-tools"}, owner)
+	rec = env.request(http.MethodPatch, "/api/admin/provider", map[string]string{"modelChat": "no-tools"}, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("chat model without tools status = %d", rec.Code)
 	}
 
-	rec = env.request(http.MethodPatch, "/api/settings/provider", map[string]string{"plan": "go-ultra"}, owner)
+	rec = env.request(http.MethodPatch, "/api/admin/provider", map[string]string{"plan": "go-ultra"}, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad plan status = %d", rec.Code)
 	}
@@ -426,12 +449,12 @@ func TestProviderPatchValidation(t *testing.T) {
 		t.Errorf("bad plan code = %q, want invalid_setting", body.Error.Code)
 	}
 
-	rec = env.request(http.MethodPatch, "/api/settings/provider", map[string]string{"provider": "openai"}, owner)
+	rec = env.request(http.MethodPatch, "/api/admin/provider", map[string]string{"provider": "openai"}, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad provider status = %d", rec.Code)
 	}
 
-	rec = env.request(http.MethodPatch, "/api/settings/provider", map[string]any{
+	rec = env.request(http.MethodPatch, "/api/admin/provider", map[string]any{
 		"modelChat":  "alpha",
 		"modelGuest": "no-tools",
 		"plan":       "go-plus",
@@ -463,7 +486,7 @@ func TestSettingsUsageRoute(t *testing.T) {
 	env := newSettingsEnv(t)
 	owner := env.elevatedOwner()
 
-	rec := env.request(http.MethodGet, "/api/settings/usage?days=30", nil, owner)
+	rec := env.request(http.MethodGet, "/api/admin/usage?days=30", nil, owner)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("usage status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -495,11 +518,11 @@ func TestSettingsUsageRoute(t *testing.T) {
 		t.Errorf("fiveHour/week limits = %v/%v", report.Windows.FiveHour.Limit, report.Windows.Week.Limit)
 	}
 
-	rec = env.request(http.MethodGet, "/api/settings/usage?days=999", nil, owner)
+	rec = env.request(http.MethodGet, "/api/admin/usage?days=999", nil, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("days=999 status = %d, want 400", rec.Code)
 	}
-	rec = env.request(http.MethodGet, "/api/settings/usage?days=abc", nil, owner)
+	rec = env.request(http.MethodGet, "/api/admin/usage?days=abc", nil, owner)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("days=abc status = %d, want 400", rec.Code)
 	}
@@ -510,7 +533,7 @@ func TestElevationExpiresAndUsesItsOwnLimiter(t *testing.T) {
 	owner := env.ownerCookie()
 
 	// Backdate the elevation past the TTL instead of sleeping.
-	if rec := env.elevate(owner, "4821"); rec.Code != http.StatusOK {
+	if rec := env.elevate(owner, "482196"); rec.Code != http.StatusOK {
 		t.Fatalf("elevate status = %d", rec.Code)
 	}
 	var sessionID string
@@ -522,7 +545,7 @@ func TestElevationExpiresAndUsesItsOwnLimiter(t *testing.T) {
 	if err := env.store.SetSessionElevatedAt(context.Background(), sessionID, time.Now().Add(-16*time.Minute)); err != nil {
 		t.Fatalf("backdate elevation: %v", err)
 	}
-	rec := env.request(http.MethodGet, "/api/settings/provider", nil, owner)
+	rec := env.request(http.MethodGet, "/api/admin/provider", nil, owner)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expired elevation status = %d, want 403", rec.Code)
 	}
@@ -532,11 +555,11 @@ func TestElevationExpiresAndUsesItsOwnLimiter(t *testing.T) {
 
 	// Exhaust the elevate bucket; login must still work.
 	for i := 0; i < 5; i++ {
-		if rec := env.elevate(owner, "0000"); rec.Code != http.StatusUnauthorized {
+		if rec := env.elevate(owner, "000000"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d status = %d, want 401", i+1, rec.Code)
 		}
 	}
-	if rec := env.elevate(owner, "4821"); rec.Code != http.StatusTooManyRequests {
+	if rec := env.elevate(owner, "482196"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("locked elevate status = %d, want 429", rec.Code)
 	}
 	rec = env.request(http.MethodPost, "/api/auth/pin", map[string]string{
