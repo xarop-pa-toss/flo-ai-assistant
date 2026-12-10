@@ -18,6 +18,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
@@ -75,6 +76,9 @@ type RouterDeps struct {
 	// MusicRadio is the live Portuguese station catalogue. A nil value simply
 	// omits radio-pt-* sources from /api/music/sources.
 	MusicRadio *radioplaylist.Catalogue
+	// Soulbeet is the household music server link. Nil means the integration
+	// is not configured on this deployment.
+	Soulbeet *mcp.Service
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

@@ -580,6 +580,7 @@ func policyDefinitions() []*definition {
 		{key: "FLO_RETENTION_INTERVAL", env: "FLO_RETENTION_INTERVAL", class: ClassRestart, kind: KindString, def: "24h"},
 		{key: "FLO_SEARCH_MODEL", env: "FLO_SEARCH_MODEL", class: ClassRestart, kind: KindString, def: DefaultSearchModel, pattern: modelPattern},
 		{key: "FLO_IMAGE_MODEL", env: "FLO_IMAGE_MODEL", class: ClassRestart, kind: KindString, def: DefaultImageModel, pattern: modelPattern},
+		{key: "FLO_SOULBEET_MCP_URL", env: "FLO_SOULBEET_MCP_URL", class: ClassRestart, kind: KindString, def: ""},
 
 		{key: "FLO_DATA_KEY", env: "FLO_DATA_KEY", class: ClassAdmin, kind: KindString, def: "", secret: true},
 		{key: "GEMINI_API_KEY", env: "GEMINI_API_KEY", class: ClassAdmin, kind: KindString, def: "", secret: true},

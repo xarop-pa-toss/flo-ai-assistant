@@ -19,6 +19,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
@@ -26,6 +27,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/soulbeet"
 )
 
 func main() {
@@ -186,6 +188,14 @@ func main() {
 	}
 
 	library := musiclib.NewIndex(cfg.MusicDir)
+	soulbeet, err := mcp.NewService(cfg.SoulbeetMCPURL, repo, cfg.DataKey)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config error: Soulbeet integration: %v\n", err)
+		os.Exit(1)
+	}
+	if soulbeet.Enabled() {
+		log.Printf("soulbeet: linked household MCP endpoint %s", cfg.SoulbeetMCPURL)
+	}
 	registry := adapters.NewRegistry(adapters.Config{
 		GeminiAPIKey:     cfg.GeminiAPIKey,
 		SearchModel:      cfg.SearchModel,
@@ -195,6 +205,7 @@ func main() {
 		MusicCatalogue:   catalogue,
 		DefaultMusicGain: cfg.MusicDefaultGain,
 		DataKey:          cfg.DataKey,
+		Soulbeet:         soulbeetCaller(soulbeet),
 	}, repo)
 	recorder := telemetry.NewRecorder(db)
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
@@ -204,6 +215,7 @@ func main() {
 		MusicLibrary:     library,
 		MusicRadio:       radio,
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
+		Soulbeet:         soulbeet,
 	})
 	srv := newHTTPServer(cfg.Addr, router)
 
@@ -510,6 +522,15 @@ func runRetentionScheduler(ctx context.Context, sweeper *telemetry.Sweeper, inte
 			sweep()
 		}
 	}
+}
+
+// soulbeetCaller keeps a disabled integration out of the registry: a typed nil
+// inside the interface would count as a caller and register dead tools.
+func soulbeetCaller(svc *mcp.Service) soulbeet.Caller {
+	if svc == nil || !svc.Enabled() {
+		return nil
+	}
+	return svc
 }
 
 // securityWarnings reports configuration that is safe for local development but

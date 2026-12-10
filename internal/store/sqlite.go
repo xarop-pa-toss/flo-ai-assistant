@@ -173,6 +173,36 @@ CREATE TABLE IF NOT EXISTS user_music_gain (
 CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_user_music_favourites_user ON user_music_favourites(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_provider_usage_at ON provider_usage(at);
+
+-- One remote MCP authorization per user. Tokens are ciphertext; the data-key
+-- holder above this layer encrypts and decrypts them.
+CREATE TABLE IF NOT EXISTS mcp_grants (
+	user_id       TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	server_url    TEXT NOT NULL,
+	client_id     TEXT NOT NULL,
+	access_token  BLOB NOT NULL,
+	refresh_token BLOB NOT NULL DEFAULT x'',
+	token_expiry  TEXT NOT NULL,
+	scope         TEXT NOT NULL DEFAULT '',
+	last_error    TEXT NOT NULL DEFAULT '',
+	created_at    TEXT NOT NULL,
+	updated_at    TEXT NOT NULL
+);
+
+-- A consent flight in progress. The PKCE verifier is ciphertext too, and the
+-- row is consumed exactly once by the callback.
+CREATE TABLE IF NOT EXISTS mcp_pending (
+	state        TEXT PRIMARY KEY,
+	user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	server_url   TEXT NOT NULL,
+	client_id    TEXT NOT NULL,
+	redirect_uri TEXT NOT NULL,
+	resource_url TEXT NOT NULL,
+	verifier     BLOB NOT NULL,
+	created_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_pending_created ON mcp_pending(created_at);
 `
 
 // RetentionResult reports the counts deleted during a retention sweep.

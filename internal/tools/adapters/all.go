@@ -14,6 +14,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/maps"
 	musicadapter "github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/search"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/soulbeet"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/todo"
 )
 
@@ -32,6 +33,9 @@ type Config struct {
 	// DataKey derives the signed token on local track playback URLs. It is the
 	// deployment data key, never a separate secret.
 	DataKey []byte
+	// Soulbeet calls the household music server over MCP. Nil leaves the
+	// Soulbeet tools unregistered.
+	Soulbeet soulbeet.Caller
 }
 
 // NewRegistry builds the full registry with its own confirmation manager.
@@ -71,4 +75,5 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 	search.Register(r, search.New(cfg.GeminiAPIKey, searchModel))
 	maps.Register(r, maps.New(cfg.GeminiAPIKey, searchModel))
 	images.Register(r, images.New(cfg.GeminiAPIKey, imageModel))
+	soulbeet.Register(r, cfg.Soulbeet)
 }

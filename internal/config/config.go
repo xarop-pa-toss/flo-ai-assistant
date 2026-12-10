@@ -173,8 +173,11 @@ type Config struct {
 	OpenCodeAPIKey        string
 	// AdminElevationTTL bounds how long an owner PIN unlock lasts.
 	AdminElevationTTL time.Duration
-	DataKey           []byte
-	SecureCookies     bool
+	// SoulbeetMCPURL is the absolute URL of the household remote MCP server,
+	// normally https://music.home/mcp. Empty disables the integration.
+	SoulbeetMCPURL string
+	DataKey        []byte
+	SecureCookies  bool
 
 	BootstrapOwnerPIN  string
 	BootstrapOwnerName string
@@ -227,6 +230,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.OpenCodePlan = strings.ToLower(envOrDefault(lookup, "FLO_OPENCODE_PLAN", DefaultOpenCodePlan))
 	cfg.OpenCodeFallbackModel = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_FALLBACK_MODEL", ""))
 	cfg.OpenCodeAPIKey = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_API_KEY", ""))
+	cfg.SoulbeetMCPURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_SOULBEET_MCP_URL", "")), "/")
 	cfg.AdminElevationTTL = DefaultAdminElevationTTL
 	if raw, ok := lookup("FLO_ALLOWED_ORIGINS"); ok {
 		cfg.AllowedOrigins = parseAllowedOrigins(raw)
@@ -255,6 +259,13 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	case "go", "go-plus", "go-teams":
 	default:
 		return Config{}, fmt.Errorf("FLO_OPENCODE_PLAN must be one of go, go-plus, go-teams (got %q)", cfg.OpenCodePlan)
+	}
+
+	if cfg.SoulbeetMCPURL != "" {
+		parsed, err := url.Parse(cfg.SoulbeetMCPURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return Config{}, errors.New("FLO_SOULBEET_MCP_URL must be an absolute http(s) URL such as https://music.home/mcp")
+		}
 	}
 
 	if rawElevation, ok := lookup("FLO_ADMIN_ELEVATION_TTL"); ok && strings.TrimSpace(rawElevation) != "" {
@@ -463,8 +474,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

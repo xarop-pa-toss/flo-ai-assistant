@@ -1,0 +1,306 @@
+package soulbeet_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/soulbeet"
+)
+
+var owner = auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
+
+// fakeCaller records the last call and answers with a canned document.
+type fakeCaller struct {
+	doc      string
+	err      error
+	lastTool string
+	lastArgs map[string]any
+	lastUser string
+}
+
+func (f *fakeCaller) Call(_ context.Context, userID, tool string, args map[string]any) (json.RawMessage, error) {
+	f.lastUser = userID
+	f.lastTool = tool
+	f.lastArgs = args
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.doc == "" {
+		return json.RawMessage(`{"ok":true}`), nil
+	}
+	return json.RawMessage(f.doc), nil
+}
+
+func newRegistry(caller soulbeet.Caller) *tools.Registry {
+	r := tools.NewRegistry()
+	soulbeet.Register(r, caller)
+	return r
+}
+
+func TestRegisterSkipsWithoutACaller(t *testing.T) {
+	r := newRegistry(nil)
+	if specs := r.ToolSpecs(owner); len(specs) != 0 {
+		t.Fatalf("tool specs = %d; want none for a nil caller", len(specs))
+	}
+}
+
+func TestToolsAreRegisteredForTheOwnerOnly(t *testing.T) {
+	r := newRegistry(&fakeCaller{})
+	specs := r.ToolSpecs(owner)
+	names := map[string]bool{}
+	for _, spec := range specs {
+		names[spec.Name] = true
+	}
+	for _, want := range []string{soulbeet.StatusTool, soulbeet.SearchTool, soulbeet.PlaylistsTool} {
+		if !names[want] {
+			t.Fatalf("owner specs = %v; want %s", names, want)
+		}
+	}
+	wife := auth.AuthSession{UserID: "u_wife", Role: auth.RoleWife, DeviceID: "dev_wife"}
+	if specs := r.ToolSpecs(wife); len(specs) != 0 {
+		t.Fatalf("wife specs = %d; want none", len(specs))
+	}
+	if specs := r.ToolSpecs(auth.AuthSession{UserID: "u_guest", Role: auth.RoleGuest}); len(specs) != 0 {
+		t.Fatalf("guest specs = %d; want none", len(specs))
+	}
+	result, err := r.Invoke(context.Background(), soulbeet.StatusTool, nil, wife)
+	if err != nil {
+		t.Fatalf("invoke as wife: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "unauthorized" {
+		t.Fatalf("wife invoke result = %+v; want unauthorized", result.Error)
+	}
+}
+
+func TestStatusCallsGetStatusWithoutArguments(t *testing.T) {
+	caller := &fakeCaller{doc: `{"ok":true,"download_backend":{"online":true},"navidrome":{"connected":true}}`}
+	r := newRegistry(caller)
+	result, err := r.Invoke(context.Background(), soulbeet.StatusTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke status: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("status error = %+v; want success", result.Error)
+	}
+	if caller.lastTool != "get_status" || len(caller.lastArgs) != 0 {
+		t.Fatalf("server call = %q %v; want get_status with no args", caller.lastTool, caller.lastArgs)
+	}
+	if caller.lastUser != "u_owner" {
+		t.Fatalf("server call user = %q; want the acting owner", caller.lastUser)
+	}
+	if result.Spoken != "O Soulbeet está ligado: os downloads estão online, o Navidrome está ligado." {
+		t.Fatalf("spoken = %q; want the Portuguese status summary", result.Spoken)
+	}
+	if string(result.Detail) != caller.doc {
+		t.Fatalf("detail = %s; want the server document unchanged", result.Detail)
+	}
+}
+
+func TestStatusSpeaksTheFailures(t *testing.T) {
+	caller := &fakeCaller{doc: `{"ok":true,"download_backend":{"online":false},"navidrome":{"connected":false}}`}
+	r := newRegistry(caller)
+	ctx := lingo.WithLang(context.Background(), lingo.EN)
+	result, err := r.Invoke(ctx, soulbeet.StatusTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke status: %v", err)
+	}
+	if result.Spoken != "Soulbeet is linked: downloads are offline, Navidrome is not answering." {
+		t.Fatalf("spoken = %q; want the English offline summary", result.Spoken)
+	}
+}
+
+func TestSearchForwardsValidatedArguments(t *testing.T) {
+	caller := &fakeCaller{doc: `{"ok":true,"query":"amalia","kind":"albums","albums":[{},{}],"cursor":null}`}
+	r := newRegistry(caller)
+	raw, _ := json.Marshal(map[string]any{"query": "  amalia  ", "kind": "albums", "limit": 5})
+	result, err := r.Invoke(context.Background(), soulbeet.SearchTool, raw, owner)
+	if err != nil {
+		t.Fatalf("invoke search: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("search error = %+v; want success", result.Error)
+	}
+	if caller.lastTool != "search_library" {
+		t.Fatalf("server tool = %q; want search_library", caller.lastTool)
+	}
+	if caller.lastArgs["query"] != "amalia" || caller.lastArgs["kind"] != "albums" || caller.lastArgs["limit"] != 5 {
+		t.Fatalf("server args = %v; want the trimmed query, kind and limit", caller.lastArgs)
+	}
+	if result.Spoken != "Encontrei 2 resultados para «amalia»." {
+		t.Fatalf("spoken = %q; want the count summary", result.Spoken)
+	}
+}
+
+func TestSearchDefaultsToSongsAndRejectsBadInput(t *testing.T) {
+	caller := &fakeCaller{doc: `{"ok":true,"songs":[]}`}
+	r := newRegistry(caller)
+	raw, _ := json.Marshal(map[string]any{"query": "zeca"})
+	if _, err := r.Invoke(context.Background(), soulbeet.SearchTool, raw, owner); err != nil {
+		t.Fatalf("invoke search: %v", err)
+	}
+	if caller.lastArgs["kind"] != "songs" {
+		t.Fatalf("kind = %v; want the songs default", caller.lastArgs["kind"])
+	}
+	if _, ok := caller.lastArgs["limit"]; ok {
+		t.Fatalf("limit = %v; want it omitted when unset", caller.lastArgs["limit"])
+	}
+
+	result, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"zeca","kind":"videos"}`), owner)
+	if err != nil {
+		t.Fatalf("invoke bad kind: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "bad_input" {
+		t.Fatalf("bad kind error = %+v; want bad_input", result.Error)
+	}
+
+	blank, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"   "}`), owner)
+	if err != nil {
+		t.Fatalf("invoke blank query: %v", err)
+	}
+	if blank.Error == nil || blank.Error.Code != "bad_input" {
+		t.Fatalf("blank query error = %+v; want bad_input", blank.Error)
+	}
+}
+
+func TestPlaylistsSummarisesTheCollection(t *testing.T) {
+	caller := &fakeCaller{doc: `{"ok":true,"playlists":[{"playlist_id":"p1"}]}`}
+	r := newRegistry(caller)
+	result, err := r.Invoke(context.Background(), soulbeet.PlaylistsTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke playlists: %v", err)
+	}
+	if caller.lastTool != "list_playlists" || len(caller.lastArgs) != 0 {
+		t.Fatalf("server call = %q %v; want list_playlists", caller.lastTool, caller.lastArgs)
+	}
+	if result.Spoken != "Tens 1 playlist no Soulbeet." {
+		t.Fatalf("spoken = %q; want the singular summary", result.Spoken)
+	}
+}
+
+func TestFailedDocumentBecomesATypedErrorWithTheServerDetail(t *testing.T) {
+	doc := `{"ok":false,"error":{"code":"downloader_offline","stage":"queue","message":"slskd is offline","user_action":{"code":"open_settings","what":"Open the downloads settings"}},"next":[{"tool":"get_status","args":{}}]}`
+	caller := &fakeCaller{doc: doc}
+	r := newRegistry(caller)
+	result, err := r.Invoke(context.Background(), soulbeet.StatusTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke status: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "downloader_offline" {
+		t.Fatalf("result error = %+v; want the server's own code", result.Error)
+	}
+	if !strings.Contains(result.Error.Message, "downloader_offline") || !strings.Contains(result.Error.Message, "slskd is offline") {
+		t.Fatalf("error message = %q; want the code and server message", result.Error.Message)
+	}
+	if string(result.Detail) != doc {
+		t.Fatalf("detail = %s; want the failure document kept for the UI", result.Detail)
+	}
+}
+
+func TestTransportFailuresMapToSpokenNextSteps(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		code string
+	}{{
+		name: "not connected", err: mcp.ErrNotConnected, code: "soulbeet_not_connected",
+	}, {
+		name: "disabled", err: mcp.ErrDisabled, code: "soulbeet_not_connected",
+	}, {
+		name: "reconnect", err: mcp.ErrUnusable, code: "mcp_reauth_required",
+	}, {
+		name: "unreachable", err: errors.New("mcp: dial tcp: connection refused"), code: "soulbeet_unavailable",
+	}}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRegistry(&fakeCaller{err: tc.err})
+			result, err := r.Invoke(context.Background(), soulbeet.StatusTool, nil, owner)
+			if err != nil {
+				t.Fatalf("invoke: %v", err)
+			}
+			if result.Error == nil || result.Error.Code != tc.code {
+				t.Fatalf("error = %+v; want code %s", result.Error, tc.code)
+			}
+			if result.Spoken == "" {
+				t.Fatal("failure carries no spoken summary")
+			}
+		})
+	}
+}
+
+func TestUnreadableDocumentIsAnError(t *testing.T) {
+	r := newRegistry(&fakeCaller{doc: `not json`})
+	result, err := r.Invoke(context.Background(), soulbeet.StatusTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "soulbeet_invalid_response" {
+		t.Fatalf("error = %+v; want soulbeet_invalid_response", result.Error)
+	}
+}
+
+func TestSchemaRejectsUnknownKindBeforeTheServer(t *testing.T) {
+	caller := &fakeCaller{}
+	r := newRegistry(caller)
+	if _, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"x","kind":"videos"}`), owner); err != nil {
+		t.Fatalf("invoke: %v", err)
+	}
+	if caller.lastTool != "" {
+		t.Fatalf("server was called with %q despite the schema enum", caller.lastTool)
+	}
+}
+
+func TestOversizedDetailIsCappedButStillCounted(t *testing.T) {
+	songs := make([]map[string]any, 60)
+	for i := range songs {
+		songs[i] = map[string]any{"id": i, "title": strings.Repeat("x", 200)}
+	}
+	doc, err := json.Marshal(map[string]any{"ok": true, "query": "zeca", "songs": songs})
+	if err != nil {
+		t.Fatalf("marshal document: %v", err)
+	}
+	if len(doc) <= 8<<10 {
+		t.Fatalf("document is only %d bytes; the cap would not be exercised", len(doc))
+	}
+	r := newRegistry(&fakeCaller{doc: string(doc)})
+	result, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"zeca"}`), owner)
+	if err != nil {
+		t.Fatalf("invoke search: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("search error = %+v; want success", result.Error)
+	}
+	if result.Spoken != "Encontrei 60 resultados para «zeca»." {
+		t.Fatalf("spoken = %q; want the full count despite the cap", result.Spoken)
+	}
+	var marker struct {
+		Truncated bool `json:"truncated"`
+		Bytes     int  `json:"bytes"`
+	}
+	if err := json.Unmarshal(result.Detail, &marker); err != nil {
+		t.Fatalf("detail is not valid JSON: %v (%s)", err, result.Detail)
+	}
+	if !marker.Truncated || marker.Bytes != len(doc) {
+		t.Fatalf("detail marker = %+v; want truncated with %d bytes", marker, len(doc))
+	}
+	if len(result.Detail) > 8<<10 {
+		t.Fatalf("detail = %d bytes; want at most 8192", len(result.Detail))
+	}
+}
+
+func TestFailedDocumentWithoutACodeFallsBackToTheAdapterCode(t *testing.T) {
+	r := newRegistry(&fakeCaller{doc: `{"ok":false,"error":{"message":"something broke"}}`})
+	result, err := r.Invoke(context.Background(), soulbeet.PlaylistsTool, nil, owner)
+	if err != nil {
+		t.Fatalf("invoke playlists: %v", err)
+	}
+	if result.Error == nil || result.Error.Code != "soulbeet_tool_error" {
+		t.Fatalf("error = %+v; want the adapter fallback code", result.Error)
+	}
+}

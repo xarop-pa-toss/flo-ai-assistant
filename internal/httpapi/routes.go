@@ -7,12 +7,14 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
@@ -47,8 +49,16 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	if deps.Auth == nil && deps.Store != nil {
 		deps.Auth = NewAuthHandlersWithConversations(cfg, deps.Store, deps.Conversations)
 	}
+	if deps.Soulbeet == nil && cfg.SoulbeetMCPURL != "" && deps.Store != nil {
+		svc, err := mcp.NewService(cfg.SoulbeetMCPURL, deps.Store, cfg.DataKey)
+		if err != nil {
+			log.Printf("WARNING: Soulbeet integration unavailable: %v", err)
+		} else {
+			deps.Soulbeet = svc
+		}
+	}
 	if deps.Tools == nil && deps.Store != nil {
-		deps.Tools = adapters.NewRegistry(adapters.Config{
+		toolCfg := adapters.Config{
 			GeminiAPIKey:     cfg.GeminiAPIKey,
 			SearchModel:      cfg.SearchModel,
 			ImageModel:       cfg.ImageModel,
@@ -56,7 +66,11 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			MusicSources:     cfg.MusicSources,
 			DefaultMusicGain: cfg.MusicDefaultGain,
 			DataKey:          cfg.DataKey,
-		}, deps.Store)
+		}
+		if deps.Soulbeet.Enabled() {
+			toolCfg.Soulbeet = deps.Soulbeet
+		}
+		deps.Tools = adapters.NewRegistry(toolCfg, deps.Store)
 	}
 	if deps.Telemetry == nil && deps.Store != nil {
 		deps.Telemetry = telemetry.NewRecorder(deps.Store.DB())
@@ -103,6 +117,10 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), RequireMember(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
 		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources, deps.MusicRadio))
+		mcpElevate := requireElevationAt(cfg.AdminElevationTTL, mcpClock(deps.AdminNow))
+		r.GET("/api/mcp/status", deps.Auth.RequireSession(), RequireOwner(), NewMCPStatusHandler(deps))
+		r.POST("/api/mcp/connect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPConnectHandler(cfg, deps))
+		r.POST("/api/mcp/disconnect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPDisconnectHandler(deps))
 		r.POST("/api/music/gain", deps.Auth.RequireSession(), requireMusicMember(), NewMusicGainHandler(deps.Store))
 		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.GET("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), NewMusicLibraryHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
@@ -142,6 +160,11 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 	}
 
 	serveStatic := newStaticHandler(cfg.WebDir)
+	// The OAuth callback is the one MCP route without a Flo session: the
+	// browser arrives here from the music server's own consent page. It is
+	// still guarded by the single-use, PKCE-bound state stored server-side.
+	r.GET(mcpCallbackPath, NewMCPOAuthCallbackHandler(deps))
+
 	r.NoRoute(func(c *gin.Context) {
 		if isAPIPath(c.Request.URL.Path) {
 			apiNotFound(c)
@@ -157,6 +180,15 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 func isAPIPath(p string) bool {
 	p = strings.ToLower(p)
 	return p == "/api" || strings.HasPrefix(p, "/api/")
+}
+
+// mcpClock picks the admin console clock when a test injects one, so the
+// elevation gate and the rest of the admin surface agree on "now".
+func mcpClock(override func() time.Time) func() time.Time {
+	if override != nil {
+		return override
+	}
+	return time.Now
 }
 
 // registerAdminRoutes wires the admin console foundation. A router built

@@ -24,10 +24,14 @@ import (
 // whether this invocation is destructive (for example a large volume jump) and
 // return a prompt naming the change.
 type Spec struct {
-	Name              string
-	Description       string
-	Destructive       bool
-	GuestAllowed      bool
+	Name         string
+	Description  string
+	Destructive  bool
+	GuestAllowed bool
+	// OwnerOnly hides the tool from every role except the owner. It is for
+	// tools whose backing account belongs to the owner alone, such as a
+	// household music server the owner linked.
+	OwnerOnly         bool
 	Schema            map[string]any
 	ConfirmPrompt     func(context.Context, json.RawMessage) string
 	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
@@ -364,6 +368,9 @@ func destructiveAllowed(actor auth.AuthSession) bool {
 
 // allowsSpec applies the role and guest rules for one tool spec.
 func allowsSpec(spec Spec, actor auth.AuthSession) bool {
+	if spec.OwnerOnly && actor.Role != auth.RoleOwner {
+		return false
+	}
 	switch actor.Role {
 	case auth.RoleOwner, auth.RoleWife:
 		if spec.Destructive && !destructiveAllowed(actor) {

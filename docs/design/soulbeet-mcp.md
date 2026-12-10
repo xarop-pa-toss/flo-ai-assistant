@@ -150,7 +150,9 @@ HTTP routes (owner + elevation for connect/disconnect):
 - `POST /api/mcp/disconnect` → delete grant; optional RFC 7009 revoke.
 
 Transport details: JSON-RPC 2.0 over `POST /mcp`, `Accept: application/json,
-text/event-stream`, `MCP-Protocol-Version: 2026-07-28`, bearer access token.
+text/event-stream`, `MCP-Protocol-Version: 2025-11-25` (the client offers it in
+`initialize` and adopts whatever revision the server answers), bearer access
+token.
 Parse JSON or SSE `data:` lines. `initialize` → `notifications/initialized` per
 connection; no `Origin` header (server rejects null/http origins). Tool call
 timeout 60 s (Soulbeet answers within ~50 s), per-call detail cap 8 KiB.
