@@ -6,6 +6,7 @@ import (
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -32,6 +33,9 @@ type Config struct {
 	// DataKey derives the signed token on local track playback URLs. It is the
 	// deployment data key, never a separate secret.
 	DataKey []byte
+	// Navidrome is the read-only Subsonic client used by music.play when the
+	// caller names the library source. Nil leaves remote playback off.
+	Navidrome *navidrome.Client
 }
 
 // NewRegistry builds the full registry with its own confirmation manager.
@@ -59,6 +63,7 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 		Sources:     cfg.MusicSources,
 		Catalogue:   cfg.MusicCatalogue,
 		DefaultGain: cfg.DefaultMusicGain,
+		Navidrome:   cfg.Navidrome,
 		Store:       st,
 		DataKey:     cfg.DataKey,
 	})

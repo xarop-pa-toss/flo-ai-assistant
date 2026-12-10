@@ -54,6 +54,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			MusicLibrary:     deps.MusicLibrary,
 			MusicSources:     cfg.MusicSources,
 			DefaultMusicGain: cfg.MusicDefaultGain,
+			Navidrome:        deps.Navidrome,
 			DataKey:          cfg.DataKey,
 		}, deps.Store)
 	}
@@ -104,6 +105,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources, deps.MusicRadio))
 		r.POST("/api/music/gain", deps.Auth.RequireSession(), requireMusicMember(), NewMusicGainHandler(deps.Store))
 		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
+		r.GET("/api/music/remote/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicRemoteHandler(deps.Navidrome, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.GET("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), NewMusicLibraryHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
 		r.POST("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryUploadHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
 		r.DELETE("/api/music/library/:id", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryDeleteHandler(deps.MusicLibrary))
@@ -128,6 +130,21 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 				route(r)
 			}
 		}
+
+		// Soulbeet MCP. Connect and disconnect are owner-only and need a fresh
+		// PIN elevation, because they bind a remote account to this household.
+		// The callback is not behind the session middleware: the single-use
+		// OAuth state identifies the actor.
+		if deps.MCP != nil && deps.MCP.available() {
+			r.POST("/api/mcp/connect", deps.Auth.RequireSession(), RequireOwner(), deps.MCP.requireElevation(), deps.MCP.Connect)
+			r.GET("/api/mcp/oauth/callback", deps.MCP.Callback)
+			r.GET("/api/mcp/status", deps.Auth.RequireSession(), deps.MCP.Status)
+			r.POST("/api/mcp/disconnect", deps.Auth.RequireSession(), RequireOwner(), deps.MCP.requireElevation(), deps.MCP.Disconnect)
+		} else {
+			for _, route := range mcpRouteFallbacks() {
+				route(r)
+			}
+		}
 	} else {
 		r.POST("/api/chat", func(c *gin.Context) {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
@@ -142,6 +159,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			writeAPIError(c, http.StatusServiceUnavailable, "auth_unavailable", "authentication is not configured")
 		})
 		for _, route := range settingsRouteFallbacks() {
+			route(r)
+		}
+		for _, route := range mcpRouteFallbacks() {
 			route(r)
 		}
 	}
@@ -192,6 +212,30 @@ func settingsRouteFallbacks() []func(*gin.Engine) {
 		route := path
 		routes = append(routes, func(r *gin.Engine) {
 			r.Handle(route.method, route.path, providerUnavailable)
+		})
+	}
+	return routes
+}
+
+// mcpRouteFallbacks answers 503 on every MCP route when Soulbeet is not
+// configured, matching the settings fallbacks instead of a Gin 404.
+func mcpRouteFallbacks() []func(*gin.Engine) {
+	paths := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/mcp/connect"},
+		{http.MethodGet, "/api/mcp/oauth/callback"},
+		{http.MethodGet, "/api/mcp/status"},
+		{http.MethodPost, "/api/mcp/disconnect"},
+	}
+	routes := make([]func(*gin.Engine), 0, len(paths))
+	for _, path := range paths {
+		route := path
+		routes = append(routes, func(r *gin.Engine) {
+			r.Handle(route.method, route.path, func(c *gin.Context) {
+				writeAPIError(c, http.StatusServiceUnavailable, "mcp_unavailable", "MCP is not configured")
+			})
 		})
 	}
 	return routes

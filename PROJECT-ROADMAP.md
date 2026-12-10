@@ -101,7 +101,7 @@ Requested by the operator after a hands-on session on 2026-12-09. Seven items, i
 6. **Usage panel refresh button placement.** ✅ Done — the single success-state refresh button now sits in the daily-spend header row above the table; the failure-state refresh is unchanged.
 7. **Music must survive the lock.** ✅ Done — `handleLock` and the session-expiry path no longer stop the player or reset its gain memory, and `LockScreen` renders the same `MusicPlayer` strip with a local-only slider (no session, no POST). The lock still owns identity, chat, microphone and voice teardown; a different member or a guest taking over the screen still stops the previous member's playback.
 
-### Phase 16 — Soulbeet MCP and Navidrome playback (PLANNED)
+### Phase 16 — Soulbeet MCP and Navidrome playback (DONE 2026-12-10)
 Requested by the operator on 2026-12-10 after installing Soulbeet at `https://music.home`. The household library lives in Navidrome behind Soulbeet; Flo should curate it and play it. Design: `docs/design/soulbeet-mcp.md`.
 
 Decisions: one generic MCP client in `internal/mcp` (Streamable HTTP, discovery, dynamic client registration, PKCE, rotating refresh tokens), Soulbeet as the first allowlisted server; owner-only grant first, schema carries `user_id` for later per-member grants; 13 registered tools, reads on voice, confirmed writes typed-only, nothing destructive registered in v1; audio stays behind a signed `/api/music/remote/:id` proxy so no Navidrome credential or Soulbeet token reaches the browser.
@@ -109,6 +109,8 @@ Decisions: one generic MCP client in `internal/mcp` (Streamable HTTP, discovery,
 Success: the owner connects Soulbeet from Flo with one consent screen; "o que tenho dos Talking Heads?" answers from `soulbeet.search`; "toca Once in a Lifetime" streams through the existing player with a working seek bar; guests get no `soulbeet.*` declaration and `/live` declares only the read tools; a down Soulbeet degrades to a readable error; no token appears in a log, a `ToolResult` or `/api/mcp/status`; `go test ./...`, `go vet ./...`, `gofmt -l`, `bun run lint`, `bun run build` stay green.
 
 Milestones: M1 read-only chain (client, OAuth, encrypted grant, three read tools) → M2 full read allowlist plus the three confirmed writes and policy tests → M3 Navidrome client, Range-capable proxy, `music.play` source → M4 owner card in the settings drawer after Phase 11.
+
+Outcome: all four milestones landed in `internal/mcp`, `internal/music/navidrome`, `internal/httpapi/mcp.go`, `internal/httpapi/music_remote.go` and the `[ música ]` settings section. `/api/mcp/status`, connect, callback and disconnect are tested end to end against a fake OAuth + MCP server; the remote stream test proves the token binds track, member and device and that Subsonic credentials never reach the browser. Voice still declares only the read allowlist; the three write tools require confirmation and are typed-only. Phase 11's uncommitted work was left untouched.
 
 ## 4. Scope-creep defenses
 

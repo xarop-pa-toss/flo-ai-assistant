@@ -1254,6 +1254,59 @@ export async function elevateSettings(pin: string): Promise<SettingsElevation> {
   return { elevatedUntil: asNonEmptyString(data.elevatedUntil) ?? "" };
 }
 
+export interface McpServerStatus {
+  server: string;
+  connected: boolean;
+  needsAuth: boolean;
+  scope: string;
+  expiresAt: string;
+  toolCount: number;
+}
+
+function normalizeMcpServer(raw: unknown): McpServerStatus {
+  const record = asRecord(raw);
+  if (!record) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  const toolCount = typeof record.toolCount === "number" ? record.toolCount : 0;
+  return {
+    server: asNonEmptyString(record.server) ?? "",
+    connected: record.connected === true,
+    needsAuth: record.needsAuth === true,
+    scope: asNonEmptyString(record.scope) ?? "",
+    expiresAt: asNonEmptyString(record.expiresAt) ?? "",
+    toolCount: Number.isFinite(toolCount) ? toolCount : 0,
+  };
+}
+
+export async function fetchMcpStatus(): Promise<McpServerStatus[]> {
+  const payload = await settingsRequest("/api/mcp/status", "GET");
+  const data = asRecord(payload);
+  const servers = Array.isArray(data?.servers) ? data.servers : [];
+  return servers.map(normalizeMcpServer);
+}
+
+/** Starts OAuth with the Soulbeet MCP server and returns the consent URL. */
+export async function connectMcp(server = "soulbeet"): Promise<string> {
+  const payload = await settingsRequest("/api/mcp/connect", "POST", { server });
+  const data = asRecord(payload);
+  const url = asNonEmptyString(data?.authorizeUrl);
+  if (!url) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return url;
+}
+
+export async function disconnectMcp(): Promise<void> {
+  await settingsRequest("/api/mcp/disconnect", "POST");
+}
+
 export async function fetchProviderSettings(): Promise<ProviderSettings> {
   const payload = await settingsRequest("/api/settings/provider", "GET");
   return normalizeProviderSettings(payload, 200);

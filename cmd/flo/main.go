@@ -19,7 +19,9 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
@@ -186,6 +188,14 @@ func main() {
 	}
 
 	library := musiclib.NewIndex(cfg.MusicDir)
+	navidromeClient := &navidrome.Client{
+		BaseURL:  cfg.NavidromeURL,
+		User:     cfg.NavidromeUser,
+		Password: cfg.NavidromePassword,
+	}
+	if navidromeClient.Enabled() {
+		log.Printf("music: remote library at %s", cfg.NavidromeURL)
+	}
 	registry := adapters.NewRegistry(adapters.Config{
 		GeminiAPIKey:     cfg.GeminiAPIKey,
 		SearchModel:      cfg.SearchModel,
@@ -195,7 +205,27 @@ func main() {
 		MusicCatalogue:   catalogue,
 		DefaultMusicGain: cfg.MusicDefaultGain,
 		DataKey:          cfg.DataKey,
+		Navidrome:        navidromeClient,
 	}, repo)
+	// Soulbeet MCP is optional and never a boot dependency: cached tool
+	// descriptors register without a token, and an unreachable server only
+	// logs. Tokens live in SQLite, encrypted with FLO_DATA_KEY.
+	var mcpManager *mcp.Manager
+	var mcpHandlers *httpapi.MCPHandlers
+	if cfg.SoulbeetMCPURL != "" {
+		servers := []mcp.ServerConfig{{Name: "soulbeet", URL: cfg.SoulbeetMCPURL}}
+		mcpManager = mcp.NewManager(repo, cfg.DataKey, map[string]string{"soulbeet": cfg.SoulbeetMCPURL})
+		for _, err := range mcp.RegisterAllCached(ctx, registry, mcpManager, servers) {
+			log.Printf("mcp: %v", err)
+		}
+		mcpHandlers = &httpapi.MCPHandlers{
+			Manager:  mcpManager,
+			Registry: registry,
+			TTL:      cfg.AdminElevationTTL,
+		}
+		log.Printf("mcp: soulbeet configured at %s", cfg.SoulbeetMCPURL)
+	}
+
 	recorder := telemetry.NewRecorder(db)
 	router := httpapi.NewRouterWithDeps(cfg, httpapi.RouterDeps{
 		Store:            repo,
@@ -204,6 +234,8 @@ func main() {
 		MusicLibrary:     library,
 		MusicRadio:       radio,
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
+		MCP:              mcpHandlers,
+		Navidrome:        navidromeClient,
 	})
 	srv := newHTTPServer(cfg.Addr, router)
 

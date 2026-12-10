@@ -19,6 +19,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
@@ -73,6 +74,12 @@ type RouterDeps struct {
 	// MusicRadio is the live Portuguese station catalogue. A nil value simply
 	// omits radio-pt-* sources from /api/music/sources.
 	MusicRadio *radioplaylist.Catalogue
+	// MCP drives the Soulbeet connect flow and grant status. Nil answers 503 on
+	// every MCP route instead of pretending the server exists.
+	MCP *MCPHandlers
+	// Navidrome streams remote library tracks for music.play. Nil answers 503
+	// on /api/music/remote/:id.
+	Navidrome *navidrome.Client
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

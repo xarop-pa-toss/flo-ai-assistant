@@ -2,9 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   ChatApiError,
+  connectMcp,
+  disconnectMcp,
   elevateSettings,
+  fetchMcpStatus,
   fetchProviderSettings,
   fetchProviderUsage,
+  McpServerStatus,
   saveProviderKey,
   updateProviderSettings,
 } from "../api/client";
@@ -26,7 +30,7 @@ export interface SettingsPanelProps {
   onSessionExpired?: () => void;
 }
 
-type Section = "model" | "usage";
+type Section = "model" | "usage" | "music";
 
 interface PanelFailure {
   code?: string;
@@ -227,6 +231,10 @@ export function SettingsPanel({
   const [keyDraft, setKeyDraft] = useState("");
   const [keySaving, setKeySaving] = useState(false);
   const [keyNotice, setKeyNotice] = useState<string | null>(null);
+  const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpError, setMcpError] = useState<string | null>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const onSessionExpiredRef = useRef(onSessionExpired);
 
@@ -281,6 +289,72 @@ export function SettingsPanel({
       cancelled = true;
     };
   }, [open, needsElevation, settingsToken]);
+
+  useEffect(() => {
+    if (!open || needsElevation || section !== "music") {
+      return;
+    }
+
+    let cancelled = false;
+    setMcpLoading(true);
+    void (async () => {
+      try {
+        const servers = await fetchMcpStatus();
+        if (cancelled) {
+          return;
+        }
+        setMcpStatus(servers[0] ?? null);
+        setMcpError(null);
+      } catch (err: unknown) {
+        if (cancelled) {
+          return;
+        }
+        if (err instanceof ChatApiError && err.code === "elevation_required") {
+          retryRef.current = () => setSettingsToken((token) => token + 1);
+          setNeedsElevation(true);
+          setMcpError(null);
+        } else if (err instanceof ChatApiError && err.code === "mcp_unavailable") {
+          setMcpStatus(null);
+          setMcpError(pt.settings.mcp.unavailable);
+        } else {
+          setMcpError(err instanceof Error ? err.message : pt.settings.mcp.failed);
+        }
+      } finally {
+        if (!cancelled) {
+          setMcpLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, needsElevation, section, settingsToken]);
+
+  const handleMcpConnect = async () => {
+    setMcpBusy(true);
+    setMcpError(null);
+    try {
+      const authorizeUrl = await connectMcp();
+      window.location.assign(authorizeUrl);
+    } catch (err: unknown) {
+      setMcpError(err instanceof Error ? err.message : pt.settings.mcp.failed);
+      setMcpBusy(false);
+    }
+  };
+
+  const handleMcpDisconnect = async () => {
+    setMcpBusy(true);
+    setMcpError(null);
+    try {
+      await disconnectMcp();
+      setMcpStatus(null);
+    } catch (err: unknown) {
+      setMcpError(err instanceof Error ? err.message : pt.settings.mcp.failed);
+    } finally {
+      setMcpBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!open || needsElevation || section !== "usage") {
@@ -465,7 +539,7 @@ export function SettingsPanel({
         role="group"
         aria-label={pt.settings.sectionsAria}
       >
-        {(["model", "usage"] as Section[]).map((value) => {
+        {(["model", "usage", "music"] as Section[]).map((value) => {
           const selected = value === section;
           return (
             <button
@@ -481,7 +555,9 @@ export function SettingsPanel({
             >
               {value === "model"
                 ? pt.settings.sectionModel
-                : pt.settings.sectionUsage}
+                : value === "usage"
+                  ? pt.settings.sectionUsage
+                  : pt.settings.sectionMusic}
             </button>
           );
         })}
@@ -749,6 +825,66 @@ export function SettingsPanel({
               </>
             )}
           </>
+        )}
+
+        {!needsElevation && section === "music" && (
+          <section aria-label={pt.settings.mcp.heading} className="space-y-3">
+            <h2 className="font-sans text-sm font-semibold text-neutral-950">
+              {pt.settings.mcp.heading}
+            </h2>
+            <p className="font-mono text-[11px] text-neutral-600 leading-relaxed">
+              {pt.settings.mcp.hint}
+            </p>
+
+            {mcpLoading && (
+              <p className="font-mono text-xs text-neutral-500">
+                {pt.settings.loading}
+              </p>
+            )}
+
+            {mcpError && (
+              <p
+                role="alert"
+                className="font-mono text-[11px] text-neutral-900 border border-black/30 px-2 py-1"
+              >
+                {mcpError}
+              </p>
+            )}
+
+            <div className="border border-neutral-200 px-3 py-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] text-neutral-900">
+                  soulbeet
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-wide text-neutral-500">
+                  {mcpStatus?.connected
+                    ? `${pt.settings.mcp.connected} · ${pt.settings.mcp.toolCount(mcpStatus.toolCount)}`
+                    : pt.settings.mcp.notConnected}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {!mcpStatus?.connected ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleMcpConnect()}
+                    disabled={mcpBusy || mcpLoading}
+                    className={miniButtonClass()}
+                  >
+                    {mcpBusy ? pt.settings.mcp.busy : pt.settings.mcp.connect}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleMcpDisconnect()}
+                    disabled={mcpBusy}
+                    className={miniButtonClass()}
+                  >
+                    {mcpBusy ? pt.settings.mcp.busy : pt.settings.mcp.disconnect}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
         )}
 
         {!needsElevation && section === "usage" && (

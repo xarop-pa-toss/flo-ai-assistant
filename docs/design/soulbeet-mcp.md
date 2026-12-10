@@ -1,9 +1,10 @@
 # Phase 16 — Soulbeet MCP and Navidrome playback
 
-Status: design approved 2026-12-10. Operator decisions: Flo curates **and** plays;
-one generic MCP client; the owner connects first. Implementation starts after the
-uncommitted Phase 11 admin work lands, because both touch `internal/store` and
-`internal/httpapi/routes.go`.
+Status: design approved and implemented 2026-12-10 (M1–M4). Operator decisions:
+Flo curates **and** plays; one generic MCP client; the owner connects first.
+Implementation lives in a separate worktree so the uncommitted Phase 11 admin
+work stays untouched; it touches `internal/store` and `internal/httpapi/routes.go`
+only through new files and additive fields.
 
 ## Why
 

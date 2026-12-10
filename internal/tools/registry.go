@@ -24,10 +24,14 @@ import (
 // whether this invocation is destructive (for example a large volume jump) and
 // return a prompt naming the change.
 type Spec struct {
-	Name              string
-	Description       string
-	Destructive       bool
-	GuestAllowed      bool
+	Name         string
+	Description  string
+	Destructive  bool
+	GuestAllowed bool
+	// VoiceUnsafe keeps a tool out of voice sessions even when it cannot need
+	// confirmation: adapters with machine-readable output (MCP JSON blobs) have
+	// no spoken surface yet, so the typed loop stays the only caller.
+	VoiceUnsafe       bool
 	Schema            map[string]any
 	ConfirmPrompt     func(context.Context, json.RawMessage) string
 	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
@@ -157,7 +161,7 @@ func (r *Registry) declarations(actor auth.AuthSession, liveSafe bool) []*genai.
 			if _, hidden := liveUnsafeTools[spec.Name]; hidden {
 				continue
 			}
-			if spec.Destructive || spec.NeedsConfirmation != nil {
+			if spec.VoiceUnsafe || spec.Destructive || spec.NeedsConfirmation != nil {
 				continue
 			}
 		}

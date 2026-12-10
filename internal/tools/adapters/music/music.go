@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -144,9 +146,13 @@ type PlayInput struct {
 // Play resolves one stream or library track for the browser to play. It is a
 // read: nothing is written, so it never needs confirmation.
 type Play struct {
-	Library     *musiclib.Index
-	Sources     []config.MusicSource
-	Catalogue   *somafm.Catalogue
+	Library   *musiclib.Index
+	Sources   []config.MusicSource
+	Catalogue *somafm.Catalogue
+	// Navidrome is the operator's music server. When set, source
+	// "navidrome" searches its collection instead of failing as an unknown
+	// station.
+	Navidrome   *navidrome.Client
 	DefaultGain float64
 	Store       *store.Store
 	// TokenKey signs the short-lived query token on local track URLs. It
@@ -209,6 +215,9 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 		return streamResult(lang, source, def, current, nil), nil
 	}
 
+	if strings.EqualFold(strings.TrimSpace(in.Source), "navidrome") {
+		return t.playRemote(ctx, lang, in, actor, def, current), nil
+	}
 	if sourceID := strings.TrimSpace(in.Source); sourceID != "" {
 		source, ok := t.sourceByID(sourceID)
 		if !ok {
@@ -306,6 +315,72 @@ func streamResult(lang lingo.Lang, source config.MusicSource, def, current float
 			CurrentGain:  current,
 			Alternatives: alternatives,
 		})
+}
+
+// playRemote searches the operator's Subsonic server. Ambiguity is answered
+// with a question, never with a guess: the remote library is large enough that
+// a wrong pick would be obvious and annoying.
+func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, in PlayInput, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	if t.Navidrome == nil || !t.Navidrome.Enabled() {
+		return adaptutil.Error(ToolPlay, "not_configured", "navidrome is not configured",
+			lingo.T(lang, "A biblioteca de música não está ligada.", "The music library is not connected."))
+	}
+	query := strings.TrimSpace(in.Track)
+	if query == "" {
+		query = strings.TrimSpace(in.Query)
+	}
+	if query == "" {
+		query = strings.TrimSpace(in.Artist)
+	}
+	if query == "" {
+		return adaptutil.Error(ToolPlay, "bad_input", "navidrome needs a track, artist, or query",
+			lingo.T(lang, "O que queres ouvir da biblioteca?", "What should I play from the library?"))
+	}
+	tracks, err := t.Navidrome.Search(ctx, query, 8)
+	if err != nil {
+		return adaptutil.Error(ToolPlay, "upstream_error", err.Error(),
+			lingo.T(lang, "Não consegui falar com a biblioteca de música.", "I couldn't reach the music library."))
+	}
+	if len(tracks) == 0 {
+		return adaptutil.Error(ToolPlay, "not_found", "no remote track matching "+strconv.Quote(query),
+			lingo.T(lang, "Não encontrei essa música.", "I couldn't find that song."))
+	}
+	chosen := tracks[0]
+	if len(tracks) > 1 {
+		exact := -1
+		for i, track := range tracks {
+			if strings.EqualFold(strings.TrimSpace(track.Title), query) {
+				exact = i
+				break
+			}
+		}
+		if exact < 0 {
+			names := make([]string, 0, 3)
+			for i, track := range tracks {
+				if i == 3 {
+					break
+				}
+				names = append(names, track.Label())
+			}
+			return adaptutil.Error(ToolPlay, "needs_choice", "several remote tracks matched: "+strings.Join(names, "; "),
+				lingo.T(lang, "Encontrei várias: "+joinNatural(names, "e")+". Qual delas?", "I found several: "+joinNatural(names, "and")+". Which one?"))
+		}
+		chosen = tracks[exact]
+	}
+	token, err := musiclib.SignTrackToken(t.TokenKey, chosen.ID, actor.UserID, actor.DeviceID, time.Now().Add(musiclib.TrackTokenTTL))
+	if err != nil {
+		return adaptutil.Internal(lang, ToolPlay, "could not sign the remote track URL")
+	}
+	label := chosen.Label()
+	return adaptutil.Result(ToolPlay, lingo.T(lang, "A tocar "+label+".", "Playing "+label+"."), playDetail{
+		Kind:        "track",
+		URL:         "/api/music/remote/" + url.PathEscape(chosen.ID) + "?t=" + token,
+		Label:       label,
+		Title:       chosen.Title,
+		Artist:      chosen.Artist,
+		DefaultGain: def,
+		CurrentGain: current,
+	})
 }
 
 // withAlternatives lets Flo mention one or two other options without turning
@@ -680,6 +755,9 @@ type Config struct {
 	DefaultGain float64
 	Store       *store.Store
 	DataKey     []byte
+	// Navidrome reads the operator's music server. Nil leaves the remote
+	// source off the tool contract.
+	Navidrome *navidrome.Client
 }
 
 // Register adds the music tools to the registry.
@@ -700,10 +778,14 @@ func Register(r *tools.Registry, cfg Config) {
 			},
 		},
 	})
-	play := &Play{Library: cfg.Library, Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey)}
+	play := &Play{Library: cfg.Library, Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Navidrome: cfg.Navidrome}
+	playDescription := "Play a station by source id, a local track by title/artist, or the best match for a mood/genre query. Also plays a random favourite when favourites is true."
+	if cfg.Navidrome != nil && cfg.Navidrome.Enabled() {
+		playDescription += " Use source \"navidrome\" with track, artist, or query to search the household's own music server; it returns the single best match and asks when several tracks share a name."
+	}
 	tools.Register(r, play, tools.Spec{
 		Name:         ToolPlay,
-		Description:  "Play a station by source id, a local track by title/artist, or the best match for a mood/genre query. Also plays a random favourite when favourites is true.",
+		Description:  playDescription,
 		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",

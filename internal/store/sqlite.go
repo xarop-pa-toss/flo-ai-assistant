@@ -154,6 +154,52 @@ CREATE TABLE IF NOT EXISTS user_music_gain (
 	updated_at TEXT NOT NULL
 );
 
+-- One row per user and MCP server. Tokens are ciphertext (auth.Encrypt with
+-- FLO_DATA_KEY): a database copy must not yield a usable bearer token.
+CREATE TABLE IF NOT EXISTS mcp_grants (
+	server TEXT NOT NULL,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	client_id TEXT NOT NULL,
+	redirect_uri TEXT NOT NULL,
+	scope TEXT NOT NULL DEFAULT '',
+	resource TEXT NOT NULL DEFAULT '',
+	token_endpoint TEXT NOT NULL,
+	access_token BLOB NOT NULL,
+	refresh_token BLOB NOT NULL,
+	expires_at TEXT NOT NULL,
+	needs_auth INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (server, user_id)
+);
+
+-- Dynamic client registrations are per installation, not per user: the server
+-- caps them, and a second registration would orphan the first browser tab.
+CREATE TABLE IF NOT EXISTS mcp_clients (
+	server TEXT PRIMARY KEY,
+	client_id TEXT NOT NULL,
+	redirect_uri TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+
+-- Last known tool list per server. Flo registers tools at boot from this cache
+-- so a Soulbeet outage does not cost Flo her music tools; a successful connect
+-- refreshes it. Annotations are stored because destructiveness is a policy
+-- input, not presentation.
+CREATE TABLE IF NOT EXISTS mcp_tools (
+	server TEXT NOT NULL,
+	name TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	input_schema TEXT NOT NULL DEFAULT '{}',
+	read_only INTEGER NOT NULL DEFAULT 0,
+	destructive INTEGER NOT NULL DEFAULT 0,
+	idempotent INTEGER NOT NULL DEFAULT 0,
+	open_world INTEGER NOT NULL DEFAULT 0,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (server, name)
+);
+
 CREATE INDEX IF NOT EXISTS idx_credentials_user_provider ON credentials(user_id, provider);
 CREATE INDEX IF NOT EXISTS idx_user_music_favourites_user ON user_music_favourites(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_provider_usage_at ON provider_usage(at);
