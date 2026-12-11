@@ -14,6 +14,7 @@ import (
 )
 
 type hubBody struct {
+	Enabled   bool     `json:"enabled"`
 	Hosts     []string `json:"hosts"`
 	FetchedAt string   `json:"fetchedAt"`
 	Error     string   `json:"error"`
@@ -62,6 +63,78 @@ func TestHubServicesReturnsDiscoveredHosts(t *testing.T) {
 	if body.Error != "" {
 		t.Errorf("error = %q; want empty", body.Error)
 	}
+	if !body.Enabled {
+		t.Errorf("enabled = false; want true when FLO_HUB_SERVICES_URL is set")
+	}
+}
+
+func TestHubServicesWithoutDiscoveryIsMarkedDisabled(t *testing.T) {
+	// The drawer hides its refresh button when no exporter is configured, so
+	// the flag has to be truthful rather than inferred from an empty list.
+	env := newAuthTestEnv(t)
+	cookie, _ := env.login("u_wife", "7392", "device-hub-6", "open")
+
+	var body hubBody
+	rec := env.request(http.MethodGet, "/api/hub/services", nil, cookie, "device-hub-6")
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body.Enabled {
+		t.Fatalf("enabled = true; want false without a discoverer")
+	}
+}
+
+func TestHubRefreshFetchesOnDemand(t *testing.T) {
+	payload := `["docs.home"]`
+	env, _ := hubEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(payload))
+	})
+	cookie, _ := env.login("u_wife", "7392", "device-hub-5", "open")
+
+	// A site added after startup appears without waiting for the 6-hour tick.
+	payload = `["docs.home","photos.home"]`
+	rec := env.request(http.MethodPost, "/api/hub/refresh", nil, cookie, "device-hub-5")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body hubBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if len(body.Hosts) != 2 || body.Hosts[1] != "photos.home" {
+		t.Fatalf("hosts = %v; want the freshly published pair", body.Hosts)
+	}
+	if body.Error != "" {
+		t.Fatalf("error = %q; want empty", body.Error)
+	}
+}
+
+func TestHubRefreshReportsAFailedFetchWithoutLosingTheList(t *testing.T) {
+	status := http.StatusOK
+	env, discoverer := hubEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`["docs.home"]`))
+	})
+	if err := discoverer.Refresh(context.Background()); err != nil {
+		t.Fatalf("initial refresh: %v", err)
+	}
+	status = http.StatusBadGateway
+	cookie, _ := env.login("u_wife", "7392", "device-hub-7", "open")
+
+	rec := env.request(http.MethodPost, "/api/hub/refresh", nil, cookie, "device-hub-7")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; want 200 with the failure in the body", rec.Code)
+	}
+	var body hubBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body.Error == "" {
+		t.Error("error is empty; want the failed refresh reported")
+	}
+	if len(body.Hosts) != 1 || body.Hosts[0] != "docs.home" {
+		t.Fatalf("hosts = %v; want the previous list kept", body.Hosts)
+	}
 }
 
 func TestHubServicesWithoutDiscovererIsEmptyNotBroken(t *testing.T) {
@@ -78,6 +151,9 @@ func TestHubServicesWithoutDiscovererIsEmptyNotBroken(t *testing.T) {
 	}
 	if len(body.Hosts) != 0 {
 		t.Fatalf("hosts = %v; want an empty list", body.Hosts)
+	}
+	if body.Enabled {
+		t.Fatalf("enabled = true; want false without a discoverer")
 	}
 }
 

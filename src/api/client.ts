@@ -1335,29 +1335,53 @@ export async function fetchProviderUsage(): Promise<ProviderUsage> {
   return normalizeProviderUsage(payload, 200);
 }
 
+/** What discovery knows: whether it is configured, the hosts, and the last error. */
+export interface HubServices {
+  enabled: boolean;
+  hosts: string[];
+  error: string | null;
+}
+
 /**
  * The hostnames the Caddy box publishes for the service hub.
  *
  * Discovery is a convenience: the drawer's hand-written list must keep working
- * when the exporter is unset, offline or broken. So this never throws — an
- * unreachable endpoint simply means "nothing to add".
+ * when the exporter is unset, offline or broken. So neither call throws — an
+ * unreachable endpoint is reported in `error` and the caller keeps showing the
+ * previous list.
  */
-export async function fetchHubHosts(): Promise<string[]> {
+async function requestHubServices(method: "GET" | "POST"): Promise<HubServices> {
+  const path = method === "GET" ? "/api/hub/services" : "/api/hub/refresh";
   try {
-    const response = await fetch("/api/hub/services", {
-      method: "GET",
+    const response = await fetch(path, {
+      method,
       headers: { "X-Flo-Device": getDeviceId() },
       credentials: "same-origin",
     });
     if (!response.ok) {
-      return [];
+      return { enabled: false, hosts: [], error: `http_${response.status}` };
     }
     const data = asRecord(await parseJsonSafely(response));
     const hosts = data?.hosts;
-    return Array.isArray(hosts)
-      ? hosts.filter((host): host is string => typeof host === "string")
-      : [];
+    const error = data?.error;
+    return {
+      enabled: data?.enabled === true,
+      hosts: Array.isArray(hosts)
+        ? hosts.filter((host): host is string => typeof host === "string")
+        : [],
+      error: typeof error === "string" && error !== "" ? error : null,
+    };
   } catch {
-    return [];
+    return { enabled: false, hosts: [], error: "unreachable" };
   }
+}
+
+/** Read the last known list; never contacts the Caddy box. */
+export function fetchHubServices(): Promise<HubServices> {
+  return requestHubServices("GET");
+}
+
+/** Ask the server to fetch the list right now (the drawer's refresh button). */
+export function refreshHubServices(): Promise<HubServices> {
+  return requestHubServices("POST");
 }

@@ -5,7 +5,8 @@
 // narrower question the frontend cannot: which hostnames exist right now. It
 // reads a flat JSON array of hostnames, keeps the last good answer in memory
 // and on disk, and never fails a request — a broken fetch leaves the previous
-// list in place, and an empty list simply lets the static one speak.
+// list in place, an empty list simply lets the static one speak, and a broken
+// response is reported in the payload rather than as an HTTP error.
 package hub
 
 import (
@@ -25,10 +26,10 @@ import (
 )
 
 const (
-	// DefaultRefresh matches how often a service is added: rarely. A shorter
-	// interval would poll the Caddy box for a list that changes a few times a
-	// year.
-	DefaultRefresh = 15 * time.Minute
+	// DefaultRefresh matches how often a service is added: rarely. Four checks
+	// a day catch a new site by evening without polling the Caddy box; the
+	// drawer's refresh button covers "I just added one".
+	DefaultRefresh = 6 * time.Hour
 	// DefaultTimeout keeps a dead Caddy box from holding a goroutine for long.
 	DefaultTimeout = 5 * time.Second
 	// maxHosts caps what a malformed or hostile response can push into the UI.

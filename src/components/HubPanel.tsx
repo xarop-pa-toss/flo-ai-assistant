@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { fetchHubHosts } from "../api/client";
+import { fetchHubServices, refreshHubServices } from "../api/client";
 import {
   HUB_SERVICES,
   filterServices,
@@ -23,6 +23,9 @@ export interface HubPanelProps {
 export function HubPanel({ open, onClose }: HubPanelProps) {
   const [query, setQuery] = useState("");
   const [discovered, setDiscovered] = useState<string[]>([]);
+  const [discoveryOn, setDiscoveryOn] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -35,9 +38,11 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
     }
     let cancelled = false;
     void (async () => {
-      const hosts = await fetchHubHosts();
+      const services = await fetchHubServices();
       if (!cancelled) {
-        setDiscovered(hosts);
+        setDiscovered(services.hosts);
+        setDiscoveryOn(services.enabled);
+        setRefreshError(services.error !== null);
       }
     })();
     return () => {
@@ -75,6 +80,22 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
     }
   };
 
+  // The 6-hour background tick is for a site added yesterday; this is for the
+  // one just added. The button only exists when discovery is configured, so a
+  // box with no exporter never shows a control that cannot do anything.
+  const handleRefresh = () => {
+    if (refreshing) {
+      return;
+    }
+    setRefreshing(true);
+    void (async () => {
+      const services = await refreshHubServices();
+      setRefreshing(false);
+      setDiscovered(services.hosts);
+      setRefreshError(services.error !== null);
+    })();
+  };
+
   const countLabel =
     visible.length === 1
       ? pt.hub.oneService
@@ -100,16 +121,33 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
       </div>
 
       <div className="px-5 py-3 border-b border-neutral-200">
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={pt.hub.filterAria}
-          placeholder={pt.hub.filter}
-          className="w-full px-2 py-1 border border-black/20 bg-white font-mono text-[11px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-950"
-        />
+        <div className="flex items-center gap-2">
+          <input
+            ref={inputRef}
+            autoFocus
+            type="text"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={pt.hub.filterAria}
+            placeholder={pt.hub.filter}
+            className="w-full min-w-0 px-2 py-1 border border-black/20 bg-white font-mono text-[11px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-950"
+          />
+          {discoveryOn && (
+            <button
+              onClick={handleRefresh}
+              disabled={refreshing}
+              aria-label={pt.hub.refreshAria}
+              className="shrink-0 px-2 py-1 border border-black/20 font-mono text-[10px] text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 cursor-pointer"
+            >
+              {refreshing ? pt.hub.refreshing : `[ ${pt.hub.refresh} ]`}
+            </button>
+          )}
+        </div>
+        {refreshError && (
+          <p className="mt-1 font-mono text-[10px] text-neutral-500">
+            {pt.hub.refreshFailed}
+          </p>
+        )}
       </div>
 
       <ul ref={listRef} className="flex-1 overflow-y-auto">
