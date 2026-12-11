@@ -7,8 +7,8 @@
  * shows") cannot be guessed from a hostname, so there is no import to keep in
  * sync and nothing to break when Caddy restarts.
  *
- * Bootstrap the hosts once, on the Caddy LXC:
- *   grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u
+ * Bootstrap the hosts once, on the Caddy LXC (Caddy runs in a container):
+ *   docker exec caddy grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u
  * then write one caption per row here.
  */
 export interface HubService {
