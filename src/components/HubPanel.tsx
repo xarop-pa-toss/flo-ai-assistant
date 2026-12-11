@@ -1,8 +1,10 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { fetchHubHosts } from "../api/client";
 import {
   HUB_SERVICES,
   filterServices,
+  mergeServices,
   serviceHref,
 } from "../hub/services";
 import { fmt, pt } from "../ui/strings";
@@ -20,12 +22,32 @@ export interface HubPanelProps {
  */
 export function HubPanel({ open, onClose }: HubPanelProps) {
   const [query, setQuery] = useState("");
+  const [discovered, setDiscovered] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
+  // Caddy knows which hosts exist; this file knows what they are called. The
+  // fetch is best-effort and runs when the drawer opens, so a first paint never
+  // waits on the other LXC.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const hosts = await fetchHubHosts();
+      if (!cancelled) {
+        setDiscovered(hosts);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   const visible = useMemo(
-    () => filterServices(HUB_SERVICES, query),
-    [query]
+    () => filterServices(mergeServices(HUB_SERVICES, discovered), query),
+    [query, discovered]
   );
 
   if (!open) {

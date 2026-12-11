@@ -138,19 +138,21 @@ Requested by the operator on 2026-12-11: Flo as a hub for the self-hosted `*.hom
 Decisions:
 
 - **The list is a file in the repo** (host, caption, optional tags; ~20 rows). Changing it is a commit — the same effort as editing the Caddyfile, with the captions kept next to the names.
-- **Bootstrap once, by hand.** `docker exec caddy cat /etc/caddy/Caddyfile | grep -oE '[a-z0-9-]+\.home' | sort -u` on the Caddy LXC (Caddy runs in a container there), paste the result into the file, write the captions. No keys, no cron, no bind mounts, no parser: Caddy stays on its LXC and Flo never talks to it.
-- **The Caddy admin API stays untouched.** `:2019` is unauthenticated *and* writable — `POST /load` replaces the whole ingress config — so reading it would mean publishing a full-reconfig endpoint on the LAN, and it returns the running JSON config rather than the Caddyfile anyway. Revisited and declined on 2026-12-11; regenerating a `services.json` on the Caddy box was the alternative, still one moving part too many for a list that changes a few times a year.
+- **Discovery is optional and one-way.** When `FLO_HUB_SERVICES_URL` names a flat JSON array of hostnames, Flo caches it beside SQLite, refreshes it every 15 minutes in the background, and the drawer appends hosts the file does not know about (captioned `descoberto no caddy`). The file still supplies every name, caption and tag: a hostname cannot be captioned, and Caddy must never be able to inject a row, so the merge is frontend-only (`mergeServices`) and the endpoint is read-only. An unreachable exporter leaves the previous list, then the hand-written one, in charge.
+- **Bootstrap once, by hand — then let the Caddy box publish.** `docker exec caddy grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` on the Caddy LXC (Caddy runs in a container there), paste the result into the file, write the captions. No SSH key, no bind mounts and no parser: a daily cron job on the Caddy box writes `/srv/hub/services.json` and the same Caddy serves it with `file_server` (the snippet lives in `.env.example`).
+- **No SCP and no Caddyfile parser.** Flo cannot copy the Caddyfile here without an SSH key, and no JSON→Caddyfile direction exists anyway (the adapter is JSON→native), so a file pushed *from* the Caddy box is the only shape that stays one-way and key-free. Confirmed with the operator on 2026-12-11 (Caddy is on 10.10.10.10).
+- **The Caddy admin API stays untouched.** `:2019` is unauthenticated *and* writable — `POST /load` replaces the whole ingress config — so reading it would mean publishing a full-reconfig endpoint on the LAN, and it returns the running JSON config rather than the Caddyfile anyway. Revisited on 2026-12-11: the operator preferred a cron-published `services.json`, which keeps `:2019` closed and Flo read-only.
 - **No SQLite table in v1.** A static list needs no schema, no import endpoint and no missing-row bookkeeping. Revisit only if it starts changing weekly.
 - **Links are `<a target="_blank" rel="noopener noreferrer">`.** An installed PWA hands external `*.home` origins to the system browser, which is the wanted behaviour.
 - **No guest visibility in v1.** One static list, owner-visible surface only; per-entry visibility waits for SQLite.
 
 UI: a fourth monochrome surface beside chat and history — text rows, hairline rules, mono captions, `/` to filter, Enter opens. No tiles, icons or colour.
 
-Milestones: M1 ✅ the list file (`src/hub/services.ts`, seeded with `flo.home` and `music.home`), `src/components/HubPanel.tsx` in the shared drawer slot, `[ serviços ]` at the top of the `[ ações ]` menu for members and the owner, pure filter/href logic in `src/hub/services.ts` with `src/hub/services.test.ts` and `src/components/hubPanel.test.tsx` → M2 tags and filter polish, after the operator has filled in the real list.
+Milestones: M1 ✅ the list file (`src/hub/services.ts`, seeded with `flo.home` and `music.home`), `src/components/HubPanel.tsx` in the shared drawer slot, `[ serviços ]` at the top of the `[ ações ]` menu for members and the owner, pure filter/href logic in `src/hub/services.ts` with `src/hub/services.test.ts` and `src/components/hubPanel.test.tsx`, plus `GET /api/hub/services` and `internal/hub` for the optional published list → M2 tags and filter polish, after the operator has filled in the real list.
 
 Success: every `*.home` service is one click away and opens in a new tab; `bun run lint`, `bun run test`, `bun run build`, `go test ./...` stay green; no new table, endpoint, container or credential.
 
-Operator step: paste the hosts from `grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` into `src/hub/services.ts` with a caption each. Until then the drawer shows the two known rows.
+Operator step: paste the hosts from `grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` into `src/hub/services.ts` with a caption each, and — if the daily cron and the `handle /hub/services.json` snippet from `.env.example` are in place — set `FLO_HUB_SERVICES_URL` and restart Flo. Until then the drawer shows the two known rows.
 
 ## 4. Scope-creep defenses
 
@@ -180,7 +182,7 @@ A new phase or feature is added only if the operator explicitly requests it or a
 - Separate recognition container if telemetry shows CPU/latency/availability impact.
 - Face recognition models after the browser wake-word spike and consent UI exist.
 - `hub.list` typed tool if chat ever needs to answer "what's on the hub for films?"; Phase 17 deliberately ships links only.
-- Caddy-driven sync of the hub list (cron + sftp push, adapted-JSON extraction, SQLite table) if hand-editing the file starts to annoy. Not before.
+- ~~Caddy-driven sync of the hub list (cron + sftp push, adapted-JSON extraction, SQLite table) if hand-editing the file starts to annoy.~~ **Partly adopted 2026-12-11**: the cron-published `services.json` is read (`FLO_HUB_SERVICES_URL`), but there is still no sftp push, no SQLite table and no `hub.list` tool.
 - Additional languages/voices while preserving the warm, concise persona.
 
 ## 5. Controlled-evolution path

@@ -16,6 +16,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/conversation"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
@@ -83,6 +84,9 @@ type RouterDeps struct {
 	// Navidrome streams the remote library through Flo's signed proxy. Nil
 	// means no Subsonic account is configured.
 	Navidrome *navidrome.Client
+	// Hub is the discovered hostname list behind GET /api/hub/services. Nil
+	// means the hand-written list in src/hub/services.ts is the whole hub.
+	Hub *hub.Discoverer
 }
 
 // chatErrorBody is the typed error payload for /api/chat failures.

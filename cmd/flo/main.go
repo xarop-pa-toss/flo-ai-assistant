@@ -18,6 +18,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
@@ -189,6 +190,18 @@ func main() {
 	}
 
 	library := musiclib.NewIndex(cfg.MusicDir)
+
+	// The hub list is the same shape: the published hostnames are cached next
+	// to the database and refreshed in the background. An unreachable exporter
+	// leaves the frontend's hand-written list in charge.
+	hubServices := hub.New(hub.Config{
+		URL:       cfg.HubServicesURL,
+		CachePath: hub.CachePath(cfg.DBPath),
+	})
+	if hubServices.Enabled() {
+		hubServices.Start(ctx)
+		log.Printf("hub: reading the house's service list from %s", cfg.HubServicesURL)
+	}
 	soulbeet, err := mcp.NewService(cfg.SoulbeetMCPURL, repo, cfg.DataKey)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config error: Soulbeet integration: %v\n", err)
@@ -229,6 +242,7 @@ func main() {
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
 		Soulbeet:         soulbeet,
 		Navidrome:        remoteMusic,
+		Hub:              hubServices,
 	})
 	srv := newHTTPServer(cfg.Addr, router)
 

@@ -179,6 +179,10 @@ type Config struct {
 	// SoulbeetMCPURL is the absolute URL of the household remote MCP server,
 	// normally https://music.home/mcp. Empty disables the integration.
 	SoulbeetMCPURL string
+	// HubServicesURL is the absolute URL of the house's published hostname
+	// list, a flat JSON array such as ["docs.home","photos.home"]. Empty
+	// means the hand-written list in src/hub/services.ts is the whole hub.
+	HubServicesURL string
 	// NavidromeURL, NavidromeUser and NavidromePassword reach the household
 	// music server's Subsonic API. Missing user or password disables the
 	// remote library; the credentials never leave the server.
@@ -240,6 +244,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.OpenCodeFallbackModel = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_FALLBACK_MODEL", ""))
 	cfg.OpenCodeAPIKey = strings.TrimSpace(envOrDefault(lookup, "FLO_OPENCODE_API_KEY", ""))
 	cfg.SoulbeetMCPURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_SOULBEET_MCP_URL", "")), "/")
+	cfg.HubServicesURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_HUB_SERVICES_URL", "")), "/")
 	cfg.NavidromeURL = strings.TrimRight(strings.TrimSpace(envOrDefault(lookup, "FLO_NAVIDROME_URL", DefaultNavidromeURL)), "/")
 	cfg.NavidromeUser = strings.TrimSpace(envOrDefault(lookup, "FLO_NAVIDROME_USER", ""))
 	if raw, ok := lookup("FLO_NAVIDROME_PASSWORD"); ok {
@@ -279,6 +284,13 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		parsed, err := url.Parse(cfg.SoulbeetMCPURL)
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return Config{}, errors.New("FLO_SOULBEET_MCP_URL must be an absolute http(s) URL such as https://music.home/mcp")
+		}
+	}
+
+	if cfg.HubServicesURL != "" {
+		parsed, err := url.Parse(cfg.HubServicesURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return Config{}, errors.New("FLO_HUB_SERVICES_URL must be an absolute http(s) URL such as https://caddy.home/hub/services.json")
 		}
 	}
 
@@ -501,8 +513,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g NavidromeURL:%q NavidromeUser:%q NavidromeConfigured:%t MusicSources:%v MusicAllowHTTP:%t MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, c.NavidromeURL, c.NavidromeUser, c.NavidromeEnabled(), musicSourceIDs, c.MusicAllowHTTP, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g NavidromeURL:%q NavidromeUser:%q NavidromeConfigured:%t MusicSources:%v MusicAllowHTTP:%t HubServicesURL:%q MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, c.NavidromeURL, c.NavidromeUser, c.NavidromeEnabled(), musicSourceIDs, c.MusicAllowHTTP, c.HubServicesURL, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

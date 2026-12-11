@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   HUB_SERVICES,
   filterServices,
+  mergeServices,
   serviceHref,
   type HubService,
 } from "./services";
@@ -90,5 +91,46 @@ describe("HUB_SERVICES", () => {
       expect(service.caption.trim()).not.toBe("");
       expect(serviceHref(service)).toMatch(/^https?:\/\//);
     }
+  });
+});
+
+describe("mergeServices", () => {
+  it("keeps the hand-written row and its caption for a host Caddy already knows", () => {
+    const merged = mergeServices(sample, ["FLO.home", "music.home"]);
+    expect(merged.map((service) => service.host)).toEqual(
+      sample.map((service) => service.host)
+    );
+    expect(merged[1].name).toBe("Música");
+    expect(merged[1].caption).toBe("biblioteca");
+  });
+
+  it("appends unknown hosts alphabetically, with a caption that asks for one", () => {
+    const merged = mergeServices(sample, ["photos.home", "docs.home", "books.home"]);
+    expect(merged.slice(sample.length).map((service) => service.host)).toEqual([
+      "books.home",
+      "photos.home",
+    ]);
+    expect(merged[sample.length].name).toBe("Books");
+    expect(merged[sample.length].caption).toBe("descoberto no caddy");
+    expect(merged[sample.length].tag).toBe("caddy");
+  });
+
+  it("ignores blanks, duplicates and repeated runs", () => {
+    const once = mergeServices(sample, ["photos.home", "photos.home", "", "  "]);
+    const twice = mergeServices(once, ["photos.home"]);
+    expect(twice).toHaveLength(sample.length + 1);
+    expect(twice[twice.length - 1].host).toBe("photos.home");
+  });
+
+  it("does not mutate the hand-written list", () => {
+    const before = [...sample];
+    mergeServices(sample, ["photos.home"]);
+    expect(sample).toEqual(before);
+  });
+
+  it("leaves a service discoverable by its hostname and its new tag", () => {
+    const merged = mergeServices(sample, ["photos.home"]);
+    expect(filterServices(merged, "photos")).toHaveLength(1);
+    expect(filterServices(merged, "caddy")).toHaveLength(1);
   });
 });

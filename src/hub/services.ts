@@ -10,6 +10,11 @@
  * Bootstrap the hosts once, on the Caddy LXC (Caddy runs in a container):
  *   docker exec caddy grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u
  * then write one caption per row here.
+ *
+ * Keeping up with that file by hand is optional: when FLO_HUB_SERVICES_URL
+ * points at the hostname list cron publishes on the Caddy box, the drawer
+ * appends whatever it does not recognise (see mergeServices). Captions still
+ * only come from here.
  */
 export interface HubService {
   /** Hostname behind Caddy; the link defaults to https://<host>. */
@@ -38,6 +43,44 @@ export const HUB_SERVICES: readonly HubService[] = [
 /** The URL an entry opens. Every link is absolute and opens in a new tab. */
 export function serviceHref(service: HubService): string {
   return service.href ?? `https://${service.host}`;
+}
+
+/** "photos.home" -> "Photos": the best a hostname alone can give a row. */
+function hostName(host: string): string {
+  const label = host.split(".")[0] ?? host;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
+ * Fold the published hostnames into the hand-written list.
+ *
+ * Caddy is the authority on what exists; this file is the authority on what it
+ * is called. A host that is already listed keeps its caption and position. A
+ * host Caddy publishes but nobody described yet is appended alphabetically, so
+ * it is reachable immediately and obviously in need of a caption.
+ */
+export function mergeServices(
+  services: readonly HubService[],
+  hosts: readonly string[]
+): HubService[] {
+  const merged = [...services];
+  const known = new Set(services.map((service) => service.host.toLowerCase()));
+  const discovered: HubService[] = [];
+  for (const raw of hosts) {
+    const host = raw.trim().toLowerCase();
+    if (!host || known.has(host)) {
+      continue;
+    }
+    known.add(host);
+    discovered.push({
+      host,
+      name: hostName(host),
+      caption: "descoberto no caddy",
+      tag: "caddy",
+    });
+  }
+  discovered.sort((a, b) => a.host.localeCompare(b.host));
+  return [...merged, ...discovered];
 }
 
 /** Strip accents so "musica" finds "Música" on a phone keyboard. */

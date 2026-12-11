@@ -124,6 +124,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/auth/session", deps.Auth.RequireSession(), deps.Auth.Session)
 		r.POST("/api/auth/lock", deps.Auth.RequireSession(), deps.Auth.Lock)
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
+		r.GET("/api/hub/services", deps.Auth.RequireSession(), RequireMember(), NewHubServicesHandler(deps.Hub))
 		r.GET("/api/telemetry/summary", deps.Auth.RequireSession(), RequireMember(), NewTelemetrySummaryHandler(deps))
 		r.POST("/api/chat", deps.Auth.RequireSession(), NewChatHandler(cfg, deps))
 		r.GET("/api/music/sources", deps.Auth.RequireSession(), requireMusicMember(), NewMusicSourcesHandler(cfg.MusicSources, deps.MusicRadio, deps.Navidrome != nil))

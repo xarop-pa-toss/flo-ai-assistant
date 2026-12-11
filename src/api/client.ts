@@ -1334,3 +1334,30 @@ export async function fetchProviderUsage(): Promise<ProviderUsage> {
   const payload = await settingsRequest("/api/settings/usage", "GET");
   return normalizeProviderUsage(payload, 200);
 }
+
+/**
+ * The hostnames the Caddy box publishes for the service hub.
+ *
+ * Discovery is a convenience: the drawer's hand-written list must keep working
+ * when the exporter is unset, offline or broken. So this never throws — an
+ * unreachable endpoint simply means "nothing to add".
+ */
+export async function fetchHubHosts(): Promise<string[]> {
+  try {
+    const response = await fetch("/api/hub/services", {
+      method: "GET",
+      headers: { "X-Flo-Device": getDeviceId() },
+      credentials: "same-origin",
+    });
+    if (!response.ok) {
+      return [];
+    }
+    const data = asRecord(await parseJsonSafely(response));
+    const hosts = data?.hosts;
+    return Array.isArray(hosts)
+      ? hosts.filter((host): host is string => typeof host === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
