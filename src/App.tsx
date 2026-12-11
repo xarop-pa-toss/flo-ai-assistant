@@ -63,6 +63,7 @@ import { HEADBANG_MS, isMetalSource } from "./audio/musicMetal";
 import { isProdigyTrack } from "./audio/musicProdigy";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { TelemetryPanel } from "./components/TelemetryPanel";
+import { HubPanel } from "./components/HubPanel";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { SoundPanel } from "./components/SoundPanel";
 import { MusicPanel } from "./components/MusicPanel";
@@ -132,7 +133,7 @@ function isLiveAuthErrorCode(code: string | undefined): boolean {
 }
 
 /** The right-hand drawer slot; only one panel may occupy it. */
-type Drawer = "none" | "chat" | "usage" | "settings" | "sound" | "music";
+type Drawer = "none" | "chat" | "hub" | "usage" | "settings" | "sound" | "music";
 
 /** Stable identity for de-duplicating a restored history turn. */
 function turnDedupeKey(
@@ -250,6 +251,7 @@ export default function App() {
   // Exactly one drawer can be mounted: chat, usage and settings share one slot.
   const [drawer, setDrawer] = useState<Drawer>("none");
   const chatOpen = drawer === "chat";
+  const hubOpen = drawer === "hub";
   const usageOpen = drawer === "usage";
   const settingsOpen = drawer === "settings";
   const soundOpen = drawer === "sound";
@@ -1879,6 +1881,10 @@ export default function App() {
     setDrawer((prev) => (prev === "usage" ? "none" : "usage"));
   }, []);
 
+  const handleToggleHub = useCallback(() => {
+    setDrawer((prev) => (prev === "hub" ? "none" : "hub"));
+  }, []);
+
   const handleToggleChat = useCallback(() => {
     setDrawer((prev) => (prev === "chat" ? "none" : "chat"));
   }, []);
@@ -1899,6 +1905,8 @@ export default function App() {
     (id: TopControlId) => {
       if (id === "sound") {
         handleToggleSound();
+      } else if (id === "hub") {
+        handleToggleHub();
       } else if (id === "usage") {
         handleToggleUsage();
       } else if (id === "settings") {
@@ -1907,7 +1915,7 @@ export default function App() {
         handleLock();
       }
     },
-    [handleToggleUsage, handleToggleSettings, handleLock]
+    [handleToggleUsage, handleToggleHub, handleToggleSettings, handleLock]
   );
 
   // Music outlives a lock, so both branches render the same strip. Only an
@@ -2024,13 +2032,15 @@ export default function App() {
               isGuest={isGuest}
               isOwner={authSession?.role === "owner"}
               active={
-                soundOpen
-                  ? "sound"
-                  : usageOpen
-                    ? "usage"
-                    : settingsOpen
-                      ? "settings"
-                      : null
+                hubOpen
+                  ? "hub"
+                  : soundOpen
+                    ? "sound"
+                    : usageOpen
+                      ? "usage"
+                      : settingsOpen
+                        ? "settings"
+                        : null
               }
               onSelect={handleSelectTopControl}
             />
@@ -2201,6 +2211,7 @@ export default function App() {
           onSessionExpired={() => void refreshAuth()}
         />
       )}
+      {hubOpen && <HubPanel open onClose={() => setDrawer("none")} />}
       {/* Household usage in the same drawer slot; guests have no button. */}
       {drawer === "usage" && (
         <TelemetryPanel

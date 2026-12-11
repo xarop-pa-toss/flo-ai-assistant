@@ -5,18 +5,19 @@
  */
 
 /** A top-bar action the single menu can offer. */
-export type TopControlId = "sound" | "usage" | "settings" | "lock";
+export type TopControlId = "hub" | "sound" | "usage" | "settings" | "lock";
 
 /** One menu entry, pointing at its existing caption and aria label. */
 export interface TopControlItem {
   id: TopControlId;
-  labelKey: "sound" | "usage" | "settings" | "lock";
-  ariaKey: "soundAria" | "usageAria" | "settingsAria" | "lockAria";
+  labelKey: "hub" | "sound" | "usage" | "settings" | "lock";
+  ariaKey: "hubAria" | "soundAria" | "usageAria" | "settingsAria" | "lockAria";
 }
 
 /**
- * Resolves the entries the current user may perform, in the order the separate
- * buttons used to appear: sound, then usage, settings and lock.
+ * Resolves the entries the current user may perform, in menu order: the house's
+ * services first (the reason most people pick up the appliance), then sound,
+ * usage, settings and lock.
  *
  * Music is deliberately absent: it is the one action the household reaches for
  * with a song already in mind, so it has its own root-level button instead of
@@ -30,6 +31,11 @@ export function topControlItems({
   isOwner: boolean;
 }): TopControlItem[] {
   const items: TopControlItem[] = [];
+  // The service list is a map of the house. A guest is unrecognised by design,
+  // so the map stays closed to them.
+  if (!isGuest) {
+    items.push({ id: "hub", labelKey: "hub", ariaKey: "hubAria" });
+  }
   // Where this device plays sound is a device preference, so every signed-in
   // person may change it, guests included.
   items.push({ id: "sound", labelKey: "sound", ariaKey: "soundAria" });

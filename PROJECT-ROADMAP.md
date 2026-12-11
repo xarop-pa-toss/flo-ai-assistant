@@ -15,7 +15,7 @@ Operator selection: primary intent is **both** the household assistant AND the D
 - Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
 - Telemetry (Phase 8): `usage_events` in the same SQLite file records every chat, Live, and tool call with model, token counts, latency, tool name, outcome, and error code; the monochrome `[ usage ]` drawer and `GET /api/telemetry/summary?days=1|7|15` read aggregates locally, and `-telemetry-report N` prints the same table offline. Nothing leaves the box.
 - Voice path (Phase 14): `/live` carries server-side `google_search` grounding plus the actor's live-safe tool declarations; `toolCall` frames are executed through `Registry.Invoke` and answered with `SendToolResponse`. Destructive writes remain typed-only until voice confirmation is designed. Blink rate in `selectAvatarFrame` is half the original cadence.
-- Now: Phase 6 — Recognition spike and consent UI. The operator unblocked it on 2026-12-09 (Surface Pro 4 plus their own phone is enough), so the protocol in `docs/design/phase6-recognition-spike.md` is ready to run; it is the only phase waiting on hands-on bench time rather than code. Phase 12 is code-complete apart from the operator's own library files, and Phase 11 (admin console) is partially built: the foundation landed in `7c3a0e3` (admin audit, config policy, admin HTTP surfaces, elevated sessions), while the remaining admin drawer surfaces are still unbuilt. Phase 15 landed in `774337f` and `950496b`. Phase 16 (Soulbeet MCP and Navidrome playback) is code-complete in `52e4b67`, `87ae08c`, `617312a`, and `ccaefcf`; only the operator's live acceptance (below) is open.
+- Now: Phase 6 — Recognition spike and consent UI. The operator unblocked it on 2026-12-09 (Surface Pro 4 plus their own phone is enough), so the protocol in `docs/design/phase6-recognition-spike.md` is ready to run; it is the only phase waiting on hands-on bench time rather than code. Phase 12 is code-complete apart from the operator's own library files, and Phase 11 (admin console) is partially built: the foundation landed in `7c3a0e3` (admin audit, config policy, admin HTTP surfaces, elevated sessions), while the remaining admin drawer surfaces are still unbuilt. Phase 15 landed in `774337f` and `950496b`. Phase 16 (Soulbeet MCP and Navidrome playback) is code-complete in `52e4b67`, `87ae08c`, `617312a`, and `ccaefcf`; only the operator's live acceptance (below) is open. Phase 17 (service hub) was added on 2026-12-11 at the operator's request; M1 is implemented (static list plus hub drawer) and only the operator's own service rows are outstanding.
 - Closed on operator decision: Phase 9 — the `/data` restore drill is replaced by the operator's nightly Proxmox backups of the LXC; the manual volume dump stays documented in `README.md:255`, including the `FLO_DATA_KEY` caveat that makes the credentials unreadable without it.
 
 ## 3. Planned phases
@@ -132,6 +132,25 @@ green but the live exit gate has not been run. Steps, in order:
 5. Record the result here and, if it passes, drop "(IMPLEMENTED; LIVE ACCEPTANCE PENDING)"
    from this heading.
 
+### Phase 17 — Service hub (M1 IMPLEMENTED — list is operator-owned)
+Requested by the operator on 2026-12-11: Flo as a hub for the self-hosted `*.home` services, with links that open a new browser tab. Narrowed in the same conversation to **links only**, and to the smallest thing that delivers it — no chat tool, no voice surface, no sync service.
+
+Decisions:
+
+- **The list is a file in the repo** (host, caption, optional tags; ~20 rows). Changing it is a commit — the same effort as editing the Caddyfile, with the captions kept next to the names.
+- **Bootstrap once, by hand.** `grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` on the Caddy LXC, paste the result into the file, write the captions. No keys, no cron, no bind mounts, no parser: Caddy stays on its LXC and Flo never talks to it.
+- **No SQLite table in v1.** A static list needs no schema, no import endpoint and no missing-row bookkeeping. Revisit only if it starts changing weekly.
+- **Links are `<a target="_blank" rel="noopener noreferrer">`.** An installed PWA hands external `*.home` origins to the system browser, which is the wanted behaviour.
+- **No guest visibility in v1.** One static list, owner-visible surface only; per-entry visibility waits for SQLite.
+
+UI: a fourth monochrome surface beside chat and history — text rows, hairline rules, mono captions, `/` to filter, Enter opens. No tiles, icons or colour.
+
+Milestones: M1 ✅ the list file (`src/hub/services.ts`, seeded with `flo.home` and `music.home`), `src/components/HubPanel.tsx` in the shared drawer slot, `[ serviços ]` at the top of the `[ ações ]` menu for members and the owner, pure filter/href logic in `src/hub/services.ts` with `src/hub/services.test.ts` and `src/components/hubPanel.test.tsx` → M2 tags and filter polish, after the operator has filled in the real list.
+
+Success: every `*.home` service is one click away and opens in a new tab; `bun run lint`, `bun run test`, `bun run build`, `go test ./...` stay green; no new table, endpoint, container or credential.
+
+Operator step: paste the hosts from `grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` into `src/hub/services.ts` with a caption each. Until then the drawer shows the two known rows.
+
 ## 4. Scope-creep defenses
 
 ### In scope
@@ -159,6 +178,8 @@ A new phase or feature is added only if the operator explicitly requests it or a
 - ~~MCP adapter behind the existing Go `Tool` contract if a vendor server becomes worth running.~~ Activated as Phase 16 on 2026-12-10; the vendor server is Soulbeet.
 - Separate recognition container if telemetry shows CPU/latency/availability impact.
 - Face recognition models after the browser wake-word spike and consent UI exist.
+- `hub.list` typed tool if chat ever needs to answer "what's on the hub for films?"; Phase 17 deliberately ships links only.
+- Caddy-driven sync of the hub list (cron + sftp push, adapted-JSON extraction, SQLite table) if hand-editing the file starts to annoy. Not before.
 - Additional languages/voices while preserving the warm, concise persona.
 
 ## 5. Controlled-evolution path

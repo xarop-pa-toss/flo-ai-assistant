@@ -60,6 +60,8 @@ export const pt = Object.freeze({
   },
 
   controls: {
+    hub: "[ serviços ]",
+    hubAria: "Sites desta casa",
     usage: "[ utilização ]",
     usageAria: "Utilização da casa",
     settings: "[ definições ]",
@@ -81,6 +83,19 @@ export const pt = Object.freeze({
     chatCloseAria: "Esconder conversa",
     chatOpenTitle: "Abrir conversa de texto",
     chatCloseTitle: "Esconder conversa de texto",
+  },
+
+  hub: {
+    title: "serviços",
+    aria: "Serviços da casa",
+    closeAria: "Fechar serviços",
+    filter: "filtrar…",
+    filterAria: "Filtrar serviços",
+    none: "A lista de serviços está vazia.",
+    empty: "Nada corresponde ao filtro.",
+    oneService: "1 serviço",
+    manyServices: "{count} serviços",
+    hint: "Enter abre o primeiro · abre num separador novo",
   },
 
   live: {

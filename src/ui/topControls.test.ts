@@ -16,20 +16,26 @@ describe("topControlItems", () => {
     expect(guestIds).not.toContain("settings");
   });
 
-  it("gives a non-owner member usage and lock but no settings", () => {
+  it("gives a non-owner member hub, sound, usage and lock but no settings", () => {
     const memberIds = ids({ isGuest: false, isOwner: false });
     expect(memberIds).toContain("usage");
     expect(memberIds).not.toContain("settings");
-    expect(memberIds).toEqual(["sound", "usage", "lock"]);
+    expect(memberIds).toEqual(["hub", "sound", "usage", "lock"]);
   });
 
-  it("gives the owner usage, settings and lock in the button order", () => {
+  it("gives the owner hub, sound, usage, settings and lock in menu order", () => {
     expect(ids({ isGuest: false, isOwner: true })).toEqual([
+      "hub",
       "sound",
       "usage",
       "settings",
       "lock",
     ]);
+  });
+
+  // The service list is a map of the house, so it stays closed to guests.
+  it("hides the hub from a guest", () => {
+    expect(ids({ isGuest: true, isOwner: false })).not.toContain("hub");
   });
 
   // Music has its own root-level button, so the menu must not repeat it.
@@ -57,6 +63,7 @@ describe("topControlItems", () => {
 
   it("points every entry at its existing pt.controls captions", () => {
     expect(topControlItems({ isGuest: false, isOwner: true })).toEqual([
+      { id: "hub", labelKey: "hub", ariaKey: "hubAria" },
       { id: "sound", labelKey: "sound", ariaKey: "soundAria" },
       { id: "usage", labelKey: "usage", ariaKey: "usageAria" },
       { id: "settings", labelKey: "settings", ariaKey: "settingsAria" },
