@@ -1,4 +1,4 @@
 # Files
 
-- [Architecture overview](overview.md) - How the Flo AI Assistant single Node process combines Express, Vite, React, and server-side Gemini APIs, and which deployment boundaries are deliberately left to the operator.
-- [End-to-end request flows](request-flows.md) - Ordered browser-to-Gemini flows for Flo voice sessions and typed chat, including audio scheduling, transcript accumulation, and failure handling.
+- [Architecture overview](overview.md) - How Flo's single Go process, provider-neutral model layer, tool registry, SQLite store, and React PWA fit together, and which boundaries are deliberate.
+- [Request flows](request-flows.md) - End-to-end traces for typed chat with tool calls and the confirmation gate, the /live voice handshake and voice tool loop, the Soulbeet MCP link, and Navidrome playback.

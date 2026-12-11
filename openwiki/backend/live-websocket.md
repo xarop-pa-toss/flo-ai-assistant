@@ -1,61 +1,114 @@
 ---
-type: integration-reference
-title: Gemini Live WebSocket relay
-description: How the /live WebSocket upgrade relays browser audio and text to Gemini Live and forwards voice, transcript, interruption, and lifecycle events back to the browser.
-tags: [websocket, gemini-live, audio, transcripts, integration]
+type: websocket
+title: Live voice websocket
+description: The GET /live contract — first-frame auth handshake, Gemini Live session setup, PCM audio and transcript frames, live-safe tool declarations with the toolCall loop, keepalive and session revalidation, and shutdown ordering.
+tags: [websocket, live, voice, audio, gemini, tools, session]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:57:24.062Z
+    at: 2026-12-11T01:27:05.040Z
 sources:
-  - id: openwiki-source-af559fee7f56cc7abf2bba79
-    resource: repo://server.ts
-  - id: openwiki-source-54631e6ebf1d3b815c4a5eed
-    resource: repo://src/App.tsx
-generated: { by: "pi", at: "2026-12-02T12:57:24.062Z" }
+  - id: openwiki-source-7337cce66210d4c2c4f01e68
+    resource: repo://internal/gemini/live.go
+  - id: openwiki-source-345bbcb4f16b92bcb66840c5
+    resource: repo://internal/httpapi/frames.go
+  - id: openwiki-source-86c284f95792ba821695d221
+    resource: repo://internal/httpapi/live.go
+generated: { by: "pi", at: "2026-12-11T01:27:05.040Z" }
 ---
 
-# Gemini Live WebSocket relay
+# Live voice websocket
 
-The `/live` endpoint is a thin relay between the browser and Gemini Live. Express owns the HTTP upgrade and one Gemini Live session per browser WebSocket; it does not persist audio or transcripts server-side.
+`GET /live` is the voice path. The browser speaks PCM, the server relays it to a
+Gemini Live session, and model audio, transcripts, interruptions, and tool
+results flow back as JSON frames. Typed chat and voice share one tool registry,
+but the voice socket only ever receives the live-safe subset.
 
-## Upgrade and session setup
+## Handshake
 
-- A `WebSocketServer({ noServer: true })` is attached to the existing Node HTTP server. The `upgrade` handler parses the request URL and calls `handleUpgrade` only when `pathname === "/live"`; other upgrade paths are ignored [repo://server.ts#L114-L124].
-- On connection, the server creates `liveSessionPromise` with `ai.live.connect({ model: "gemini-3.8-live", ... })` [repo://server.ts#L125-L138].
-- Session config uses `responseModalities: [Modality.AUDIO]`, a `Kore` prebuilt voice, `inputAudioTranscription: {}`, `outputAudioTranscription: {}`, and `FLO_SYSTEM_INSTRUCTION` [repo://server.ts#L139-L153].
-- `sendToClient(payload)` JSON-stringifies messages only while `!isClosed` and `clientWs.readyState === WebSocket.OPEN` [repo://server.ts#L127-L133].
+1. Only `/live` is upgraded; the first frame must be `{"type":"auth"}` with a
+   non-empty `deviceId` and `mode` of `dialogue` or `open`, arriving before the
+   five-second auth timeout with the read limit held at 8 KB until validation
+   [repo://internal/httpapi/live.go#L89-L158,
+   repo://internal/httpapi/frames.go#L17-L30].
+2. A failed handshake closes the socket with a typed error and never opens a
+   Gemini session; validator detail stays server-side
+   [repo://internal/httpapi/live.go#L120-L166].
+3. The bridge never adopts the client's `sessionId` as identity: it generates a
+   fresh id for logs and the `connected` frame, and the authenticated session —
+   not the frame — owns the mode [repo://internal/httpapi/live.go#L202-L232].
 
-## Server → client event vocabulary
+## Gemini Live session setup
 
-| `type` | Trigger | Payload |
-|--------|---------|---------|
-| `connected` | Gemini Live `onopen` | none |
-| `audio` | Each `serverContent.modelTurn.parts[]` item with `inlineData.data` | `audio`: base64 24 kHz PCM16 |
-| `input_transcript` | `serverContent.inputTranscription.text` | `text`, `finished` |
-| `output_transcript` | `serverContent.outputTranscription.text` | `text`, `finished` |
-| `interrupted` | `serverContent.interrupted` | none |
-| `turn_complete` | `serverContent.turnComplete` | none |
-| `error` | Gemini `onerror` or failed `liveSessionPromise` | `message` |
-| `closed` | Gemini `onclose` | none |
+The bridge dials with the role's model (`LiveModel`, or `GuestLiveModel`/guest
+model for guests), the configured voice and speech language, audio-only
+response modality, input and output transcription, optional server-side
+`google_search` grounding, and the tools from `registry.LiveDeclarations(actor)`
+[repo://internal/httpapi/live.go#L233-L262,
+repo://internal/gemini/live.go#L191-L225].
 
-All eight event types are emitted through the same `sendToClient` helper [repo://server.ts#L154-L222]. The client's `LiveConnectionStatus` union is `disconnected | connecting | connected | error`, while avatar mode is `idle | listening | thinking | speaking` [repo://src/types.ts#L1-L16].
+The system instruction is the Flo persona plus a tool directive only when
+declarations are actually attached, plus orientation context: who is speaking
+and what was recently said, capped at eight messages of 240 runes
+[repo://internal/gemini/live.go#L227-L262,
+repo://internal/httpapi/live.go#L869-L900].
 
-## Client → server messages
+## Frames
 
-Incoming frames are JSON-parsed in `clientWs.on("message")`; malformed payloads are logged as `Invalid client WS payload:` and ignored [repo://server.ts#L225-L258].
+Client → server [repo://internal/httpapi/live.go#L634-L683]:
 
-- `{ audio }` is forwarded after the session promise resolves as `session.sendRealtimeInput({ audio: { data, mimeType: "audio/pcm;rate=16000" } })` [repo://server.ts#L230-L241].
-- `{ text }` is forwarded as `session.sendRealtimeInput({ text })`, letting a typed message enter a live session instead of `/api/chat` [repo://server.ts#L243-L252].
-- Both paths are skipped when `isClosed` is true, and promise rejections are swallowed after the connection error has already been reported [repo://server.ts#L227-L253].
+| type | payload | meaning |
+| --- | --- | --- |
+| `audio` | base64 PCM | forwarded as `audio/pcm;rate=16000` |
+| `text` | `text` | realtime text input into the ongoing turn |
+| `end` | — | empty turn with `turnComplete: true` |
+| `confirm` | `requestId`, `approve` | approve or cancel one pending typed call |
 
-## Lifecycle and teardown
+Server → client [repo://internal/httpapi/frames.go#L36-L60,
+repo://internal/httpapi/live.go#L756-L783]:
 
-- The browser handles `connected` by setting status `connected` and avatar `listening`; `audio` by decoding and scheduling playback; `interrupted` by stopping playback and returning to `listening`; transcript and `turn_complete` events by appending messages to the React transcript [repo://src/App.tsx#L385-L452].
-- `error`, `closed`, socket `onerror`, and socket `onclose` all invoke `stopLiveSession`, which closes the browser WebSocket and—through the server's `clientWs.on("close")` handler—calls `session.close()` on the resolved Gemini session [repo://src/App.tsx#L453-L471, repo://server.ts#L259-L269].
-- The server's `isClosed` flag suppresses any further `sendToClient` calls during teardown [repo://server.ts#L126-L133].
+`connected` (fresh session id and mode), `audio` (base64 output PCM),
+`input_transcript`, `output_transcript`, `interrupted`, `turn_complete`, `error`
+(typed `code`/`message` plus `requestId`), and `confirmation_cancelled`. The
+`confirmation` frame is reserved in the contract but nothing emits it: the voice
+path never prompts for a write.
+
+## Keepalive and revalidation
+
+Every client frame and every pong refreshes a 60-second read deadline; the
+server pings every 30 seconds, so an idle but healthy socket survives and a
+half-open one is reaped. A session revalidation runs every 60 seconds with a
+five-second cap on the validator; once it fails the bridge sends
+`error session_expired` and closes rather than keeping a logged-out socket alive
+[repo://internal/httpapi/live.go#L30-L50,
+repo://internal/httpapi/live.go#L301-L340,
+repo://internal/httpapi/live.go#L628-L640].
+
+## Tool calls on the voice socket
+
+`pumpServer` handles a `toolCall` event inline — run every call, answer with
+`SendToolResponse`, then read the next message — so the model never waits on a
+queued response. Each call goes through `registry.Invoke` with the same actor,
+role gate, and schema validation as typed chat; a tool failure is returned to
+the model as an error body, never as a dead socket, and forwarded detail is
+clamped to 2 KB [repo://internal/httpapi/live.go#L705-L735,
+repo://internal/httpapi/live.go#L785-L850].
+
+A `confirm` frame is processed under a single-flight guard, re-validates the
+session, and then runs the pending call through the same manager; a second
+confirmation is rejected while one is in flight
+[repo://internal/httpapi/live.go#L578-L602].
+
+## Shutdown
+
+A clean Gemini `GoAway` is mapped to a normal end of session, not an error. On
+shutdown the bridge refuses new confirmations, waits up to five seconds for an
+in-flight confirmation so its result frame can still be delivered, then cancels
+the writer, closes the Gemini session, and closes the socket after queued frames
+flush [repo://internal/httpapi/live.go#L342-L420,
+repo://internal/httpapi/live.go#L619-L632].
 
 ## Related pages
 
+- [Frontend audio pipeline](../frontend/audio-pipeline.md)
 - [End-to-end request flows](../architecture/request-flows.md)
-- [Typed chat and TTS API](chat-api.md)
-- [Browser audio pipeline](../frontend/audio-pipeline.md)
+- [Auth, policy, and tools](../backend/auth-and-tools.md)

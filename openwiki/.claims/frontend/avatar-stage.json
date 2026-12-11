@@ -1,92 +1,116 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:af3b78f541bcbcdea00e6bdbdc285d7c26e262503d32c3e7b72d5005e24b30be",
+  "pageVersion": "sha256:7692fda754e2e78a3ae3d5f722c268adf789ab7784a23afd68298353f8f672f6",
   "claims": [
     {
-      "id": "claim_92ee388960ee418f9793fbc1e9acf0ab",
-      "statement": "Flo's six flipbook frames are base, talk_mid, talk_open, talk_o, listening, and thinking, mapped to six PNG assets under public/assets/aistudio/ and preloaded on mount to avoid flicker.",
+      "id": "claim_8fdb580a4fc246d2895ad547e099b660",
+      "statement": "AVATAR_FRAMES maps six original poses, five metal headbang poses, and three Prodigy faces to PNG assets, all preloaded on mount so expression swaps do not flicker.",
       "evidence": [
         {
-          "resource": "repo://src/App.tsx#L10-L32",
-          "version": "repo-lines-v1:sha256:52705a4fb9ae9fc4f59d23c1bbcd2de5628605be6cb98c8c6e929ed3f4b21c94:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0ZWQ1NGY4NTkxZmNlOTE1MzJhN2ZmNThkMjQ2YTQwOGIwNTRiYjgwMmE0NDUxODliZTViMTE4YzcxOWQ3NDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3NWY1MjE1YTc2YjU0MzlmMjJhNzAyNmQ0ZjRiNGY1ZDFkZWM0NjkzMDgzNDU5YzFjMTEyMWZiMDQxNDM5YjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlYWQ4YjA4N2NlZjdkMTIzOTUxYjM2MjZmM2I3NTA0ODkyMDg4NmEyMWM1MTY3YjBkOTIwM2I3N2I2MDA2YzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlMjczMmU5ZGYwMWU0MGY0NzljZDg1N2ViY2NhNDY1NjMwZDAwYjcwYzc2YzhiMTBkMzM5ZjBhNWIzMTRiNzYifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L262-L268",
+          "version": "repo-lines-v1:sha256:47353a7ac956fffeab8cb7dfa2cc30f1096a395f60b81006bd14cc403dfd65b2:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGM3NDkxNGRjZTMwOTgyNzY2MGRlNTUwMjZmMDBjZjhmYjFlM2Q5ZmUzOTFkODEzMzFiZmVkODgzNDZhZTk5NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmRjNTJmMDhiMzliMDhiMDFjOGQzMDhiZjg4MGIwYmVmMDJmZDFkZmNjOWQ5YWE5M2E0ZDFiNWY0ZDU4YjZjYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmI1NzIyMDY2YWNkNzFhZjQyMzQ1NTMwZDlhMDNjN2I2YzdlNzc1MmU1MDIzZDBjMTY1Y2Y4NTdkZjg1YjIwNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzAzMTM1YTkwZDA5OGQwODQ0ZjRlZWJhMTYyODkwMzhiMWExY2VmMDgyY2UxYzA2M2RiMTViMmFmYTU1ZGI5ZSJ9"
         },
         {
-          "resource": "repo://src/App.tsx#L110-L116",
-          "version": "repo-lines-v1:sha256:47353a7ac956fffeab8cb7dfa2cc30f1096a395f60b81006bd14cc403dfd65b2:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGM3NDkxNGRjZTMwOTgyNzY2MGRlNTUwMjZmMDBjZjhmYjFlM2Q5ZmUzOTFkODEzMzFiZmVkODgzNDZhZTk5NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZmRjNTJmMDhiMzliMDhiMDFjOGQzMDhiZjg4MGIwYmVmMDJmZDFkZmNjOWQ5YWE5M2E0ZDFiNWY0ZDU4YjZjYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjY2ZTExNThkODAyYzVkYjFmYjAzNWU0MjUwYzMyMjA5MGMzZjBkMDNhN2YwYTQ5MzFjOTkwMDU1YjNiN2M0YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTg2MjNhMTU4YjRkMTFlOGI0YTQxZGM3MDE3YTVjYjJkMjczYjM2NjA4Y2IxZjU2OWFkNzk0YzE5OGJjYzExZCJ9"
+          "resource": "repo://src/components/AvatarStage.tsx#L8-L70",
+          "version": "repo-lines-v1:sha256:51573c495f778c617b8561241ada6004f0b31abcc1cd7e45bf2207e3a2b904d4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhOTAyY2M4ZjFmZTg4YmIyZTUwMTkyMWVhMmQ4YWI5ODBjNmNhMGUwNDFlYzcyMDQyN2Y5NjdjZGRiMDU3YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2ZDQ1OTZiOGVjMzljMjA3OTNmZjJjODljNWNlZTRmYmI5OTg5ZGZhM2NhNmZlZGFiYWJjNTgwODkxNDVhMGIifQ"
         }
       ]
     },
     {
-      "id": "claim_5e50c03910404e4db9897f7c27a302c7",
-      "statement": "A 145 ms interval derives currentFrame from AvatarMode plus tick counters and RMS: speaking uses output RMS thresholds, thinking and listening blink periodically, and idle is mostly base.",
+      "id": "claim_9430d948345d45bc8476e1841b36c8e6",
+      "statement": "selectProdigyFrame maps every automatic frame onto the three Prodigy faces, and METAL_FRAMES is a five-pose headbang loop in beat order.",
       "evidence": [
         {
-          "resource": "repo://src/App.tsx#L236-L292",
-          "version": "repo-lines-v1:sha256:687fa4a035a680db7632b542f15158ffadccb5bde9c6208f9826cf98e200061e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2ZDkwMjQ5OTU2ODQxNzEyNTlhZTViZTA3OTQ2N2QxZWUzMWY3ZDM4YmM5YTExYWZkYTVjZDgxZDZiOTkzODciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5OTFmOTgyNzdhZTk5NWE4YmVlY2Q4MDk5ODZlZGQ5NTc1NzU1ODc5NTM0MjdlMjBkZTdkMTAzYTI1N2EwOWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjYWJkMGYyNzg5Njg5OTA0YzllZjhlYmFjMDc3MzY3OWNjMDliZWFjYTAzZGFlMDIyZjVmODJkY2M1YjkwOWEifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L78-L91",
+          "version": "repo-lines-v1:sha256:552b49052cc9992cd71564f4986d5b9a225c9a0e7a22d09c8c67e7529e2c6cd3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzNjUyNGJkYzgxZTc5YTY0NmRlNGQzNDdlNzBlN2MxNDc3Mzk4ODc5YjM2N2Q0NzRiODMxNzAxYTY3YzE5MmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzOTJlNDQ1OTMzZjdhNjBmMmE1ZTY4YzkxZTc5MGE5MTNiYTMzMmJiMmI4N2FkYTcxNDQ3MjVhNzM4ZDAxYzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzYjU1YjJkMmI4YjQ4N2E4ZTE0NzY2OTg4Mzk0M2NjNTJiNGNkMTk4NDQyZjliYjg0YWU5MTMwNTFmZDQyNmEifQ"
         },
         {
-          "resource": "repo://src/types.ts#L1-L16",
-          "version": "repo-lines-v1:sha256:4ebc48aa488de9e1dc599f4a4933e6d9ca156aae9a0edd5c24170e7e2ba8c1bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3NjZiMGNlNDgwNTI0NjE3MzAzZmQxNjgzOWQ4ZGZlMmJjYTRiMDYzMTJlOTI0ODMyMjVkMmU3YmY4ZDI4YWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0MzI2M2YwNDM3OTQ3MGQzZGUxMWM4MWQ5OGM1MzJkMzM3MDY4YzgzN2FlMDQ2ZTRkMTgwZGZkNjdiNzM4ZDcifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L93-L110",
+          "version": "repo-lines-v1:sha256:7e502ff32259f3ab928fcc66a46d07dc593ee1afbf32e247df77b900ed735ed9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhZjIyY2YwNzMyNTkyYzI0NzE0MWNiZTYxZWZhMTEwMTI2MTJmNWEzMTIyYjlhZjliYmFmNTJmNTcyNGQxOTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1ZWFjZWJiMmFlNTY1Zjc4YmQwOTQ5Y2RhMGQyZjgxZjdjYTBhYTFjNzBhYmEyNTMzZjNlZjQzYjE2YTU2YzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlNmYwODBjN2U1YjlkNmY2ODZlNTU1NGMyYjAwY2RlYmE2OGIxNTFhNzdjZjZhZjgwYzgwZDUxNDcyODk1NjgifQ"
         }
       ]
     },
     {
-      "id": "claim_fce9cc50213b4c87a88a8f58f6658b06",
-      "statement": "The avatar stage is a keyboard-accessible mic toggle showing an object-contain frame in an aspect-[654/942] white stage, with a mono status caption and only mic/chat buttons in the footer.",
+      "id": "claim_8d3704b267d34ded89ee6cca0a0a2171",
+      "statement": "A 145 ms interval steps discrete frames: speaking uses output analyser thresholds, thinking blinks every 18 ticks, listening every sixth, and idle blinks two ticks every 52; frameOffsetClass adds stop-motion tilts only where the pose calls for it.",
       "evidence": [
         {
-          "resource": "repo://src/App.tsx#L574-L645",
-          "version": "repo-lines-v1:sha256:edb54cfb850272c76999fe5f3c042cf405b0b7de6a7b37b0b782df2b85e2f32c:eyJzZWxlY3RlZExpbmVDb3VudCI6NzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkNDM3ZDRjOTI4YThhNmE1ZTAwMWNhMWEzMTliN2Q3NWZiZDkyYjhmMjk4Y2VjMjNkOWIzYTI2M2E2MGE0NDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwMDBlZDI5NGVkOGQ1NzI2MWIyZjc0NTczNWJkMWRlODhiYzliN2I0ZTc5NDRlZGExOWYwMDAwYzM0NWM2ZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZjYTQ3ZGJiMzFlNTY1ZmU2NDEwNTlhOWExNTExY2M5OTA3YjQxMTc5YTUzOTZlZTFlMzU3YmZjYmQ2ZDdiYzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkYjg4OTA5YTRiZjllMWQ5YzdiZDQzZTQ4OGE2NTRhM2FlZGZkZDllMmRjNTU4MWEyNDZiYWRmN2IwMWE0OWYifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L112-L177",
+          "version": "repo-lines-v1:sha256:a20844eabd0bd9efe4f91947acd8a2baa915df637e4b9c32d5ce6f649b0e51b6:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNmZmNjc2ZmYzNTU4N2JmOTQ3ODc0NjNlOTA1MDAzN2E5OTNmMGU0YzBiZjg3MzAwNTc0MjAzMWI4MDkwZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjYzVlZTk1MjQ5OTg3ZjU1NmI5NjYyZjhiZDY2MjI2ODA1ZmU2OWMyMmRkMWRmZDYwOTkyZTdmY2M5NWE5MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1NTMyNzM2Mjk1YjYyYzI5OTNkYmQ5N2NjMWIzYmJiYzE5YmExZmVkYWQyNTQwZGEwZGNmMWMwMDhhYzEzNjIifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L648-L690",
-          "version": "repo-lines-v1:sha256:5fe0003efa526ec982140ed7812ff01b6d63137fb466632bc417ef83563a71bd:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkYzRiYzFjZTFmMDkzYzVlYTAwYWRjOTlkNzRjZTBkNzJlMDk0MmI4ZmNhMjUyNmVmNTlkY2EwOGY3ZDIzNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkODc5NzJmZDY3ODgxZWJhNzZmNDhhN2JiODVmMjdjZTIwNjdhZDBhYjFjN2UwYWEyNjllNDZhYzgyMjM2ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEyNTE2NGY5N2NiZmU5MmFmYjQyYjk0OWJhN2RjM2M4NTYyOTIwNWZhNWQ2YzE5Njg2ZmJmODE1MjkwYTZjOTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5OTI5MDFjOTdhZWU2Y2I3OTZjODk4YWQ0ZDMwMzBjODM0YjIzNTMxMTQ5MmZhYzkyZGY3YzQyODI1N2YzMzAifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L272-L310",
+          "version": "repo-lines-v1:sha256:8b60f4c00ac890536d3907f1f2a82d12885f2515fa1b1ef444da0bd0f6e43542:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1ZjdhMjJlYWM1YTVkZjZmMWMwYTE0NDlmYmQ3ZTVhODRhMDAzMzhjMWYwY2JmZDE1MmIyMzhiNWZhMjVmZWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwMzEzNWE5MGQwOThkMDg0NGY0ZWViYTE2Mjg5MDM4YjFhMWNlZjA4MmNlMWMwNjNkYjE1YjJhZmE1NWRiOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyODY5M2ZmZTU5NWUxZmYxNDBiZmFmNWJmODg4ZDg2MTMyZmFiYWU2MzhmMzc0Y2FmZDEwMTk0NWE2ZjFkOGEifQ"
         }
       ]
     },
     {
-      "id": "claim_a26f79e026f34ed0953fdd952f49616a",
-      "statement": "The expression tester can override animation with any of the six frames and show a Previewing caption; starting voice or typed chat clears the override so live animation resumes.",
+      "id": "claim_8a1d7ac6260845aeba6aadbcda8a4afd",
+      "statement": "The stage renders an aspect-[654/942] object-contain frame with button role, tab focus, Enter/Space activation, and a listening/stop aria-label; interactive=false makes it decorative for the lock screen and compact mode shrinks it for phones.",
       "evidence": [
         {
-          "resource": "repo://src/App.tsx#L326-L330",
-          "version": "repo-lines-v1:sha256:4a2ef471e43364e7737e028857508d321efc78fd445a0af8994b85b90c7d3de6:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDViNGRhOTk1ODJkZTUzYmNjYzNhNzc2OGZhOTlmMDEyZjJmY2U4Yzg0OTZhZmZjNDFmNWMwZDM1OWMzNWM3YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2VlYTQ3ZjMzYjgwMGM1NGYyMGVkYjhjYzJhYjIxODYzZDhjZGMxODFjZDBlOGViMjdmZDJlNTdiMzdkZTg0ZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzhkZTJiYThjY2MzNDRiYTI4NTM4YzE2MzQ5ZDdlOTljNTJmZmVkYzVmMmE0NTViMzhmODZkZjQ3ZTU1Y2IxZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiNzI1YTBjMTJjMzUzMjllYzFlNWI5ZWE4NDJlZTBmNGEzOTU3NTA1Y2JlMmFmZWRhOTYxZGU2M2NjMmZjOCJ9"
+          "resource": "repo://src/components/AvatarStage.tsx#L186-L215",
+          "version": "repo-lines-v1:sha256:12849409f1b6f24119ccba08fc9e4a9167d22227de186d01c8ac174a62deac42:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2OTc5MjdkZDA0NWE2MTczNzQ2YmFkOWZjZmRhNTQ5OTE1ZmYzMWRmOTA4NDdiMzQ2MTNhMTMwMTA4ZDQ3NzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxNjhmY2NmMTJjZGRlZTc3NjQ5YjAwMWU1YTU4ZDhkY2E5MDI1YjdiNzk3MmI3MjliYmMxYTU1N2U4NmMyOTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiMTU3N2Q0Mjk5OGZkMDUxN2M1YjRhMjdmZmJlZDQxMWZlOGVkOGUxNTJiNzgxOTY2YThiZTY5NDU5OTU4ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxMmZkODZmMTBjMDZiNGE4MjhmMzkwODM5YzU2MjQyNDFhYmNmNmVhOTIwMDgzZDAyZTk5MjE5OTRkYWI0YjUifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L493-L500",
-          "version": "repo-lines-v1:sha256:71524256caef46a12435d2e79bd8f145b28d8536c95ebfd295328c0e46084c28:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjAzMWY5MDg1ZTIwM2VhY2I2NGYwMmVkMDc5NWVkMDM1NzAwMWM2YzRhY2Y5NmMyMDBkM2UyYTdmZWRkODkwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMmY2NTNiZGVjZGMxNjQyZmQ0NTMxMmJiODA5ODY3OGZkNDQ0ODRiM2UzOTY4MjdlZGNiOWY3MTYzMGQ5YmEwZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTQzODA0M2QxY2E2MTVmYjA2NTk0NTc5NDM2ZDhiMTdmMTZlYTU2ZWViOTQ4ZTdkMjg0NjI4MDk2NTMyYWQwZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2Y3ODIyOWQxNjU5OTI3ZWIzZjkxM2NhMzhjYTY2OWMxM2JhMzI4MGYwZjdlMjFiZjI1NWFmOWQ2MDdlMGE0NCJ9"
-        },
-        {
-          "resource": "repo://src/App.tsx#L705-L745",
-          "version": "repo-lines-v1:sha256:4fb054123f88e2d19748589c87fa8a0e7c98f7c452faf3804f13c6e5a1a97c4d:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNWEwMDNlYzBhM2U4MTk3Y2NmZjQ2ZGUyOGFmMjNlZDg3NmJlNGE0NDQzMmQ3NDRjZWJhODBhZjMwN2VjYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExNDE3MTJmYjVmYmMxMGMwNzY1ZDllN2FiYjRlOGZkOTYyZmMxOWU0NjBiMjEyMWZlZDFkNDU3MmUyYjllMjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiMzkxNDdhOTk0MzIxOWZiZDAxYTAxMjg1MGY3ODkxMjM2N2YwMzhiMmU2M2NjYmY0ZGE3MjIxZDFmYWRmY2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2OWRjODY2MTY1MDZjOWUzYTcwZWM4OTQxYzBkZDczNDk5YTY0MmI0M2YxZjE5ODhlOWYyMzk2YmQ3MTUzYzcifQ"
+          "resource": "repo://src/components/AvatarStage.tsx#L332-L384",
+          "version": "repo-lines-v1:sha256:db79047e4af0fee6fb4bc0e345a1165ebf0d1fd534b1f921c885f98a4ceec0d1:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MjE2ZThlOWMwYTFhNjhkMDZjMmZiYWE1ZmQyMTM5NDgyYjhlZmQwYTE5MzE1YjkxNWU2Y2NlODQ5ZDg5ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwN2QwOGZlNWM0YjEzNzdlNmQ1ZTU3ZTVhNjBlNDk1NjUzOGVkYzRlNzIwNTIxZWZmYTQ1ZWM3ZmI5YWRjY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
     {
-      "id": "claim_672c4b80bb964719ba39998616711e31",
-      "statement": "The monochrome white/black visual language, Plus Jakarta Sans / JetBrains Mono typography, and original pen-and-ink frames are invariants that block new themes or replacement art.",
+      "id": "claim_0d8ac3550bcd4bebbd72626a96423452",
+      "statement": "ChatDrawer renders transcript bubbles, rich text, inline ToolDetail cards for tool results, music rows, and an inline ConfirmationSheet that blocks the destructive call until approve or cancel.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L24-L29",
-          "version": "repo-lines-v1:sha256:e0b949ee1f094fdde454deea13108b4a0ed08e23c8c3f2714ca13ee2a847984c:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDE0ZmFmOWVlZGMxYmIxNGIyY2ZjOWI1ODkzNmYwOWIwNGM3NzA0OWIxM2RiNTM1MmVlM2U2YWNlMDFhNTg2MCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmRkNzI4NWNhODJmZGUyMGYzODAwMmZhYjVhYjU1NWZhY2Q1ZjllN2MyMjhkODdmNjJiNzE0NzU2YWRjYTg1MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2ZjYWIwNmZjNzU0MTAzODdkOTYwMWVmZDI0MWZkZmU0YThkZjkzNmRkYTdiY2EwYWEzOTliYjk0ZGRmN2NmMSJ9"
+          "resource": "repo://src/components/ChatDrawer.tsx#L12-L14",
+          "version": "repo-lines-v1:sha256:9e04bfdfe47ac8486ab2b647d8598d177756522d3352d0f98b741fa542da914e:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzlhZDg2ZDYzNjM0N2E3YmUwNmUzZDVhODAwNWQxMTQzYzg3ZjljZmVkOGJhMDJjZTE4NzUyZjA5OTI3MDY3MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMGY0YTQwYWU4MTQyZTE3MWEwMDgxNGNhMmU5OWU4Y2NlZWE4ZmFkNGUzY2Q4ZjNmNThkODRlODAwYzJlNDI5OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTFkYzU3MWVjNTkwOGJhZDQzNDE3ZjYyOTJmZWZhYzY3NDY2Y2RmZGQxOTFhZDEzODc5MTlmM2QzZDdhYTk5MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZWExODMwMGEwZmNhNzU0MmZjYmI5MTY2ODRjOTI2YzQ3Y2QwZDk5YTQ0N2Q5NWM1MDVkOThhNGI2Njc5NzFlZiJ9"
         },
         {
-          "resource": "repo://PROJECT-ROADMAP.md#L42-L60",
-          "version": "repo-lines-v1:sha256:fc0f76f4eb4ea0bc6ee2af5bad08c7136dbdfad802a4ca602711d6fb79b5e336:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViNjJlMTdiZDk4ZWMxNGJjNTYwNDIzNWQ4Mjk1NzBiNmU5ZTQzNjYyY2FhOTdiOWMzODEzNWM4M2QzNzhlOTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiZDFhOWI3YTI3MDZlMWFkY2Y5YjUxMmYzOWQ3MmE4MGFiNzI3ZmJmNWI2NGI2YjgzNDBjOTZiNWY5YTM1OWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMxNDhjOTY0YzU0MTNiYmYyMjRjZjdiMGNiYTYwZTUyMzdlMmRkNmU1NGJjZTczMWZmODBmODVkOTk4NmFiZTkifQ"
+          "resource": "repo://src/components/ChatDrawer.tsx#L150-L260",
+          "version": "repo-lines-v1:sha256:e24a8de9aa83d9d62e8f074f960dfc33d826f1e329d038ea347f8b370d47a606:eyJzZWxlY3RlZExpbmVDb3VudCI6MTExLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlNDk2Y2NlMzczYzVhODBjYWI4ZWUxODQzM2YwNGY4ZGEwNDkyYjI4NGE3ZGUwNjEyMzIxZWMxNjU3OTkyNjBlIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI3ZGY3MDg1ODc4ODNlNDAzNDBhNjhiYjEyZjczMzAyMjUwOGJkMWQ3YjkzYjQ0NzQ2YTU2MDRlYTRkZWY1MTQ4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1ZjU2ZWRjMjRmOWQzYTIwMjJlODljOTg5ZGYyZjFhZGYyNTQwN2NlYTJiMWRkMjY5NGQ0YzY2ZTI2MzY0ZmNiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1NTVkNWM1ZTQ3NzMxZmIxYmI2ODJkOGRlYjJiMTFkNWQzYjhlOWU1OGY3ZmQwZTQ3MjMyNThkYzA4YjE4YzhkIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_9fdd373fdd204d0c98be5423bc171e3b",
+      "statement": "SettingsPanel has model, usage, and music sections; an elevation_required response swaps in the admin PinPad, model edits provider/models/plan/encrypted key, usage shows allowance, and music shows the Soulbeet MCP endpoint and connect/disconnect status.",
+      "evidence": [
+        {
+          "resource": "repo://src/components/SettingsPanel.tsx#L213-L255",
+          "version": "repo-lines-v1:sha256:f34b04de3821f538d7e3cb15fa9d1f3436ce6f62ddf7a490a185208beac058e5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwYzdhNmE0M2U2MmFlZTBlNWVjNDRmYzYxZWI0MmQwODQ2ZWY5NTE3MzJkN2Y3NWM1YTdhNzEwM2I0YzNiYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YTdlNjUwNDc0YWVmNGU5Zjg1MDI0MGY5MzgzMzkwNzNiMWRjOTQxNTg2OTI0NmM5YWM5NmQ3ODdkZDY0ZDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyYTVmNTczZWRhZGNlZTQ2ZGQ3OTVkMjI5NzkxOGExOWU4ZTIwZmIzMjVlNTRkZjljMDQwMmRiNGRhM2YyZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1YjIyOTNjOTlmMWI5N2Y2ODU2Njc3MWM3N2M4MDQyNzA4ZTcxZTgxMGI0ZmI5Zjk1YTk4NDg2MDQzYmU1MDEifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L598-L598",
-          "version": "repo-lines-v1:sha256:d8a0b7e04b5c77ebe0240501d52afd191ff56d08b883b3d16459ee5332e83c15:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDhhMGI3ZTA0YjVjNzdlYmUwMjQwNTAxZDUyYWZkMTkxZmY1NmQwOGI4ODNiM2QxNjQ1OWVlNTMzMmU4M2MxNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDhhMGI3ZTA0YjVjNzdlYmUwMjQwNTAxZDUyYWZkMTkxZmY1NmQwOGI4ODNiM2QxNjQ1OWVlNTMzMmU4M2MxNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODg4NmNjMGQ5YTQzMjhmN2RiMzk0YmVhMWEyMzdiNmM4NjYwMjlmZGRkNDcxYzJmZmZjZjZkYjg5MDRlMjExOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmU0NGE5YjY0MWQxMWU3ZDMzZjc5M2NjZGFlYTU0ZTlkMDA2Zjc4YzRhYWMwZjM0NjQ4MmRlYWVmNjA1YTRjZiJ9"
+          "resource": "repo://src/components/SettingsPanel.tsx#L600-L655",
+          "version": "repo-lines-v1:sha256:d3818ff5e9d1ca6b508b89bd75107c581e42acfa36128f6bd3cf54e5df95ea26:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyZjNjZmQxMWRhNjE1MDE5N2FjZWVkMDg0MDZhYzY0YjA1MDM0MGRlN2JjMDQxMjRhNGNiN2VmYTY3MTM0MGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjZGZjZjBiNGUxZjExZDY1Nzk2ZWQ4NTU1MDg2OTNmNmIyYjU4YzA1MDI1NzNlYzZkODgwMGQ2MDI1ZTJkNDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmMGEyOTZkYjA5M2IwODQ0MjVkZmEzZTU2YWY1ODY3OTExYzZmYTY1NDQ0OGM3YWU3ODFlMzQzMjVlZmI3NzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFhNDg0MDE1ZDRiODM0YmZmNDE4NzQ1MjM5YTVhMDkxMzdiODA5MGI0MjI2ZWY5YjQwM2RlMTg3ODI4NGMyOWUifQ"
         },
         {
-          "resource": "repo://src/index.css#L1-L11",
-          "version": "repo-lines-v1:sha256:e36ca3068a445152bd41c68f03877258de373a4a8eeb1591037a0da7da6092f5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwZWRkMzk0YWZlYmUyOGFkNzU2OWE0Y2NiNGI5ODY2ZGRjNGEzNzVhYWE1NjAyNTZmZGYxYTI2ZDM1MWNlZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMzYTk5M2I3ZWYwYWZlYmIwNmIzNWIyN2MzMWIyY2MwOWZmZGRhZjVjYjE2ODRhNGYwZWU4NjNiZGIwOGFjN2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZmE2NzgzMWZlMTQzNWYyMWZkNTc5Yzk3YmY5ZmZjNmMwN2Y5NTU5ZDUzMzBiMGQ1ZTc1NDdiNGYxMzExZDQifQ"
+          "resource": "repo://src/components/SettingsPanel.tsx#L895-L905",
+          "version": "repo-lines-v1:sha256:065745fda4b4910d0bea488721c705b5a6a1483da95b49b4b304a26a05fbc107:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhODYzODM4MGEyNThhMmQ4Mzk1OTdhYjQ0NjAxNzEwNGYzNmZiNzMxNzY2OWJkMWFlODJiZWNhMjdmYjg4NjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkNGYxNDQ3YWYwOGI1OTM0ZWI1MjRmMWFiMTc1ZWE3ZGRlYjk3MzA5MTlkZmEyZDU4NTNhNGY3Njc5NDFkYjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlMzhmMTg1YjRmZjRiOTljZDNiYTYwYjBmMGZhMzgzN2Q2N2NmNzVkMDk2YmNhYjY5YTQxNWIzN2IxMWFjMDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiYTFjZGY1ZmE3NGUxYmYzMzAwMDRhNWNkOWE0NTNlMDNhNjI1YjY3MjExNDYwNmIxZTJjMDM1N2IwZjgyZDcifQ"
+        },
+        {
+          "resource": "repo://src/components/SettingsPanel.tsx#L970-L1010",
+          "version": "repo-lines-v1:sha256:13fac1fa3eefe1187e1f9e0f020e7ddd40b017f1f4a58f30a5c98a8c61112a65:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NDRhMzFkOGVjN2U4OGY4NTU3MTUyNmJmMjdjOTU4ODIwZGZmZDI5ZjY4NTIxZDBjMDViNzcwNWExZjE4YjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyNzg0NzExNGNlMmVlZTVmNjQzZDIwNjQyMDRkNzQ5ZDVkOWVjZTNkODQwN2Y0Y2UzNTc4MmMyMDA1Yzk4MDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3NjZjOTRmN2EyNWMwOTI4N2E4Nzk5ZWZkYzVjNGRkMmVlNjFkZDg2MDM5N2Q0NzRmYTViYzdmMTI0ODczNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlYmQ4MTFkMzMwY2ZlODBkNGQzOWIwOGZjZjQzYmM4Yjk4NDA2ZTcwZTc5NjkxMjk0NDE0MGJkYTZhNjdlNGIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_786b335c7ac94b27ab268cf6a324a112",
+      "statement": "index.css pins Plus Jakarta Sans and JetBrains Mono on white with near-black text, disables smooth scroll and the composer pulse under reduced motion while exempting the avatar, and every user-facing string lives in the European Portuguese strings module.",
+      "evidence": [
+        {
+          "resource": "repo://src/index.css#L1-L33",
+          "version": "repo-lines-v1:sha256:faefcaa2ba886d629499dff0205357e0e6b3956eb54f9965ae03efaeabd064a1:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwZWRkMzk0YWZlYmUyOGFkNzU2OWE0Y2NiNGI5ODY2ZGRjNGEzNzVhYWE1NjAyNTZmZGYxYTI2ZDM1MWNlZTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://src/ui/strings.ts#L1-L20",
+          "version": "repo-lines-v1:sha256:e6ce4320649e6885ab31dcf93d0f94a2e922df3369fff1db08c3c4bb3226e7f3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhZjIyY2YwNzMyNTkyYzI0NzE0MWNiZTYxZWZhMTEwMTI2MTJmNWEzMTIyYjlhZjliYmFmNTJmNTcyNGQxOTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkNWNkMmZiNGYzZGY4ODQ1MTUyNTViMzk1MjNmMmY4YjU0NzJiZWVhOWY1NjZmZmNhMjA0ZGI4MDI1NjEwNDEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllZGQzNjA2NzY4OTdlN2Q5NzdjNzhjODUzOWUyMTE0NTVmZDhlZjI4YzkwMmUwYzlkYzhhN2Q5MWJmYjhjZjYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:57:24.062Z"
+    "at": "2026-12-11T01:27:05.040Z"
   }
 }

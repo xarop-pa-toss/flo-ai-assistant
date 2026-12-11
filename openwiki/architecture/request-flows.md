@@ -1,54 +1,135 @@
 ---
-type: request-flow
-title: End-to-end request flows
-description: Ordered browser-to-Gemini flows for Flo voice sessions and typed chat, including audio scheduling, transcript accumulation, and failure handling.
-tags: [architecture, request-flow, websocket, audio, transcripts, chat]
+type: request-flows
+title: Request flows
+description: End-to-end traces for typed chat with tool calls and the confirmation gate, the /live voice handshake and voice tool loop, the Soulbeet MCP link, and Navidrome playback.
+tags: [request-flows, chat, live, websocket, mcp, oauth, navidrome, playback]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:57:24.062Z
+    at: 2026-12-11T01:27:05.040Z
 sources:
-  - id: openwiki-source-af559fee7f56cc7abf2bba79
-    resource: repo://server.ts
-  - id: openwiki-source-54631e6ebf1d3b815c4a5eed
-    resource: repo://src/App.tsx
-generated: { by: "pi", at: "2026-12-02T12:57:24.062Z" }
+  - id: openwiki-source-575e43324de435336c74a56a
+    resource: repo://internal/httpapi/chat_tools.go
+  - id: openwiki-source-726b19c9d8794b3ab514d36f
+    resource: repo://internal/httpapi/chat.go
+  - id: openwiki-source-86c284f95792ba821695d221
+    resource: repo://internal/httpapi/live.go
+  - id: openwiki-source-03689aa098d9bd4e028d66d6
+    resource: repo://internal/httpapi/mcp.go
+  - id: openwiki-source-890c40c6f300aa180226209a
+    resource: repo://internal/httpapi/music_remote.go
+  - id: openwiki-source-e7be6b021e481f36a87febe9
+    resource: repo://internal/mcp/service.go
+  - id: openwiki-source-7290f6fa984fcad2da97a650
+    resource: repo://internal/music/remote.go
+  - id: openwiki-source-a4ad804654c860cb456e796c
+    resource: repo://internal/music/token.go
+  - id: openwiki-source-e94df88de88e08575eeed5dd
+    resource: repo://internal/tools/registry.go
+  - id: openwiki-source-87dd672f8fc08c5b5823715e
+    resource: repo://src/hooks/useLiveSession.ts
+generated: { by: "pi", at: "2026-12-11T01:27:05.040Z" }
 ---
 
-# End-to-end request flows
+# Request flows
 
-Two paths reach Gemini: a real-time voice path over WebSocket `/live`, and a typed-chat path over `POST /api/chat`. Both converge on browser-side audio playback and the avatar state machine, but they differ in where the reply text originates.
+The typed path and the voice path share one tool registry but differ in how a
+turn reaches the model and how a tool result returns. This page traces both, then
+the two link-and-stream flows that connect the household music server.
 
-## Voice session startup and mic streaming
+## Typed chat with tools
 
-1. Clicking the avatar or **Listen** calls `handleToggleMic`, which starts a session when disconnected and stops it when connected/connecting [repo://src/App.tsx#L481-L490].
-2. `startLiveSession` clears the error banner and manual frame override, sets status to `connecting` and avatar mode to `thinking`, initializes the output AudioContext inside the user gesture, requests a 16 kHz mono mic stream, then opens `ws(s)://<host>/live` [repo://src/App.tsx#L326-L356].
-3. The server upgrades only the `/live` pathname and calls `ai.live.connect` for `gemini-3.8-live`; its `onopen` callback sends `{ type: "connected" }`, which moves the client to `connected` / `listening` [repo://server.ts#L114-L125, repo://server.ts#L138-L156, repo://src/App.tsx#L385-L387].
-4. After the socket opens, the client creates a `ScriptProcessorNode(4096, 1, 1)`, measures mic RMS for listening animation, converts each input buffer with `float32ToBase64Pcm16`, and sends `{ audio: base64Audio }` [repo://src/App.tsx#L356-L379].
-5. The server waits on `liveSessionPromise`, then forwards audio as `session.sendRealtimeInput({ audio: { data, mimeType: "audio/pcm;rate=16000" } })`; typed text sent while live is active uses the same promise with `sendRealtimeInput({ text })` [repo://server.ts#L227-L252].
+1. The browser posts `{messages, withAudio}` to `/api/chat`; the request body is
+   capped and every message is validated for role, emptiness, and rune count
+   [repo://internal/httpapi/chat.go#L102-L180].
+2. The turn language is detected once from the last user message, then the
+   provider and model are resolved per actor (owner, member, or guest)
+   [repo://internal/httpapi/chat.go#L160-L200].
+3. The handler calls `runToolChat` with `registry.ToolSpecs(actor)`, so the model
+   only ever sees tools that role may use [repo://internal/httpapi/chat.go#L200-L220,
+   repo://internal/tools/registry.go#L184-L217].
+4. `runToolChat` loop: complete → if the reply has calls, append the assistant
+   turn with its native `Opaque` payload, invoke each call through the registry,
+   record a telemetry event, and append `RoleTool` results before completing
+   again. The loop is bounded by `maxToolRounds` and ends with one toolless
+   completion [repo://internal/httpapi/chat_tools.go#L44-L120].
+5. If a tool needs confirmation, `runToolChat` returns immediately with the
+   prompt and the pending call; the write has not happened
+   [repo://internal/httpapi/chat_tools.go#L110-L135,
+   repo://internal/tools/registry.go#L254-L286]. The browser approves through
+   `POST /api/tools/confirm`.
+6. The conversation turn is persisted before any body is written, so a history
+   that expired can still answer `409 conversation_gone`
+   [repo://internal/httpapi/chat.go#L252-L290].
+7. With `Accept: application/x-ndjson` the reply frame is written first, the TTS
+   `audio` frame follows, and the stream ends with `done`; a non-streaming
+   client receives one JSON body with `reply`, optional `audioWavBase64`, and
+   `toolResults` [repo://internal/httpapi/chat.go#L292-L330,
+   repo://internal/httpapi/chat.go#L388-L403].
 
-## Reply audio, visemes, and transcripts
+## Voice: /live handshake and tool loop
 
-- Server `modelTurn.parts` with `inlineData.data` are relayed as `{ type: "audio", audio }`; the client decodes them with `base64Pcm16ToFloat32` and calls `schedulePcm24kChunk`, which sets avatar mode to `speaking`, queues gapless 24 kHz playback, and returns to `listening` (socket open) or `idle` when the last source ends [repo://server.ts#L157-L174, repo://src/App.tsx#L388-L390, repo://src/App.tsx#L163-L194].
-- While speaking, a 145 ms interval reads the output analyser RMS and steps through `talk_o` / `talk_mid` / `talk_open` / `base` frames; mic RMS drives `listening` animation when the user speaks [repo://src/App.tsx#L246-L292].
-- `input_transcript` and `output_transcript` chunks are accumulated in `liveUserTranscriptRef` and `liveModelTranscriptRef`; on `finished`, the trimmed text becomes a `user` or `assistant` message and the accumulator is cleared [repo://server.ts#L175-L190, repo://src/App.tsx#L394-L432].
-- On `turn_complete`, any leftover model transcript is flushed as an assistant message, and the avatar returns to `listening` if no audio sources remain. An `interrupted` event stops playback and switches the avatar to `listening` [repo://server.ts#L191-L197, repo://src/App.tsx#L391-L393, repo://src/App.tsx#L433-L452].
+1. The browser opens `/live` and sends an `auth` frame containing `sessionId`,
+   `deviceId`, and `mode` as the first message
+   [repo://src/hooks/useLiveSession.ts#L184-L203].
+2. The server upgrades only `/live`, enforces an auth read deadline, rejects any
+   first frame that fails validation, and never forwards validator detail to the
+   browser [repo://internal/httpapi/live.go#L120-L166].
+3. After authentication the bridge is opened with a freshly generated session
+   id and the tool declarations for that actor
+   [repo://internal/httpapi/live.go#L200-L260]. `LiveDeclarations` already
+   excludes destructive tools, `TypedOnly` tools, and input-dependent
+   confirmations, so the voice model cannot request a write that would need
+   approval [repo://internal/tools/registry.go#L136-L181].
+4. A model tool call arrives as a `LiveEventToolCall`; the bridge runs every call
+   in the message through the same registry and answers with
+   `SendToolResponse`, clamping forwarded detail to 2 KB
+   [repo://internal/httpapi/live.go#L715-L720, repo://internal/httpapi/live.go#L785-L848].
+5. Anything the voice surface cannot fully handle is simply absent from the
+   declaration list; `images.generate` is excluded for the same reason even
+   though it is harmless [repo://internal/tools/registry.go#L176-L181].
 
-## Typed chat fallback
+## Soulbeet MCP link
 
-1. `handleSendTextMessage` trims input, appends the user message immediately, clears the input, and initializes output audio. If a WebSocket is already open it sends `{ text: trimmed }` and switches to `thinking`; Gemini Live then supplies audio/transcripts through the flow above [repo://src/App.tsx#L493-L521].
-2. With no live socket, the client sends the full `nextMessages` array plus `withAudio: true` to `/api/chat` and sets `thinking` [repo://src/App.tsx#L525-L534].
-3. The server validates the array, maps `assistant` → `model` and all other roles → `user`, calls `generateContent` on `gemini-3.8-flash` with Flo's system instruction and temperature 0.7, then attempts TTS via `interactions.create` on `gemini-3.8-flash-lite-tts` (voice Kore, `en-US`) [repo://server.ts#L42-L99].
-4. The response is `{ reply, audioWavBase64 }`. The client appends the assistant message, decodes and plays the WAV if present, otherwise returns to `idle`; TTS failure alone is logged server-side and still returns text [repo://server.ts#L100-L104, repo://src/App.tsx#L538-L560].
+1. `POST /api/mcp/connect` is owner-only and elevation-gated. It starts an OAuth
+   flight and returns `{authorizationUrl}`; the operator completes consent on the
+   music server's own login page, so Flo never sees that password
+   [repo://internal/httpapi/mcp.go#L46-L71, repo://internal/mcp/service.go#L108-L149].
+2. The registered redirect URI is fixed at `/api/mcp/oauth/callback`, derived
+   from the request host and HTTPS detection
+   [repo://internal/httpapi/mcp.go#L129-L141].
+3. The callback needs no Flo session: the single-use, PKCE-bound state binds it
+   to the user who started the flight, exchanges the code, stores the encrypted
+   grant, and redirects to `/?mcp=connected|error`
+   [repo://internal/httpapi/mcp.go#L97-L133, repo://internal/mcp/service.go#L151-L205].
+4. Tool calls go through `Service.Call`, which refreshes the access token from
+   the encrypted refresh token on expiry (single-flight) and retries once on a
+   401 [repo://internal/mcp/service.go#L209-L260].
+5. `GET /api/mcp/status` returns link state without any token material; the
+   settings card renders endpoint, scope, expiry, and last error only
+   [repo://internal/httpapi/mcp.go#L23-L44].
 
-## Failure and teardown ordering
+## Navidrome playback
 
-- Server errors from Live callbacks, connection promise rejection, or missing API key are sent as `{ type: "error", message }`; Gemini close sends `{ type: "closed" }`. Client `error`, `closed`, `onerror`, and `onclose` handlers all call `stopLiveSession` after showing a banner where applicable [repo://server.ts#L199-L222, repo://src/App.tsx#L453-L471].
-- `stopLiveSession` disconnects the processor, closes the input AudioContext, stops mic tracks, closes the WebSocket, stops scheduled output playback, resets mic RMS, and returns status to `disconnected` / avatar to `idle`. The same cleanup runs on unmount [repo://src/App.tsx#L296-L323, repo://src/App.tsx#L564-L568].
-- `POST /api/chat` validation errors return HTTP 400 and handler errors return HTTP 500 with `error`; the client banner shows that message and restores `idle` [repo://server.ts#L45-L49, repo://server.ts#L105-L109, repo://src/App.tsx#L556-L559].
+1. A music tool that matched a remote track returns a `/api/music/remote/:id?t=…`
+   URL; the token is HMAC-signed over the track id, user id, device id, and
+   expiry, so the browser holds no Navidrome credential
+   [repo://internal/music/remote.go#L1-L25, repo://internal/music/token.go#L1-L30].
+2. The handler verifies the token against the session before doing anything,
+   parses the Navidrome song id, and forwards the client's `Range` header
+   upstream [repo://internal/httpapi/music_remote.go#L27-L60].
+3. Upstream `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`,
+   `Last-Modified`, and `ETag` are copied so seeking works; everything else,
+   including cookies, stays upstream. The proxy answers with
+   `Cache-Control: private, no-store` and streams the body
+   [repo://internal/httpapi/music_remote.go#L12-L24,
+   repo://internal/httpapi/music_remote.go#L60-L70].
+4. The response middleware deliberately does not buffer track paths, so audio is
+   never held in memory before it reaches the browser
+   [repo://internal/httpapi/routes.go#L292-L305].
 
 ## Related pages
 
-- [Architecture overview](overview.md)
-- [Typed chat and TTS API](../backend/chat-api.md)
-- [Gemini Live WebSocket relay](../backend/live-websocket.md)
-- [Browser audio pipeline](../frontend/audio-pipeline.md)
+- [Chat API](../backend/chat-api.md)
+- [Live voice websocket](../backend/live-websocket.md)
+- [Music library and playback](../backend/music.md)
+- [Auth, policy, and tools](../backend/auth-and-tools.md)

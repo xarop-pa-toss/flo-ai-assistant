@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:898619fae5b6d1e5fc9860c24dc20de4aab06f9a7586e56965df4480aa75d1d2",
+  "claims": [
+    {
+      "id": "claim_0b40758f23364a6d96fc6ebb760b02a5",
+      "statement": "The local library is scanned from the music directory into an immutable snapshot keyed by hex(sha256(relative path))[:16], swapped atomically by the index, with artist/album derived from folder layout and a folding search over title, artist, and album.",
+      "evidence": [
+        {
+          "resource": "repo://internal/music/index.go#L22-L62",
+          "version": "repo-lines-v1:sha256:25802d62db46f841ba60015aa41ade0b558f2188c3e537a3fa4cc15a73456d0a:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkMTA4NWI2NGU0NTA0NTY4MDc5ZjgyYjVlM2RjODllMTZiZDU1NThlODc1NDgyMmJjOTYxNTNmNDFmOWRkMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyMmRmNDhlOTIwMTcxODMyYmNhYzAyNjVlMzc1M2MxNGM3ZmVjNTUxNzk0NzdhMzdiNDVhYWJkYjU2NTUyZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjNGQ5YmEzN2Q0YWY0OWYyNDk3OGVjNjhkMTFmZTNkMWFhMjYxODdjN2I5YzE3NTAzZjcyMzU1ZjA3ZDcxN2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4MDZkYTNmNjU1MDc4YjVlNjJmYTk5MjRmNmI1NDBhNTkwMGIwMzdhOWFhN2E3MjM5NjFiNjBkN2ZlNWI4ZDIifQ"
+        },
+        {
+          "resource": "repo://internal/music/library.go#L283-L328",
+          "version": "repo-lines-v1:sha256:6b2e949673b8bdfb34dc921aa64210b67fec371849658470cabb9b0ceffcb050:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyOGE4NDczNGE2M2RmZjNlYzg0NTU0MGYzMTEzNjJiZjE0NjVkMzIyYTNmNjIxYTNiYTAyNjlmZmUxNmM4MzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlZThkNGE4MzQ3NTE4NGRkZDQzNzNkZjBmYTgwYmMwNTMxYjM0ZGU4OWMyZjg1Y2IyMDU5YjM3N2Q1OWI3NTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwZjJlN2NjNTA4NTE4YTU2ZmUzODQ5ZTk1OTZlMzk0ODhjYjQwYzk4MTRmNDM4MjRhOTdiZmRkNzkwNjViZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmYWMyZTNhNGJlMDNkMzVjYjdkOTNiNGMyMGM0ZTdjNjY4MGNhZTUyNGExZDBkNWFlNTk0MTM4ODJkYzYyNWQifQ"
+        },
+        {
+          "resource": "repo://internal/music/library.go#L58-L110",
+          "version": "repo-lines-v1:sha256:a145657a1be3e00a42d1f20699b7ceda67782d704cfd4c517532f842b04db847:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjMmYxYmZmMzdhYWNkM2JkNWNiOTM3ZTM4YjM3MmZjMmZmYTc1NTFmMjcyNWRhZWZkOTBhYjE0N2IzZDIxODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzNTk1NjA4MjhiZTVjNGQ5NDJiZDFmOTQ0YjNiYTMzODk0YzViNjJkZDgzNDM3MDgxNmRkYmZkMzU1NzljZGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmMjdhYTY0YTM3MjNiODRkNDkzZGYxOTZiZGYxNDk3NDM1OWNhMTFkZDYzNTgzYzRlY2Q1OTczY2E1ZGZkOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM2MWI4YTliMTIwY2YwN2Q5ZjAwZWYzMWZmNGIzMDBmOTFhODkwZThjMjMxNWRjNmY5NzBlNDY1NGFmOTVlNGYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_23fdcecfa35b4a408c25b0b934b8a520",
+      "statement": "Local library uploads and deletes are owner-only; uploads are disabled when the configured cap is zero and the multipart envelope gets 1 KB of headroom so the file-size check stays authoritative.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/music_library.go#L81-L95",
+          "version": "repo-lines-v1:sha256:a5f14ec1f34dc496c917e487944187b73be6417b4d4916bba6bfe9cb97f39e3d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExNmU0NGMzMjgyMGJkOWY1ZDdiNzEzZmEzOTIyZjQ1N2QyNzc1N2YxZGVhNjM2NWFmOTQ0NTQ2YjEwNzlkNzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5ZDNlY2IwODFlNWMyZmQzNGNhZTIxMjgwNTc5M2YxOTAwMzk4MzZmMTFhODRjMzhiMWQ1YzU1ODZkNTE5ZjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyOTY0MDc5YzNjNWM4MTUyMGVmMzNhMmI5ZDJlMTVhMWI4NGQ3MjgwZGI4NTkwZGNkNjU3NDdlM2UwMTJhNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkNjQxNDU1YzI0YTljOTY2MjlhZWJmZTJkMGUxNzM4OTc3ZGI3OTQ4MDMzMDhjYjI3YWNiMDQzMjcxNjU4MTAifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/routes.go#L136-L140",
+          "version": "repo-lines-v1:sha256:b1b2badea7a11fb242739d2a7e82e11d73020c12a02b4a607e5b188d2e4b6985:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzc0YTQzNmU3OTFiZWM2ZDUzZDQzYmNhYWNmNGQ1MzUzNmMzNDBjMTA4MDI2OTI4NmUyYTM2ZTIyNDk4YTAyYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYzU2MGFiYjc4MGRkODY1NzMwNzcwNDIxNmJmODEyYThhOWVmMmE4NjFlOGI1ODMzYzk4ZWNmM2MxODQ3NjNkNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDc5OGIzMTM3YjA1NjhiY2U3MWU1NDgxMDRkMTk3NGQyMTVkYzRhYWRiZTQ0YjA0YWZmZGI3ZWI5ZWQ2MGViZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQ4ZTc0MjNiNmY2MDA4ZTkyOGE1Yjc5YjVjNzgwMGFkNTM1YWNmNTg1Nzg4Mjk5Y2U0YWM2ZDEzMjg1M2VlYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_e9a0c4a7b9594f73a6575baba44d7d03",
+      "statement": "Track URLs validate the flo_session cookie and device instead of a header, carry an HMAC token over track id, user id, device id, and expiry with one error for every mismatch, and serve with Accept-Ranges and http.ServeContent so seeking works without buffering.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/auth_middleware.go#L125-L131",
+          "version": "repo-lines-v1:sha256:aa68d0ab22b2cfef99183fed247f2e29c0c33e1e5bcc6ee805044c458799e01c:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTEwMDBkMDFkOTE4MmFiYmNlNjg2NGQ4MzcxNjI1YTliMmZhOTlhNDExZmExNDhkYmZhYjBmMzcyYWU5NWE4NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWExNTE4ODk5ZDk5Mzk0ZDE0ZjA2MjM0YjA2M2Q3OGQxOGZlNTliYzVmMzZkYzRhMjg5NWZhMjE3OTZmYzc2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWI1ZmU5MTZiMmFjMmY4ZDc2Y2MxODNlOTljNDdjZGE5ZmI2NzI0ZmI3MTU4YTg5MDU4OGQyYWY4NWJmOWUwYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjkwNDg1YWI0ZjZmZTk0ZDgxNjgzMDNmMWE2MTY0MzI5NWYzZDIyZGYzMWExN2NjOWYyYWVmNmM3YzgwZDdkMCJ9"
+        },
+        {
+          "resource": "repo://internal/music/library.go#L329-L340",
+          "version": "repo-lines-v1:sha256:ddad04468b49ce264daa799c02b3424f18f71368f157f682099b81d865937f9b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmYTJkMDkwOGE4MWRkMTlkZjBhZmRmODFmZjAxZjhlYWM5Mzk2YzdhODVkNGFhNWJjYWI5ZjcxMjcxZTY3NzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2OWZjZmI0YjRlMTMyZTNhYWI1ODBlMzIxYWVhNmNlMDkxYzk3NTUzMmNjNDg1MWU0ZWIxYjU3M2U4NzRiNWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlMzdjZmE3MWQ3NzcxNzhiN2QyNDRjNTk1OTc4NDlmOGRhZWQwZGY0N2VmMTY3ZjBkMGQ0YjFhMGRkMzMzNmQifQ"
+        },
+        {
+          "resource": "repo://internal/music/token.go#L49-L80",
+          "version": "repo-lines-v1:sha256:45b03a41b34977335fba2e657b41c7f1f08d11703bc2c90a9e2f7b6a35bf5b70:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlZDViYjY5NDk5ZjY1NjIyYzY0YWI2NWYzY2Y5MWI5ODI3OWIzM2Q5MmVlNGUwMjgwODI0ODZmZGI2ZDEyYTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjYjYyYzdlOGFmMDBiZmY3N2YwZWM5Mzc4MmVjZTk3N2Y4OTdmYTA0ODkwMTQ3Y2UxNmRhMTc1YmI2Y2NlZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhM2JiZTAzYmNkMDEzYWI4NTk4NzcyMzdhMTVkYmQ4MDNlMDgxNDUzNTQ3MTU0ZDBiMGZlMWM5MzFmNWQ1YmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg2MDg4NDcxZmUxYzBmYzA5YTZkN2I3MTMzNzhhM2NjYTcyNGYyODhlOWIwMzJiMzZjMjJkM2QzYzczYjIxNWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b72f18ed61b1450a9015a17063ac2e29",
+      "statement": "The Navidrome client speaks the Subsonic API with a per-request salt and md5(password+salt) token so the password never travels on the wire, and exposes search plus stream-with-Range.",
+      "evidence": [
+        {
+          "resource": "repo://internal/music/navidrome/client.go#L167-L178",
+          "version": "repo-lines-v1:sha256:9d2309727f29451a888ce1d9985a3d03b7249ba0c53f661d9965a97d204b79f4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlZmY5YTYwNWUwNTAyYTJkZDhmZjFiN2JmYzkwOWZjMDU2MTNmZDM3MTNlZmNlMzkyNDhhYjUwN2UyNWU1NWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NDlhOTE2NjgwYTIyMjRlZWY1YmM1MmFmYzY3Y2UwYzQ5M2MyODdjYjM1MmFhYjg3OGYzYzg0YjQ3NjgwYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkZjg4OWE1MzRhMWE5ZDQxMWUyNTlmZWM5NmJjMDljYjdiM2M1OTJiNTYwNmU2YTAwMjIzOWUxYTRiMmNkOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMjg4MGFiNTllMGFmMmI1YzEwYWNmNjZmNGI2ZDAxZWZhNWQ0ODBiYWYwNTZhNTdkNjhiY2NmY2M2OTc1MzkifQ"
+        },
+        {
+          "resource": "repo://internal/music/navidrome/client.go#L47-L80",
+          "version": "repo-lines-v1:sha256:5771c030c51f8d34c2ee369c074586a19f02e94a4a7ccd988c3cc578a795aac3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4NzNjMDQzMGY3YjBiMWJjYTEzZmZmMGE0OGUxZmMyM2E3ZjJiZWUxNTBmMGZjM2U0N2Q4ZTZjZDUxZmMyM2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjN2U2YTQ4NDM2YmY0NTBjNDVhMTEzY2RhMzEwZmEzNTlmNTI3MDdhMzdmMTQ2MzU2YzQ2NmQyMzIyMDM5YjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY4YjNhNTFmMDAwZGE5NTQzNmJlOGZkYWZlZTQzOTE0YTc4MWM5ZjBiYmY4OTRkNWNkMmZmNjI4ZDNlZGM5OGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlNGU0MmY3MDQwMTdiZmYxMWViODYxODQ1ZDMyYTA0MjRhNjc4OGJhMWU3NDQyOGFiMTI2MDJjOGEzZmEyZjIifQ"
+        },
+        {
+          "resource": "repo://internal/music/navidrome/client.go#L86-L146",
+          "version": "repo-lines-v1:sha256:2a69b6458ba82622b814264c8526949acf722231ea3e9b1531095d5bde6c040f:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhNjcwYmZiOGRmZmE2ZmNiMmYwYmY3NWIzNTAwNzMwMjk3NzI3OTBmMzdjMGQ3ODM4NmI1MTI0YjBmOTg3NWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFjOWI4M2EwMTQyYjU5NjZmZDQ2YjNkZWZkZDEwYjM5ODhkYWQxZmY0NDcxMjljNjA1ZmUxZmU0NzI0Y2JkZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyYTE1NzZhODFjNzBkZGVmOWQ2OTIzZmRmMjRjMWQ4MzViMTM5ZDMyYTEzZWY2M2FkMWExNWU3MzVjN2E0NmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8e658b8707634098945656324e7d4a0a",
+      "statement": "Remote tracks use the navidrome: prefix under the same signed-token scheme; the remote proxy verifies the token against the session, forwards Range, copies only seek-relevant upstream headers, answers private no-store, streams the body, and is exempt from response buffering.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/music_remote.go#L12-L70",
+          "version": "repo-lines-v1:sha256:b33a4083b74416ac73c0ca0d1691f84d4ac0c1b7bc2d56f6b75b978ef7bac120:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkMTQ4Yzg5OTQ3N2Q2ZDBlZmI5ZmUwMWRkMzhmYzkxMzFjZjAzOTBiNWJiYzE1ZmEyNjliYWQ2OTE5ZDNhYTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExMjhjYjdlMGRkMjEzMDFiMTU0ZGNjMmMzYTg1YzM2MzQyMzgyNzdhNTYyMzIzMWViNjk3NzcxYTQ5Y2VkOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQwMzk5NDVmNzEzY2VjY2MyYTJiZTk4MWFiNWM1ZWVhMzdmOTVmOTc2OWU1NzVjZDhlZDlhOWZjYmFmZGYwNmEifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/routes.go#L292-L305",
+          "version": "repo-lines-v1:sha256:84c740aeccad703481d75317d19a1f09d5061a6482698ff0e0912a4d01f1993b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjNDU4YWUxYWZmMjA0NTUxYTEwYTNkZjk4MGY5YTYyNmI2N2Q0NjVjMGQ1MzhkMmI2MmVjMjEyNGZlNGM3MzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2N2U0YTk2ZTM4NGY2Yjc1ODU3YmZkMDFkMTg0YmViYTM2YTgzNzQ1ZDU1NmNiMzc0MGRmYTZlMWY4OTQ2ODAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkNzU0OTUyYTE1NDhlNTYwZmMzMjEwOWFiZmNlZmZjMzkyMDExZDE0MWY2NzQ4ZmU1ZmQ1NmJhMWY5Y2QzY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmOGEzNmM4YzA3MzMxYzBmYjE1YzE1YjUzZmMyOWZiNWE0MDg0YzBiZjNjMTM2OWFkNDQ4N2ZmNWM4MmFlMTEifQ"
+        },
+        {
+          "resource": "repo://internal/music/remote.go#L1-L25",
+          "version": "repo-lines-v1:sha256:5c96aff46c2e996c265aed433015a3bf38d82623b91cb459deb58bab6f89b170:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4YTU4NzExOWY3Y2ZmYWVlYjlhZmEyOGZmYThhYjVmNWRhOGRmYmEzMTc2Yjc5ZDgzM2E3MzMxYTRiYmFhYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5a4aa8209658434ba8b644e7d73d785c",
+      "statement": "The sources endpoint returns groups without URLs (configured radio plus live Portuguese catalogue, SomaFM, an empty library group, and a URL-less Navidrome marker); stream URLs appear only in a tool result's detail at play time.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/music.go#L56-L105",
+          "version": "repo-lines-v1:sha256:83d4ed69377c6fb136fae33ece13df287a29883535be98c8aa5c018f39ccb455:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxODhjNzVmYWE5NzRkYzdkODFlYTgxODNkYTc4YTgyYzE5NjNkYWZhNmJjMWIwMWM5ZjEyY2M1YTZhMmY5YTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhYTAyNGUyNTQ3NTc4Nzk3MWVmZmY0ZTY1NDM1ZmViODM1YzdiZGZjOGFkZmNhOTkzNjJiNjMzMzQwOGI3NWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFkMGQ5YWVmZjY3YjJjYTNjNTlkM2ZjOTRiYWUzYzgwNmI1MTA2YWI5NGQxNzllNmRiOGEyYzE1MjM1MDFhZTUifQ"
+        },
+        {
+          "resource": "repo://internal/tools/adapters/music/music.go#L321-L330",
+          "version": "repo-lines-v1:sha256:395575d1c116b2a56430dd91f951ffd1d1fd59edf7f94c93331414a3e052beda:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1ZWM4OTUyMzhhZmY2YjE1ODFhZDQxZmY3MDQyZmE2ZWUyYTdkNjkxMjM1NTlmNTYyOWY0MWFiMzMxYjVhMGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc1M2MzZjlmNWE5NjQ3MDc5MDE3ZTdiNmZhNzE4MTJiMmUxMTQ1NWNlNWMwN2EyMmEzZGJiZWE2ZTIxOTMzNWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjOWY0MWViYTBlYTY0MGViYjQ3YjljYTU5ZjYzMDM2NWNiYTI2N2VjMGY2YzExM2E3MDY2ODIxZGY3ZGNjYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRiODJhNzJhZTJkZWE3YWM3NDEyYTljODc2ZjY1ODdmNmZlMzA5YjFhMjE4ZDA1NTBkYzRmODQxYWI2ZjNiMmIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4543373662e74fcfa08ac6b6dbdc3b4e",
+      "statement": "Playback is per member: music.play returns a signed local URL or a stream with the member's gain, music.stop clears it, set_gain validates rather than clamps into user_music_gain, and favourite tools write source-qualified rows in user_music_favourites.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/music.go#L110-L130",
+          "version": "repo-lines-v1:sha256:d0867d9900f2ba3e0aeb52504f38b0fb38b2f4e7de6c1f3ed6ec54c2ef4320ff:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjNmMwNDBkZjk1ZDNjYjkwOGIyYWE1MGE1Mzg1NGVhMjAyOTljNzA1OGI1NjlkZDkzYTU5NmYzMTA3YWJkMTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5MzZiNWQ1Zjc0ZjhjMjQ3OTczMGU4ZjkyMGVjNGNkM2UzNGFkZTU0MzQyNGNiNzcwMDQ4YjQ4OGZkNDY1MzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNDE2YTkwMDhiOTQxYmVlMzVlZDFlOTM4NThkZjExZTA0OWYwMTg5MzkwZTJlYTMzZTQ5MjM3ZmZhZWNkMTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1NjQ5MjQxZmMxYzVkMmNmYWU3NDE5MGYyNjlkODA4Y2JlNmYwMGM2MjJmNGVlYzcwZTYyZjhkOWM3YTgxMjIifQ"
+        },
+        {
+          "resource": "repo://internal/store/sqlite.go#L161-L172",
+          "version": "repo-lines-v1:sha256:75ce86c194daf035ccb5e19c3e87079890533ff53f7da9fbb69ad8b5eae7aab6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI0MzQ5OGM4MGYwZmIwMzBhMTUxNDA3YTUzYzdjMGI2NWQ2N2I1NTgyZmQzMzMyYjUwYTBmYWMzMDljMjAwNzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3M2Y1MzkwYzIyYjVjMzljZWIwOTI0MGM1OWM5YTBlYjNmMmI1ZGVlMjEzYmM2MzFjYWU2MGU5OWZlODg5MDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NGE2MmRmZDNhNTE5ZjdhOWJjMjM5ZjU1Njk4YWQ2YTEwZjg0NmI2YmU5NGMzOWU4OWUwZjdhMTQ0YzQwMzIifQ"
+        },
+        {
+          "resource": "repo://internal/tools/adapters/music/music.go#L802-L820",
+          "version": "repo-lines-v1:sha256:624c5c776770a7e16be3d9dfb12581bfb7762e2b2da5a069b3d1ce76f16b580b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzYTYwZDBmOGFjNWJlNTlmMzc2ZTljOTA0NDlmMjM4OTE4NDQyZDYzZjVkMWM1MzQ4OTYzYWE1ZjJkNGFiNWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZmYThiZmI2NDczZDE2OGRhNDkwMDc0YjY1MGUwNzFhNWQyNThkY2I2MmU0NjMyYTMyZWMxOWFhNjk0NmE0ODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhMjk4YzE3MjJjMTliMGRiNWM0NjZmNTAzZmE4OTE2NjA0ZTlkNTlmZjdkOWI3ZjJmMTNlMTExZDM1YTdiZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMyMWM5ZDQxZGQ3YzBkOTJjZmRmZWE4NzBiODlmYWUyNTRhMTY3ZGFkOWM1YzFkNzM4YmY5Zjg3NGJjN2Y5OTEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T01:27:05.040Z"
+  }
+}

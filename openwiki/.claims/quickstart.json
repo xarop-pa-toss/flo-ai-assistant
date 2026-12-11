@@ -1,32 +1,64 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6efe7d4b2c9e97e7108d001d3c2768b6bc40b5f81dd6ebfa02636e7eb41de066",
+  "pageVersion": "sha256:b5f56bb474b705dcc52f1c02e2db9ae9ae1782b92bbe9b9908f64fd899bd998d",
   "claims": [
     {
-      "id": "claim_deb1652c328740f283634ea52187540d",
-      "statement": "Flo AI Assistant is a single-process React/Express/Gemini voice-and-chat app that doubles as an operator-owned DevOps learning reference, and agents must keep Gemini credentials server-side while leaving deployment artifacts to the operator.",
+      "id": "claim_f81bef613f9147c19d6639bbe878bcb5",
+      "statement": "Flo is a private, self-hosted, multi-user voice-and-chat appliance around a monochrome avatar that is also a small, operable Docker/CI teaching example deployed on one Proxmox LXC behind the home's existing Caddy.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L24-L31",
-          "version": "repo-lines-v1:sha256:2aa97ec38f402d7a4e437e374d1e56699070b0e8466c8ad66cab5006fa188eb0:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDIyOGUxMzFkYWRhMjJjNzMyYTAwZDNlMzg5MTJkZDg0OGUwYzM2OWI2ZmM4NzEzM2ZlM2ZmMmExNmI4ZmQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmRkNzI4NWNhODJmZGUyMGYzODAwMmZhYjVhYjU1NWZhY2Q1ZjllN2MyMjhkODdmNjJiNzE0NzU2YWRjYTg1MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjY1MmIxZTgxMDg1MDJmNTAyYzA3NmNkZDNkNTlmOTQ5YThlNzJiYzM0YTBkNjM0NTQxN2MwNThjODM0MzZmYSJ9"
+          "resource": "repo://AGENTS.md#L3-L13",
+          "version": "repo-lines-v1:sha256:a46bd6d96f2f86b98f0a685bec453384ecb518fff1cec0566605e2046f594a24:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZjAwY2M0ODQ4N2YyMzIwYjRiMjk0YzRmMzQzZTJlYzEzNGVjZDk4Y2RhODA0NTJjZTM3ZjEwOTI1OWEzZDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0NjczMjFhNjZiMzUyM2JmNTNlY2UwYTBmNDU3ZDlkYzAxMjM3MTQwMjQ1MjI5YWMxNjVjYjIxNjI0YTg3MTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDQxNTAyNTQxYWY3YzJkMmY5YjczM2M1MmFjY2NmOTFmZTk1YmZlNmM0NmRhMjJmMjRlYjU0M2U4ODdhNjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_38b359f9af9e490492480da28ece2c07",
+      "statement": "The frontend is React 19 + TypeScript + Vite 6 + Tailwind 4 as a PWA using 16 kHz mic input and 24 kHz playback; the backend is Go with Gin, gorilla/websocket for /live, and CGO-backed mattn/go-sqlite3 over one SQLite file, with Node/Bun only in the build stage.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L30-L38",
+          "version": "repo-lines-v1:sha256:1a751cee9c583f61458215451cb8329b9f723cf906c2ace7b96f751eae610209:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDk1YzlmODFlZjBhMzJlMTVjM2I0NzFiNDUzNDYyOGIxYTU2YmJjMjZmNTMyN2VkZTA0MWMwODQxM2MyODdlNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTZlMjQ4ODI0MmY4ODUxYzcwOTBjZDE1YzBiZjA1YWEwOGY4MmQ0ZTc5MDQzNWVjNTFjMGY5ZjBmZmY3ZDg5NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTQwMjczMjlhY2Q2Y2M5NzI5MGE0YzdlMGRhNDFkZmQ3YWQwZmZkNGY3YzJkYzBmYWExZmZiNGY5YTIwZWE5YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODNlNWM0ZjVlNWZkY2U3NTc5ZmMzMzAzOTY1MjQ4N2JmNWIxMTFjMGE2YWZlYWM3MWM4MGQzNTgwNzRlMjg5ZiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_0fb055accbea40dfb66a98d72bdfbe51",
+      "statement": "Six built-in REST adapters (todo, calendar, music, search.web, maps.search, images.generate) share one registry and confirmation gate where destructive writes need actor-bound approval, and voice advertises only tools that never need confirmation.",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L15-L26",
+          "version": "repo-lines-v1:sha256:24d7c4ae99dae5d4c90bb8486f626b64e3a3baf16597ab2194c4c1138b64606e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhNzY4OTgwNTc3OGRiODk5YjdkZmVkYTQ5ODA0ODNlNmNjOTUzODFiYjgzNmQ1ZTY0MzAwMGZmNjgxNmM1NjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVjNDRiMzkyNTRhMTBkOWE3ZDZlY2ViYWQ3YjU4MzI2NmI5OGM4YTVhMWQzOTE0ZGE4MGNmZjE3ZDRjYTlmMmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0MDI3MzI5YWNkNmNjOTcyOTBhNGM3ZTBkYTQxZGZkN2FkMGZmZDRmN2MyZGMwZmFhMWZmYjRmOWEyMGVhOWIifQ"
         },
         {
-          "resource": "repo://AGENTS.md#L5-L13",
-          "version": "repo-lines-v1:sha256:2505942a127d661ed081866f4f725da222a76c6317db59d047dcaceea7954d9c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTY0NTUyZjFiNTdjYjI2Y2Q1M2U5Zjk1YzE0YWY0ZDUzZGQxODcyY2Q4N2RkN2I5ZTkwNjc4MDczNmExNjRiNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTYzYzlhYTA0M2JiNDMyYmI1NTI0Zjk2OTJjNDYwZjdlM2FjNjA1MDhjMDFmNDJhMGY2YzEwZGQ2MGQwM2NlMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWVlOGYzNmRlZTU2YmYxYzg0ZjE3MjU3N2ZhZDQ3MzFlN2UyMTBlMTM4NDg3MWM4Y2I1ZDFmZWQ5YjM1ODJmZSJ9"
-        },
+          "resource": "repo://AGENTS.md#L37-L37",
+          "version": "repo-lines-v1:sha256:205a972a56957e773a9256c3023948c2e7f21142c3d0891c6fd18fc5d390dbe4:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjA1YTk3MmE1Njk1N2U3NzNhOTI1NmMzMDIzOTQ4YzJlN2YyMTE0MmMzZDA4OTFjNmZkMThmYzVkMzkwZGJlNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjA1YTk3MmE1Njk1N2U3NzNhOTI1NmMzMDIzOTQ4YzJlN2YyMTE0MmMzZDA4OTFjNmZkMThmYzVkMzkwZGJlNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWRkMTc5Yzg0NDZiNjcwMWUyODQ3N2YwOWY3MzBiYTc4YWMyN2EyNjBkYzkyZDMxZjM1MjQzMTMyMTUyMGEyNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiODNkZmU5YzliM2UyNjQ5ZWYwMDE2ZDc4NjAyNzU2NWUwNzg5YWUyODA2MTJiMWVkZTZkZWQ5Mjk2YTZlODUxOCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_34977437bf284e72b04681f4b2abfa8b",
+      "statement": "An owner can link Soulbeet through its OAuth 2.1 remote MCP endpoint, contributing ten read tools plus three confirmed writes; guests never see a soulbeet.* declaration and voice only advertises the reads.",
+      "evidence": [
         {
-          "resource": "repo://PROJECT-ROADMAP.md#L50-L54",
-          "version": "repo-lines-v1:sha256:092ac6d7fdf3291887f3ca4a5e55474ddc8933a590d3af2bcfe99430691bc65c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI3M2JjMjdkZDAwNzA0NGYyM2ZlM2MwYWQ1YjUyZDdjYjJjYzViZmQzNGFmYTQzZTE0MjgxOGQ0YThhYjM3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjg2NTQ0NmYwYWI0ZjM3MzcxNzEyMGM3ODAwY2ZjZTI2MzU5YzNlNzQxMTEyYmM4ZWIzZDNjNTVlZDdmMjBiNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjhhODhmMjNlMDdlODhjNGEyMGU2ZmMxZDgxYjMxZjA1OGQwODEwNGQzYjdmZDBiNjFmOTE1OWRkMzYzYzI2NyJ9"
-        },
+          "resource": "repo://README.md#L10-L12",
+          "version": "repo-lines-v1:sha256:280aad5be7f01c51e543fec773da73fc8452fc6d33b98d2a65155758d845831e:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNWM0Y2ZlMjM3NjIzZmE5MDE5YWNkNWIxODczNmQ4YjBkYTViYWQ0MjE0MjZjMjkwN2Y5OTVhZmVmZmM5OWE5YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWNkOWNmYmI0NmNjMjJmNGEwZWVkMzM4OWVmYjZlZGQ3YWQ3Y2UwMzAxZjU4ZTFmZjQxY2QyNzVjMTEwYzQyOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGRjYjkwNjQ0OGJiMDQ4YmYzZDgxMDQ1OTJmNmVlYzNmN2U1YjVhZWNjN2ZjMjc5NWE5MDFjYTBlNjA4NjVlZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTlhYWUzZTNiYjc3ZTIyNTVhMDE1MDk4MmJhNTVjNmNiYzVjMDhmYmQxM2Y4YzI2NjM4OTc4NThjZDEyOTIxZSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_ae2581c9978746eeb16efc99fe1ecd36",
+      "statement": "The deployment is one app container with one SQLite volume; the home Caddy routes flo.home to the app and FLO_TRUSTED_PROXIES must be set to the Caddy address so per-IP limits see real clients.",
+      "evidence": [
         {
-          "resource": "repo://README.md#L1-L5",
-          "version": "repo-lines-v1:sha256:3283e4ead33dbd8b0972edc8dff4ade69747974326f624764fb39df2db8edcd1:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzEwZmRmNDExY2RmOWQ0YjFjYTliZGY2ZjgyOGE1NjU2ZGIwODQxYmY1YTkzYWY1ZWVmMzJhNGRiZGNiYjdkOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzU5MDBhMTYwMTQ1ZDE2NTVmYjBlZWE4NTg0NDkwYjJjMjdlNmYzMmVkMTVjYTM3MzlkZDY3YTQ2NWU0MzhkMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2Y1NGJmOGE4Y2UyMWVjNGRhMGE5MjUxMTJlODNmN2FkYTcwNzlhMzc4OTMyMTczYjU5ZjdhOWZlNDA1ZWJkZSJ9"
+          "resource": "repo://compose.yaml#L1-L18",
+          "version": "repo-lines-v1:sha256:4eef3a628340fd25af1fead046a095c1f05e6b991adf7b0b010eb7071fb34fa0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhOTdlN2ZmNzA5YTAyNDAxNzRjZWVlNjM5ZGRhMDFkNTExYTMyYWQ5ZGU0MjUwNmQxNGJhYzM3MjAxOThiYjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ODVkYjg3YzQ1NmU5YmMxZDI4N2NkOTM4NmYwOTRlZmEwM2ViYjNkMjZmN2I2ZmQ4NjAwMDUxZWUxZGM2ZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjMGI2NDZjOGEyODAyOGYyMmE4OTdjMmFkYzAyNjNmYTZjYjQ0ZTlmODczMzBmMjNjYmVkNWEwMmE1OWM5OGYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:57:24.062Z"
+    "at": "2026-12-11T01:27:05.040Z"
   }
 }

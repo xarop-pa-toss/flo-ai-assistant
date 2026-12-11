@@ -4,7 +4,7 @@ okf_version: "0.2"
 
 # Files
 
-- [Flo AI Assistant quickstart](quickstart.md) - Task-routing map to the Flo AI Assistant evidence pages for architecture, voice/chat APIs, avatar and audio behavior, configuration, and build/run operations.
+- [Quickstart](quickstart.md) - What Flo is, how the Go backend and React PWA split, what the tool registry exposes, how the household appliance is deployed, and where to read next.
 
 # Directories
 

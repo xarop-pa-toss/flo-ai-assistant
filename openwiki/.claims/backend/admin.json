@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:61d115b8a88ee29733f90dd8b0050ceb608947defd6e92e18c1e8acd44643de4",
+  "claims": [
+    {
+      "id": "claim_bcdb6a1e65f3439babd7c65c4f104ba8",
+      "statement": "Admin is a capability on the users table: users.is_admin and users.admin_pin_hash are added by migration, the existing owner is backfilled as admin, and no admin PIN is invented.",
+      "evidence": [
+        {
+          "resource": "repo://internal/store/admin_migration_test.go#L45-L72",
+          "version": "repo-lines-v1:sha256:63ae4233d7f0b9157971800447abdf5e2dc34a12f933808970d0a5a8d4cd1c3a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3NmQyYmU1MjUxNjlkZWQ5MjU2MjZlOGQ1M2E5NzNkNzY4YWZlZTMwZDdmMzBhMzM3NjdmZGRmNThhZWU4ZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5OTYwZmQxYzg0M2QxOTk5M2ZkZDE3Mjk2ZmExMmU5NTBlZTVlMzAxYTdiNTAzOWFmNWU1MjU0YjU3NjBjOWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5MjcxNzMyZGE4MDY2Mjg3OTUwM2Y3NjExM2RhNTE5MTNjNDY1YTY3ODBjOTI4MWJjMTM4MzExNmY5NThiZjkifQ"
+        },
+        {
+          "resource": "repo://internal/store/sqlite.go#L20-L25",
+          "version": "repo-lines-v1:sha256:9951d9130099e663447c28cdaec66c857f155d36d15c35ad314442daaa89de0a:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTdkMjFhYTMzNTUzNzYxYzg5MmQwNDA4MTVjYjk0N2UxMTVkZjAxM2NiMWJkYmEzYmM4YzllYmY2Njk4MDcyMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDk5NjdlYzFlZDM4MzZmOGViMTdhZmYxNzJiNWJmZWY3ZGU2MDQ4NWE0MzljNmNhMTFjNTkxZTE3NTU3MzlhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjBmY2YyNWQ5NzU5ZDJkYThlNTI3Nzk0NjVmZTM1MTVlMjQ4ZWM2MDYwMjIzNDJkYjhkODdhN2Y5ZmYyNWFhZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDE5YTdhMjIzYjk1MmU5NTdhZTFmNTUyZDBiNTNjMTBiZGFlOTU4MTEwMDJiMDYxZmY0OGU2MTg2YTBiN2Q1NiJ9"
+        },
+        {
+          "resource": "repo://internal/store/sqlite.go#L370-L405",
+          "version": "repo-lines-v1:sha256:474f41081d7634e5f40ef21f1a280f4d572048fb90205770c5d1d307b65ae649:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMjY3ZjM0NDIxYmI3NTQwZGQwMzE3ZWE4NTQzMzQxZTMyN2M0ZTk4OWY1ZThjOTkxZDY2YzhhYzAyNzI3M2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2ODA2ZjE1NWM1YWMxYWUyNzIyY2EwNmYyYWM5Y2FkY2I4ODFiOTEyM2NiNjI0YTNjMTA0NzViNDQ0OWRjMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4NmM1OTlkYzI0MzFkY2UyNGY3MDZjYTVjYmExZjI4MWY1OTU5NTcxYWZhMDRjMjFiNmY1NWU5MmM1MjBkODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_df2f48296e5745e696b47461b9a54f65",
+      "statement": "The admin PIN is a separate argon2id secret from the login PIN; sessions mirror users.is_admin, RequireAdmin rejects non-admins with 403 admin_forbidden, and an account with is_admin=0 or an empty admin hash cannot elevate.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/admin.go#L148-L160",
+          "version": "repo-lines-v1:sha256:f2a357f8bb7ea387c4d4a874aa9f92e9197546371598740ab99f831cd02c2d73:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjOGQ4ZTAzZmVkYzUwMDQ2ODBkNTQ4YjI2NWNhMTMzMzk1MDJhMmQwZGZkZTM2YjkxZjg1MmQzZTkyM2VkOGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5OGJlMzQzZTQxOWE5Y2NkY2IwNjk5NjBkNjRkZTNjMDkxYTVjZGVmODk1NjBlMmRmYTdmNGFmMGM5ZjdlOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkMWU2YzM5NGU3N2U0NWNiZWMyZmJmYzVhMGFjNzUyNDQ0OTI5YWI5YTQ4ZTNlNWQ0NDZhNTE1MGNiNDk0MGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzZDc0YTZkZjZkYTNlZDJmMDQ2OWZlYmIzYzQxZWNjNmYxMGI4MDA1NmFiODU3NTgyZWFmODE4OGYzOGYwNDIifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L88-L104",
+          "version": "repo-lines-v1:sha256:163011f5982cb45d1c28c38c104e3835924a4298d6adb85ce484e0805c7206ae:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3M2RmMTdiOTZhOWEyMTczZjY5NmZhMDMyMDY0ZjJmZDJhZmQ3OWNkZmMzOWZhYjU4NjNjZGVjOTgzZDMwNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOGE2OGQwZWRhMDViYTIyYTRiNTI4YTUxY2FiYWY1ZDQ0MjQ5NDIyMDIwZjZiYjkwOWJhYWExZjAwYWZjZGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMzM4NzcwODliMWQ1MzJmZjExOWNlNzE4NGE0NTBkZjViMjJmZDNmNmM2OTA2OTk1MDU0YzIxMDJmMTY2MjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE0N2Q1YjViMzIzMjNiZTEyMjc5NmFkNjU5MjllYTc0Y2I0YzA1OWRmZTU4YWY4M2YzYTE4NTMyZDQxYWZkMWEifQ"
+        },
+        {
+          "resource": "repo://internal/store/store.go#L38-L64",
+          "version": "repo-lines-v1:sha256:418f6f0fbba2f5f91e65707e11c9b9efed10332cd0d5bba753fa03ab45ec1505:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyMTNlMGE5YmM4ZTAxYzQ4ZDUyYjY4MzFmNzI2ODFkZTVhZDBjODViN2M3NGNjMTMyZWJkYTI3Mzk4MTZhMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxZGFmNTA3OTc4NDBjMDk5MjAzOWU2MmNiMjAxMmM0ZDk5ZTU5MjkzODhjYWQ2ZjVmMjllZWJlNzE4YTZiMzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzNWIwNmE3YmU0NGYxNWUwODdmYTJkYzhjNTYyMjQxOTczMzhhNGMyMjQ3YzhkZTMxNTk2Zjk2ZTE1NWExNDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3Y2YxNzJlNDVmZDRmYTVkZWU2OGFlZDU1Y2I4NjJmZjIwMjY4YzU0YzZjZmQ3OTcwM2UxNzE3MDAwYzkwNGIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_35aae8e8e1544409b572c52840342253",
+      "statement": "Elevation is a short unlock stored on the session row: elevate verifies the admin PIN, sets sessions.elevated_at, audits auth.elevate, and answers elevatedUntil; lock clears it without ending the session; the gate reads auth.admin_elevation_seconds from the policy row on every request, with a ten-minute compiled default.",
+      "evidence": [
+        {
+          "resource": "repo://internal/auth/session.go#L13-L16",
+          "version": "repo-lines-v1:sha256:faa3588623117f5c1d1f89dd2732f6c919035bccac0f23aa2350bd61fa87b7b7:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjYzZWJlMjczMmY2ZjNlM2YzNzdmYTVjYTUwNTY5ODA1Yzc3MGVlNjhmM2MzYTdlMzg1ZDA3ZWQxOTI2M2JhMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTYyMGMxZGRjNWY2ZGQwYmRhMDFkOTc2ZWVmZGE5NjBiZGVlYjk1MmUzOThmMWYwZjI3ZjY5YjllOTJlMDc1ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZWVjMGZhMTNhNGQzNmE4MzBhZjkyZGYyODkwZjQ5M2UzYjNiNmVkMGNiY2MzN2RiYWE1ZDAxMzI4OGE0ZTU3OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzBkOThjOThmYjUzN2JkZmU5MzNkYzJmNjY5ZjA3Y2FmYzAxNWI1MDllNDJhNDlmMWMwZTYxMTVjMzJkNTNmZCJ9"
+        },
+        {
+          "resource": "repo://internal/config/policy.go#L179-L198",
+          "version": "repo-lines-v1:sha256:bc50b6b9c0c5c9d881ecb8ce4766de6bde17c91c5af67f2d703db119b2f4358e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMzNkY2MyODI0ZjkxMTM1OTFkNWZiMWE5MjRkMzU1ZjRlZmQ2OTZlODY1OTFjNzk2MDFkMzFkOTRmNGIxYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwOWNkM2U0NGQ4MjFhMzFjMWMzM2Y0MGU5YzJhMmI5YmM3NDNiNzg1ZWI5MWU4OTcxMTBjMjExY2M0NzY0YTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0MDU3MjI1NTU0ODRmNzBlMjMzN2EzYjVjYjg3ZDM0NmM3NWVmYzVkODQ3ZWJlNzk4NGVjZDIzMTk1MmVlMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjYTUxMjdiMzg0YjgzMGEyZGZkM2MyMTY4ZTZiNzYwZGRjMmVhYTE4NjBiN2JmNGMxYjAyZDY3MTQzN2RmMzUifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L106-L124",
+          "version": "repo-lines-v1:sha256:afa73148fe224a17a97cef1a6c6bff9a29e846482a7740f8ea114a4ce06b49f4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2YWJiYWMyZGY2MDFlYWJlZmE2ZjYyZmM5NGJhNDQ4NjM2ZTc3MWJhOTAwMTdiZmNlMGJlNmVlOGEwYjRlYTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhlNGE5OTY0YmUyN2VkMjllYjUyNzAzYzY5OWNmMDkwNzUzZjJkNDZkNGExZjU3ODlmYzM3ZTlmOTQ2OTVhMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4MjY1NjEzMDA2OGIyMzE0NzNhNTNiZGM4NjNiNTQyNWI2ZDk1YmYyYTQ4MWRiZTgzZDQ1YzU5MWZjNmYxMzIifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L126-L216",
+          "version": "repo-lines-v1:sha256:adf5cc6bfdac0b5642b695941a52d18a41415f34af351cfbdbb7619bda05ae29:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2MTk1YTVjODQ5NTBjZjM5NWZkMTJjMjk0MjFlMTMxZDAxYmZhZTBhY2RlODg0ZmM0ZmViYjA3OTk3M2M3ODgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0ZGQwM2IxNWZkYjhkNmRkYzg0Zjk4OWVkOTliZTJiOTQ5ODA0YzZmZDZkYmJlNjIzODM2MTc1YTM2NTNmYmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmMjg2YzE0ZGFiODc0Y2YzMmE4NGZjZjA2YjAzMmI2OWZlYTBmMTc1YzVhZjUyNmVmY2VlNmUzMDNjODlkZDgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_237634f782874be99fbcc7b687dd860c",
+      "statement": "Admin PIN attempts use a dedicated limiter bucket keyed \"admin:\"+userID, so a wrong admin PIN cannot spend the household's login budget.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/admin.go#L131-L142",
+          "version": "repo-lines-v1:sha256:ddb2d368569f4acbab0488333f05e59c2f25231a8f6caedfaef362fadf5b1d6a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzZDgyNWYwZjU3N2VjZTdhYmMzZmFmZDBmNDIzMGJhMDVjZmQ5M2Y2MTY4MTI4ODhmMzBlYjBmZmI3NDQ5ZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlZjlkM2Q5OTFmN2FiMDM3NWJiNzk3M2E2YTlkZmFjMTlmZTA4NzZiZmI5N2E4NzM3YWRjNGU5ZjQ1NmZiODYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3OGJlYTllZGZmZDU3NWUzNmI4Y2ZlZWIxMmRjN2M0ZmEwNGViNWU0YWJkZjVmMjIyYjg5MGNlOWQ0MDJmYmEifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L27-L36",
+          "version": "repo-lines-v1:sha256:e235c7ae21ad247996b94131d8066e224987fceaad3cba19036b3c05266f315c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMjAwZGY2OWE1OGI2YzAxMGY5NGIyNWM3NWVmMTc1YzBiYzk4ODk3NTllNjQwOWI2ODVhNjM4ZjNmZDhhNjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4Yjg0YWFiOTFkYWU2YWY3YzI4NzE2Y2E3NjlkZmRjMjVjNDgxNmM0NzUwZWM5NTA5NGQ5MDlhY2ZkYjE0OTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiODUxN2FiZGM4NjM5ZTgyNzM0ZTAyOTQwN2JhMGJiY2E4YjkxZDQwYjhhMzEyYjdhMTFjOGEwNDQ0MTZkYmYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7eefd52efabd49adadd684b39bbf1717",
+      "statement": "Every FLO_* variable is classified runtime, restart, or admin-forbidden; each resolved value reports its source (db, env, default), class, editability, and validation metadata.",
+      "evidence": [
+        {
+          "resource": "repo://internal/config/policy.go#L179-L258",
+          "version": "repo-lines-v1:sha256:7916c3f1166ea00506617593b5197ea57e64a2abde3000e03f46fb4b42ed4d43:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMzNkY2MyODI0ZjkxMTM1OTFkNWZiMWE5MjRkMzU1ZjRlZmQ2OTZlODY1OTFjNzk2MDFkMzFkOTRmNGIxYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5YmZmOThlNWI3MTgzZjY5OTJhZDNkMjhjNDEwOTgxNzViZDExODQzNTYzZDI5NWNmYmI0MjE3MWQ2N2YwYWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0MDU3MjI1NTU0ODRmNzBlMjMzN2EzYjVjYjg3ZDM0NmM3NWVmYzVkODQ3ZWJlNzk4NGVjZDIzMTk1MmVlMjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ4ZWY5ZDdmMDEzOWFlN2ZmNTc1MTRmNThlNDkzZTFlMGM1M2IwNjAyZGM4NDA1ODVjNGQ0ZjAyOWY2MDE3ZTUifQ"
+        },
+        {
+          "resource": "repo://internal/config/policy.go#L20-L31",
+          "version": "repo-lines-v1:sha256:a6f9580e571e91bc13819a5a98867ab2a0a757a59860d91c585cf74f92c4dace:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU1MDI0YWUwYzZhZmM0OTUyYmUzNDBmMjNiNjBmNTc1MmYzM2JiYTMzYjIzODQ3MTBhNGQ2YTk0YzllZDUwYTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUyZDljZmIxYWJjYWQ2NDA3YjllZjc2ZTQ5M2EzNzQyNWQ4NTg5YTQ5YzAwMzNkZTFmMGUxNjFlNTM3YWM3NmYifQ"
+        },
+        {
+          "resource": "repo://internal/config/policy.go#L400-L415",
+          "version": "repo-lines-v1:sha256:eca3ec09c9fa86f2a1ef18469639ef625964e260b3a8127f0907c229cc77914d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExOWVhOTAyYWU5NTY5MjE2YmY0NWY2ZTRkY2Y0NjZlYjQxZDAzNTBjYjEyNTNhZjE0ODk2NGYzMWMxYzYxYTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjYzgyMjAxNGM1ZTYyM2M1YWM3MzE0ZGYzMjdiZTIyM2JiNTM5NGFhYjRlYzYzMjIyYjhjYjQ5NTcxNDdiYTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIxZjM0Mzk5NjA1ODI5NzRjYWNjMDJhZGJjYmI0N2EwNTc2YjBmMjc1YTM1ZjE2ZmMwYTRlYmM3Yjg0NjJhNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiMTBjNWE5YWJhMGI3ZjdmYzgxMzQ4ODEyZTdlOGMxYjllOTdlZjg2MWQ3ZTQ5NjBiNjM2YWI4M2UwNWNhYjgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dbf6c995fd324eb58508afb6276e42f2",
+      "statement": "PATCH /api/admin/settings validates each entry and the whole batch, then commits settings rows and the audit row in one all-or-nothing transaction; reset deletes the household row so the environment or default applies again; writes require both is_admin and an unexpired elevation.",
+      "evidence": [
+        {
+          "resource": "repo://internal/config/policy.go#L279-L333",
+          "version": "repo-lines-v1:sha256:473020ddd3fad70a8b3f166b0dca18a02aa2abed3fa9a493d6f07b86d3b795ed:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkNThhZjAyNTMxNTVjM2JiOWMzMTc2NWQ4NTZlNTgzMzdkZDU1YTAxOTMxMDk1ZWEwZmE3NTRkN2E2YTJiZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3YzMzZmVlZWU3OTBiYTFmMDcxY2Y2MGQ5ZjBlNDEwYTUyOWFjMGUzZGM3YjJmMGIyZjY2NWMyZGVhNzQ0ZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY5NGUyOTMyZmIyOTFkMWIwZDBhMGZmZmJmZmYzNGNjMDk2YzY0OGViMzdhNjI2MTU5YzJiOTRkZjg3NDc0YzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiNjAwMDE1ODJhMWFjOWNjMTZkNzljZTY3ZTZlNTJiMTAzNDMwNjBiYjhmMmJhZTI3OTcwOWIyNmM2MTczODYifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L232-L333",
+          "version": "repo-lines-v1:sha256:6577cc5b278adda865004d00576e24236bf7882f5a0698765a16343b8298ee8e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhZWE2YTllNTA3NjZlMWZkYWFjNGYwYWQ2MDYxNWIzOTYxMzI3MWRiNjUzMTk1ZDQ5MmJhYWJiODEyNjdlNmQ3IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MWFjMTBlM2JjMTBiOWRhMGJjY2RjZWU0N2UzNmYyYTRjZjcyYjBhMzFlNDUwOGIyZmQ1NjhmMjAxNDE4OGU3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1N2I1MzZlZmU5MTQ5ODkzMDYyYWUwNzM1Yzk1Njk3ZDIxODA4NjdlOGRkZGI4ZWYxODAxMjZiOTIyMjE5NTViIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyMzY3YWYwM2EyZDBlMGJlNGY4N2ZmZTQzMjk2ZTc5YTdlNjhhNjEzNTBjNDc3MDlkNWI3Yjk2YTVmY2E3M2I2In0"
+        },
+        {
+          "resource": "repo://internal/httpapi/routes.go#L209-L232",
+          "version": "repo-lines-v1:sha256:88e9c4c6f71e314ac6d643b420b4453d22ad1bb4547b6efdaea742502c3350c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3NjA5YWExNTFkMWJkNmZmZWZiYTAzMTMzNjRhN2I2M2Q1OTg1NGM1OWNlN2EyZmFiYzA3NTM5NDA2YzNiMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4MTA1OWJkNjcxMWEwMmQxYjY2MDcxMTg3MTQ5ODRhYTNkOThjNjZjNmFiMGFlYWNiNzNmNWM3YmJlNGNkMjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwMWFiOGQzN2E3ZjA2NDdkMWNkZDJiZTdmNTI3YWEzMWUzNDM0MWU0YmM3YmI1MDZmOTU4OWY0OGY1ZWM3NTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjllNmM0NTU2MmRlYTI5ZWFjNWMwOTg1MDIzZmQwZDc3Y2YxNDM5OTZiZjAwMTg5ZWY5ZTZmNGExZWM3YmE2NDkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a7313e8118194209b6cee3aa094e8ab2",
+      "statement": "The admin audit writer replaces any detail entry whose key contains pin, hash, secret, token, password, credential, or key with [redacted], truncates payloads over 4 KB, and the audit read returns newest-first rows capped at 200 with an RFC3339 before cursor.",
+      "evidence": [
+        {
+          "resource": "repo://internal/admin/audit.go#L38-L89",
+          "version": "repo-lines-v1:sha256:4cf8b41628dad2c069f69ed349bfbe8b28708988668a2dc927708b727a5b5469:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1YzRhZWViNjBmNjNjN2VlMDRmNDJhNDY2MTI1ODc4MzBkYjE3NWRhNmFhM2M4YmE4ZTlmZWE0ZjNhN2U4MGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3MTMzNjcxYmMxZjJjMTY0YWUwMDQyOGQ5ZGEwNWEwNjFlY2I4ZmM1OWQ0NDcyOGM1NWYyOTQ3ZjliOTgzOGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/admin.go#L334-L380",
+          "version": "repo-lines-v1:sha256:a0cbc5552f3c47f50fa85c9261a28cbc5daee5be359dda095ad48d2e411edb96:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlODg4NDVkYjI4YTJhYjMyMzkxMGJjOTQyZGZmNjhjZGUzZmU1Mjc4NjNmYWIxNDcyNzlmMmI3ZWQ2MmQ4ZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiOWUwMDQxZWMxYzU4YmRhMjExZWRlYjk0N2M5ZjA4MmZjMjMyNDY5ZWMzNWVkMWE0YjM0OWQ3YjNjNDE4OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3M2MzOTE1MDJhMTkwY2RkMWM4YTg4NjVjM2YxMDdjYzAzZDFhODAzMmM0NzNmYTEyMGZhYWIzMjRhYTIxYWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_fa47078c451b413da21174f29a106574",
+      "statement": "The foundation is built (elevation, config view, settings patch/reset, provider settings and usage, audit read); database size, trusted-proxy readout, music rescan with skip reasons, and per-user history purge are designed but not implemented.",
+      "evidence": [
+        {
+          "resource": "repo://docs/design/admin-console.md#L402-L414",
+          "version": "repo-lines-v1:sha256:eb3167a6e870516b040a352980f42450c6713613fd3d4be8b69a71d430080311:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3ZGI4ZjZjMDExYmNjM2EzZTY3NDUzYWFhNjYyMTljMzQ1ZGMxNzcwNmZhZDM2ZDNkNjg5YjZhMTBlYjUwNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxY2VlMGMxMGRmZjgzM2U0ODE3OWJhN2RmZDc3MTcxN2ViNTg2OWU1ODgzNDAyZGJkZDU1NTc5MjEwZWQ0NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwMWYyZWMxNzU5M2MxMDU0ZWI0NjM2N2Q4NDUzZWYyNGExNzNjZTk2YjcxMTdkOTFmOWE2OGQ0NGZlZjhiMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T01:27:05.040Z"
+  }
+}

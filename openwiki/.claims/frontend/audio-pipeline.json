@@ -1,72 +1,126 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:39e42377f2a8b1ca68d51139c4e2040766bcc009240a0cfb9bf6a847f93041ee",
+  "pageVersion": "sha256:387e88200a0e53b51a8636329b19a3f357d406ec8bf0421c32ca35f737ee057c",
   "claims": [
     {
-      "id": "claim_246dbb3d59104be0b7842e542678cbc1",
-      "statement": "float32ToBase64Pcm16 clamps samples to [-1,1], scales negatives by 0x8000 and positives by 0x7fff, chunks binary with 0x8000-sized String.fromCharCode batches and btoa; base64Pcm16ToFloat32 reverses it through atob, Int16Array, and division by 32768.0.",
+      "id": "claim_c6a84cb6f7c3414e84f75d27822a34f1",
+      "statement": "There is no browser wake word: the mic toggle starts a guarded getUserMedia push-to-talk session asking for mono 16 kHz audio with echo cancellation, noise suppression, and automatic gain.",
       "evidence": [
         {
-          "resource": "repo://src/App.tsx#L38-L67",
-          "version": "repo-lines-v1:sha256:0be17905d346ca5d138cdb0a1f6ec3cba6d35d9d86ad398299bcac05ef7579e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUyZGVhNDhiMGY5ZDIxYTc1N2EyZGQ0NDAyNjM5NzZiNTE1MDg2ODg3NGMzYzMzMzBmMjgyOTllY2MxYjFiMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1Y2RjMGVlZTA1MDIxMTBjZjNlZGExMDkyNDhlYTcxNjFkNzZjOTVlMDFjNmY2OTEwZDA0MThlOTBkZGI3Y2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3YWQ1Mzk5N2U0Yzc1OThjYmE4ZDQ0NmFkOTg2MjgxNGFjMTQ3MDQ1YzY1YzI1Nzg0OWRlNGNmYzc5YmRlZTYifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_2b9d48d11e9e432bb7f5e24133ce2a7d",
-      "statement": "Microphone capture uses echo cancellation, noise suppression, auto gain, one channel, and 16000 Hz; a 4096-frame ScriptProcessorNode measures mic RMS and sends base64 PCM16 audio to /live.",
-      "evidence": [
-        {
-          "resource": "repo://src/App.tsx#L336-L379",
-          "version": "repo-lines-v1:sha256:1cfee64f276fdeecbc96799a3c8e027ba3f6f3a051f1064f5b17fd81647496b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2ZGQ5M2NlNjU2NDZhNGM2NGE0N2VjNWZhZDUyMTQyYjU3NjhkN2NiYjYxZTMwNmQ2ZGJjZWE5N2UwZGFjNmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE1MDQ5MzEyNDMxODJmNzFmZjA0ZWY3ZjFjZDY1YTQxOWE3ZmIyZjQ3M2E1ZjE1Mjg0NDc1YTY5YzhmNWY3MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU3M2IwMjA2YWViNDAxMmVmNGViZTYwMDFmZmUyNTBiZTNhYThjMzE0ODRiNzVmZTQwZDQ4NjViNzRlMDI4N2MifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_6b161702eea54ceaac9a67369bd5832b",
-      "statement": "Output playback uses a 24000 Hz AudioContext with an AnalyserNode (fftSize 256, smoothingTimeConstant 0.2); schedulePcm24kChunk starts each source at max(now+0.01, nextStartTimeRef.current), advances by buffer duration for gapless playback, and returns speaking mode to listening or idle when the last source ends.",
-      "evidence": [
-        {
-          "resource": "repo://src/App.tsx#L125-L194",
-          "version": "repo-lines-v1:sha256:b3ba6c3cac91c355fe788628102280eadfca11cbe97d337973dd2a9beffcaf4f:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlYWZmY2YwZGE3MDMyNDU5MGNkNmJhMmNiNjZmMmExNTc0OGFlZGY4YWYyOTJhNzRkOWMxMWQzNzE1NzAyM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0YzMxMmQ0OTNiOWU3YzQ0NTNmZjJiMWZiZjk0M2M2MjkzNjFhMjdiOGEwZDE1Mjk2YzZiNWNiYjA3Njk0NDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZDQ3MDVkZTM2ODljODVlODY0NDU1NDA0OTZlYzA5MzI0YTMzNDY3OTI2YjIxMjM0OTczYzllOTJjNWFiZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ODUxMzkwNWU2ODBiZjBlMWIwM2VkMTgyYzAwNDkzNDEzNzAxOWNlODAxYjI4ZDBmMThjMTc0MjAwZTNlYTYifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_465b83ab5c0b460eb2d708cf64ee612a",
-      "statement": "A 145 ms analyser-RMS loop drives choppy viseme frames with thresholds 0.018, 0.055, and 0.11, while mic RMS above 0.035 drives listening animation.",
-      "evidence": [
-        {
-          "resource": "repo://src/App.tsx#L246-L290",
-          "version": "repo-lines-v1:sha256:2ddc0f957371ec169d9a3e05a599a8b54106e8dc19a0c93cb9bde4f4f81cfb81:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3NGFjZWMzNzIxZTRlZDE4ZTg2ZTgwYWFmN2I2YWYxNDVjMzBiOGY3NDgwYmI4ZDM0OGEyMjZjYTFjNDU0MzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NGU3Yjg4Y2IwNDc0NzUwZGU1NWExZGU0YTJkYmUyOWYyMDE0Y2E5ODEyZGYzNWNiMzIxMzM2OTA0MWEyZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzYzllM2JkZDMyZjc0MTQyNzA5MjllNzU4Nzc5YjI4YTQ2MDk4YTU3ODdhYWQyZWE2NDNmYjVjMTJhOTEzZDcifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_210e5f1e1dc748678b509c02aa470747",
-      "statement": "stopOutputPlayback stops and disconnects every tracked source, clears the set, and resets nextStartTimeRef to the current audio time or 0; it runs on interruption, before WAV playback, and during stopLiveSession teardown.",
-      "evidence": [
-        {
-          "resource": "repo://src/App.tsx#L147-L161",
-          "version": "repo-lines-v1:sha256:4387b29d5cae157932983ba749b5a6a395f2543c921f8fc57f7da89909b48bb6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkODlhNjc3MzYxZTQ0YzczMTQ4ZDM4YzYzMGIxYTc5MWE5Nzk5NmM5MDYxODAyYmNiYzZiNDJlZmRiMzI4OTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMyMTFkNjc2MTQ3M2RlYjFhNzI5N2Y4OWEwMGI0Yjc2OTljNDgzZTI2MGI4ZWI5YmJlYjA2MjBjMTM1ZjMzZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4ZjJiYjY2YTJiMzA2MGExY2M1ZGVhMjI4YTJmMGMyODgzNDFhNjAzZTU4MTRjNDc0YjA3Y2U2OWRkNWRmZWYifQ"
+          "resource": "repo://src/App.tsx#L1493-L1530",
+          "version": "repo-lines-v1:sha256:a985681b229ebdfb24adfaf2238f23607f8ab9f1959813ca0f524319a5107540:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1YjRkYTk5NTgyZGU1M2JjY2MzYTc3NjhmYTk5ZjAxMmYyZmNlOGM4NDk2YWZmYzQxZjVjMGQzNTljMzVjN2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0MWIzMWQxMzk3ZDUyYjdjMmJiNmQzNGE0NjZjZDA0ZDI2NjM5NzdhMWFjMjVkOTQ1MDA1NzgyN2EzYWNjOTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyNWRkYzM4YzhlNmNlODAyNjRkNWI0OTg4YzgyNWNlMjc0OWJkYjJjYmRjOTc1ODc4MjUyN2RiZjhiMDg0Y2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMzcwOWY2ZGVjODhlNzg3ZTBlZjRiODg0YTNmNTBmNDc2OGFkNDViZjRiYzQzYzE3ZWNhMjAzNDViMGNmZTkifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L202-L203",
-          "version": "repo-lines-v1:sha256:05174b4d584a1813e95e7a49b8f36fd3f2872a32fe9a9700174242965e606206:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGU1MDU2YTc1ZjZlN2JmZjEyYjRkYzMxNGQ2YTQxODkwNTI4NDdiNThlNDFlNjQzZWI1MzQ4YWM3YmVmNmE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjQyZTEwZDg4YjZkYTAzMTQzOTNlOTU2Zjc1ODQ4MmZmMzUzY2UxM2U2NGM1ZTM1YzFhNjdiNWNiNGQ4MzE2NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjgyZTk4NTcxOTU2ZWI5YzcwZTU1MjhhMzhjZjIxYTc1OWM2MGVhNWJmYTExMDQ3ZWIxNWYwOGUzMmU2M2QyZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmQ5YWE2ZDBjMmYwZWZlMjNiOGNjYWYxMWEwMDk4N2YyMzMzMGFhM2JkY2E2N2U2NGEwYzNiZDdmMzJiYzRhNiJ9"
+          "resource": "repo://src/App.tsx#L1622-L1632",
+          "version": "repo-lines-v1:sha256:779cabe68267af136a8836b12af88c394556b551c1dff82c5e55df6cef70fd68:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhMDcxNzVmNTRhNWEyMDE1OTUyZjgyOTRiY2M1YTg3YzIyNDM2YTAzZmQzN2M2NjdjMTE2MDI1YTgxOGM0M2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjMjAxMzAwYjVmZTAzOTNhODI2NWZkZGIwYzg5MzU4Mzg4MWJlZTcxN2MyMjNmYjJjMzMzNTg5NDAyODZjMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhNzMzNjExYzI3Y2E5M2ZjNjJkNjQzOTk5OWE3NjJlNmM4OTA3ZDgyZjRjMTJiNzdiZDA4NDRkNWNjZTJkYzEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a2a1cc540faa40ad91c782277f41dd16",
+      "statement": "PCM helpers clamp samples to [-1,1], scale negatives by 0x8000 and positives by 0x7fff before btoa, and reverse base64 through Int16Array division by 32768.0.",
+      "evidence": [
+        {
+          "resource": "repo://src/audio/pcm.ts#L1-L30",
+          "version": "repo-lines-v1:sha256:e7bc9054b8b7e4e6a111f3cfd9836d837dc66fbad6774c796833d663b22f4361:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhMDhkMTg2OTg2YTY5MDdiYjI3YTExNGQ3OWIzZWZjNmU5ZThhMzE5Y2U0YzJkZThlYzA5ZTMwYWM2ZjFmY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c2255320d4494e4f9e03e2c6562056f5",
+      "statement": "The /live hook sends the auth frame on open, waits for connected, never auto-reconnects, and buffers at most 85,334 base64 characters of pre-connection audio, dropping oldest frames first.",
+      "evidence": [
+        {
+          "resource": "repo://src/hooks/useLiveSession.ts#L172-L215",
+          "version": "repo-lines-v1:sha256:aeddbc2dcec978be5f211b0fad698aa706d80dff73099d165f77a5bd4d427207:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDRlOTZhZTNhZTkyYmVhOTYwYWIzYjZiNjhhZjg3NDUwZDc1ZWQ0ZGRkZDI2MzhhY2MxMmI2MmYxMWJjZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmNjZlMWM5NGMxNDkzZjVhOTZhZDU4YmUxZDk1NDFkM2Q2YjM3NGYzNjk4OTVjOWYwNDBhZjRkZmI5Yjk4ZmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2MDk4MWJlMTNkMzVmZjQ0YzMwZGQxNTI1MzUzNjg3MjJhODlkMTIwOGEwNWI0MzEwZTlkMWNmY2FjYTBmNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEzMDI2NjU0Mzg3YWYyZjkxZjk4NTJmODhlZWZmNjNkOGQ3NDZlMDEwZWFhOTUwZWIwZjIzODIwMTRkMGY1YTgifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L296-L323",
-          "version": "repo-lines-v1:sha256:c52eff76357b19e5ffb38a05625a62048617379b576e74bdbb131558fa29513b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYzIxNWQ0NjQ0NzY4NTU4ODI0NzRmYzg2ZTA2ZTNhMTZkYTE0ODJkMzBiZmNmZjA3MWI5NTk0OGM5YzkyNzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4NzEzZWMwZGI5M2U1YjYxZDEyY2RjYjQ2Y2QwODAyOGZlYTkyMGQ2ZWJhNDFlZmNlZTY2YjM1MTBiZDI3OWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjYWJkMGYyNzg5Njg5OTA0YzllZjhlYmFjMDc3MzY3OWNjMDliZWFjYTAzZGFlMDIyZjVmODJkY2M1YjkwOWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2NzJmYTMzODdjNDAxNGJjZjIwYjgyMGVmNzVlYzA4NzdlYjE0MTg5ZjZiMmUxNTYwZmZlMWNmZWYxMGYyMzEifQ"
+          "resource": "repo://src/hooks/useLiveSession.ts#L351-L375",
+          "version": "repo-lines-v1:sha256:d1d05da1781a9be93ea59f60503bff90b443a49503341c373dfaf7a873ecdf31:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2OWRiZThiYjYxY2JkNzJkZTI2N2IyYzdhZjJiZTM1MzFjNjFhYjM5NWE2NzU3ODdlYmY2NjM5YTZiN2UxZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk2NjE3YzU5NWQxYzc0NjA2MDlmMGMyZGMxMDVlNDg1MmU0OWIwMWY4OWI2NTQzNDhhYWU1YWVmYjE0ODVmYzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBhMjIyY2M5N2ViOWJmNDU5MThlMWRhNzZlMWNjYjAzZmE2YWVhNjMxNmE1YzgzNzMyYTRmNWVjYzNiNzc2ZDQifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L391-L393",
-          "version": "repo-lines-v1:sha256:7c37fea3c8910c7471d0fbdf70aabbca1c648fd43d2c887cd0fdc3fe752d3006:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQxYjFiMjg5YzQxZWI3ZmU3YzkzNGVlYWJhMmIwZjM2MzRlOTYzN2QzMmQxYzJmMmM5N2M0ZWVjMTU5MjgwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDQzOTY1NjgxNzZkZGI5NjJlNGI2MzEyZjU4NTQ2ZjZlODNiMjIxY2ZmZjY0ZTBjZTVmYmQ4MjdiZjlhMGIyOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjcxY2FlMzU3ZGY4NWQxYWI4ZmM2NzQ0Njc1YzRjOGRlM2UzYmE5YjYzOGFiZmJlNmJjNzJlNjQxNDU0NzNmNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzI1NTgwNmQ3YjdjOTMyY2U1NDg0ZmFlZGU0NmY1NWNhNDQwOWJhZDk3ZjI5OTNiNWMyYjZiODNkMGNiOGM1ZSJ9"
+          "resource": "repo://src/hooks/useLiveSession.ts#L79-L84",
+          "version": "repo-lines-v1:sha256:17040d730922b73b2905db0e9d7d327c72e8628927c473f0879ed12085862b74:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2JjYzNhMjljOTUwMjk1MDVmYjAxNjFhYzk5YzJkODc1MmVkMWM3YmU0MjQzNWVkNDYzODE2MzEzNDU2MmRjYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2VhMjE1ZDIwOTI3NWVjZDMyOGU2OTNhNGNlOTI0MDJkMzZkYzk3MTQ0YjQ2YjdlMTQ0NTdjZGYwZmZiYWRlOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2QzYmM1YWMxMDMxMzRiOGY0NzhkZDI4NDA4Y2JmYzZhYWViNDcyNGM4ZWFmMTQyOWUyMWVhMzM2NTIxNDllOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzZhN2U4ZWQxZjhkZjc5NDgwMmZiNDdhMTAzMTY5ZjU5ZTllMmYwN2FlN2U1MGJiYjg3ZWU2NjdjMjFiOTdmNSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_f43a2be25c5e438c989572202d909b0c",
+      "statement": "Incoming frames dispatch by type (audio, transcripts, interrupted, turn_complete, confirmation, error), and non-terminal error codes update display status without silencing the transport.",
+      "evidence": [
+        {
+          "resource": "repo://src/audio/liveTransport.ts#L1-L54",
+          "version": "repo-lines-v1:sha256:be31976a538938d7be488681102d95c6a5eca58ed3e422b16bc66c088740a124:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyNTYyZjM0YTMxMzhkMmM2YWRmNTQzODkyMWIyOTEyNTk0OTAyYjA2NWM0YWY4YWYyZGExNzg2Yjk4NzFiMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://src/hooks/useLiveSession.ts#L240-L310",
+          "version": "repo-lines-v1:sha256:1a804e29ae2a1100dd2d06ed03df32a3c466bf1efddbe7e0fd121fb18b8d0c13:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4ZDVkODIzZDYwNzVlYmQyOTBjODM1MDNjNDM2YTRjMWRiNDIyYjNjNTY1ZDViMmM0ZGJmZWZhMTFkZDkwODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4ODA1OTcyMTNmM2MxNDgzZTlmZDg4NDg2N2I2ZjYxZWI3NjlkN2RjYzlkZWFhMjVlMDBjODhkNWE2ZmE3NWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhNTc4YjRkMDljMjkyZGUyZjE0N2YwNWM0Yzc3ZGRhZjc2MGNjYWNiMDk2YmFhNDMwMmY1ZTkxMGQ5NmIzYTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyZDA4Yjk4MzMwZjdlNDVlNWQyMGZlNjE2NTYwMGI4NDM3MmNjYzA0YTYzNDI4M2JiYzcxMzU4OGYxZDA4ZTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5dcfcbe3601f4fcba14ce2d5fff4c3a3",
+      "statement": "A 4096-frame ScriptProcessor measures mic RMS, treats RMS at or above 0.03 as speech, sends each buffer as base64 PCM16, and a one-second watchdog closes the session after 30 s without speech unless a confirmation is pending.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L104-L110",
+          "version": "repo-lines-v1:sha256:75572d3c7049e751037568b34dd927daa3315f1f4c32cb753f1bdae77057773a:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzUzNDdmZGE1NzlmNmI4MzBhYzYxYmE2YmZlNWI5N2YwZGU2YmY0NWQ0MTgzMWRmNzAwZTA3Njk3MTdiODBjZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDlmODA5OTBlM2U0N2EyZjAyYzdkZWFiNjJjOTVmNGNmY2I1ZTRhNjg1M2I0OWRlN2QxZjIyZmJmZDY1M2ZhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmY1MjU4MWJhYTZiMzRkNDZmMmMwZjYyMWQ0YmYxNTBiODBhZGY3MmY3ZTYxNTIxZmE4MzNhYjEwZjA1M2JmOCJ9"
+        },
+        {
+          "resource": "repo://src/App.tsx#L1545-L1575",
+          "version": "repo-lines-v1:sha256:4856ae2d9209a26e3e50391ec60a39a7cfc5ddcc0662592f041981cd4e444b77:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3ZGFiMWI5ZGQwYjBkZDUwN2Q2ZGQwNjZmM2MyZmM0MzNkOTU2MWUwZGY5YmM5Y2E1NjkxZDkyOWViZDhlZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4ZjU0ODQwOGViMmFjNDhmZTAyMDEzZGIyM2U4ZTA3MzQwYmZmZWNiZGRhOTk3MDAyNzYxZmM2NTYzZjNkMGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzZjA4MjE4YWU4NTE0ZTNmYWMyM2QyMjczOGEyYzE0ZmZjZTYwMzEzMWJkNmEwOGZhYjhkODg3OWVjMGQwMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5YTg2MjQxYThhM2UxYzEwM2RmNjY4NWY4MWZiNGY1NTE0NjIzNmUzNTEwZDljMGZiNjBlNTJkNWE3NWFjOGEifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L1577-L1605",
+          "version": "repo-lines-v1:sha256:1b4af040fc71f4645b8f9828411f7fe1062d602a6d3c82d16d27f4a5ee6648c4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiZGNjODBjYTRhNDJlNDE3N2I3ZTgwMmIyZjdjNWNjOTBkMmUzMGNmZGMzY2JjNzg3M2E3MDIwYjg5YWVkMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4NjY1OTI3ZmI0OGYyMmQzOGQ0MjU4NDE4Mjc5NjcyOGM4ZWQxNDUwZGUxNmZiMGM0ZWFmYmJmNzA4YmMxNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmMmE4Y2NiYmM1MDVlYmQ0ZTRmNjI1N2Y5Y2YxMTVjMjJiMWNhMGYyMTRiZGU1Yjk2MTc5ZmI3YWRjMDc1MmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOWQ0NzEwZjA3MGE4NWM3MDRlYjU4YWUzOTE0MTAxY2Q4Y2FjMjE0ZWY4YTgwYTljMDBkY2Q5NDRmNzIzYWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_7f3a8453489e45569f6d22985674d934",
+      "statement": "Playback lazily creates a 24 kHz context with an 256-point analyser, schedules chunks at max(now+0.01, cursor) for gapless output with the chosen device, and stopOutputPlayback stops every source and resets the cursor on interruption or teardown.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L436-L480",
+          "version": "repo-lines-v1:sha256:02509912a7945b2945c8eb10fdb58b7fea560b9529372650b77dda8a779fdb25:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyNDU5MzdhMjQ2Mzc4Y2I1ZWFmN2ZiODA0ZjdhNDM4OWFiYzA4Zjc3ZGMxNmZmYzNlMDlhYzA4MDU2NmEyY2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2NDJlNTMxM2VhNThkZjllMjFjNzdiYTVkY2MwMTc4MzdhNWIyMWM0Y2IzNzA3NWE1NjIyYTk2OWZmZTFmOGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzZTVmM2QwNjYyMzQ0YzMwYWJiYmUyZWI0MTBiYWI3N2Q5MzBiYjVlMmY1NTUwMzZkMGFiNzI3YTU5Njg3MzkifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L497-L510",
+          "version": "repo-lines-v1:sha256:d97d79431786e84352870f7a9b3131d54b21360de505af033982a559e3287263:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkODlhNjc3MzYxZTQ0YzczMTQ4ZDM4YzYzMGIxYTc5MWE5Nzk5NmM5MDYxODAyYmNiYzZiNDJlZmRiMzI4OTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkYzUyZjA4YjM5YjA4YjAxYzhkMzA4YmY4ODBiMGJlZjAyZmQxZGZjYzlkOWFhOTNhNGQxYjVmNGQ1OGI2Y2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5ZGIxM2FiN2JjNDllMDc4Y2U3MGRjMjM0OTg1YjBkZjg2ZmI1YWI2ZDM1MWNhYTMxOTM3OGIwNThkM2FjOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkyYzBiYmU2MWE1MzkwNjZhMmE3MDM0YTEzOTY1MTc1ZDg5ZDE2ZTAyYzk5MmUyNzI5M2EwN2ViZjllNmJiYmYifQ"
+        },
+        {
+          "resource": "repo://src/App.tsx#L526-L575",
+          "version": "repo-lines-v1:sha256:91123e7fbe71b2d1d4b53df3501b7975cb7d6e61632ba1771322ae9b29b8e9ab:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjNzQzNzdmMzcwZjE4Y2I2NjZkNTIzNmZkMDY5M2I3YmU0YWNkODhmZWM2MGYyMzg5ZjNmMzc4NzU2YmI3NjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzZGI4ZmVjOWM1M2M0ZjhhOGJiN2E0OTk4ZTQ4NDI5ZWFmOTA5MzFiYmIwMjFkZDE0YWQwZjNlNmJiNzUwNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZGE5YTE3NGVmMGYxNDkzYjE2MjlkZjY2NGNiM2ZkZDFkNzMyYzhiZDA3YjUwNTUwMWE1ODMzMGYyNmNiYzUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0b1c6ec8e35140b4b6db0596f876d97c",
+      "statement": "The typed-chat fallback decodes a complete WAV base64 buffer with decodeAudioData on the same context, with the session epoch preventing playback after a lock.",
+      "evidence": [
+        {
+          "resource": "repo://src/App.tsx#L577-L611",
+          "version": "repo-lines-v1:sha256:ca0123e81c879eef5d2a684e99de9772c44582ea6737194579985aeec3850757:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNTA1NmE3NWY2ZTdiZmYxMmI0ZGMzMTRkNmE0MTg5MDUyODQ3YjU4ZTQxZTY0M2ViNTM0OGFjN2JlZjZhNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyNjc1YTU0OGM1NzRiNjk5MGU0NzY0ODg4MGUzYWRjYWJhMjVhYjMyNDA1YzMwZTk2M2ZlMzdmNzk0NzU1NzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlMTVkNzNkMjE0MDVjYzJlZjM4ZGE1ZTIwNjUxM2FjYTQzZDdhNDE2OWVjNWUyNGExZjRmMTlhZjQ3MTY0NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQwZjBlODUxOGZlZGEyZDdkM2I5MmEwNjY4YTJmMzM3OTU1N2ViOWUzMjM1ZWI1M2ZlYTEyODg4NTczNjU0YjcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cb53e1964b22476a810b8a7d3ca26144",
+      "statement": "AvatarStage's 145 ms loop reads analyser time-domain RMS and maps it through selectAvatarFrame with thresholds 0.018, 0.055, and 0.11, feeding choppy flipbook visemes and mic-driven listening.",
+      "evidence": [
+        {
+          "resource": "repo://src/components/AvatarStage.tsx#L112-L145",
+          "version": "repo-lines-v1:sha256:bf312427d59a3750d8e892cfb38388500ff725bf087d3dfd0b75a49387c98fe0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwNmZmNjc2ZmYzNTU4N2JmOTQ3ODc0NjNlOTA1MDAzN2E5OTNmMGU0YzBiZjg3MzAwNTc0MjAzMWI4MDkwZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4N2M3NjNlZTRiNGJiMzg5MjI0ZTVkM2ExNWYzZDY5YWU2NDEyZGEzYmYyOTQyM2I4NTYwNDcxNjYyMzQ3MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjYzVlZTk1MjQ5OTg3ZjU1NmI5NjYyZjhiZDY2MjI2ODA1ZmU2OWMyMmRkMWRmZDYwOTkyZTdmY2M5NWE5MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4NmY0NTljOTEwODk3ZjNlMWJhNzI0YjhjMzA4MTY1MjIyMDMxZTA4NjcyNDZlYzY4MThhOTVkZTFhM2QyZmUifQ"
+        },
+        {
+          "resource": "repo://src/components/AvatarStage.tsx#L275-L310",
+          "version": "repo-lines-v1:sha256:862c225540ac93f549d638c460b198d1627735bc08bfca28e4b1d063f06c5aac:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwNDFmMzY1YzFmMTVjNjAyMTYwOGZiMTY4ZTRmZTE1Y2VlY2JhZGI1ODBiZTgyM2ZjZDYyMWE1M2JmNjIwZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyODE3NTM2NzJkYzkyYjlhMjVlOGYxZDM5MTI2ZmJjMjJhM2Y3NGRmMzIyNjRhYWNhMjY0OTRkMmE0ZjQwNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyODY5M2ZmZTU5NWUxZmYxNDBiZmFmNWJmODg4ZDg2MTMyZmFiYWU2MzhmMzc0Y2FmZDEwMTk0NWE2ZjFkOGEifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:57:24.062Z"
+    "at": "2026-12-11T01:27:05.040Z"
   }
 }

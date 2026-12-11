@@ -1,64 +1,118 @@
 ---
-type: operations-reference
-title: Build and run
-description: Bun scripts, dev versus production serving, lint limits, and the operator-owned deployment boundary for Flo AI Assistant.
-tags: [operations, build, bun, vite, deployment-boundary]
+type: operations
+title: Build, run, and operate
+description: The local and Docker build paths, one-container Compose runtime behind the existing Caddy, CI gates, the scheduled OpenWiki update pull request, the 15-day retention sweep and -telemetry-report, and the Phase 16 live acceptance checklist.
+tags: [operations, docker, caddy, ci, github-actions, openwiki, telemetry, retention, deployment, acceptance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:57:24.062Z
+    at: 2026-12-11T01:27:05.040Z
 sources:
-  - id: openwiki-source-8037e2358a2c4f9b2c722a11
-    resource: repo://AGENTS.md
+  - id: openwiki-source-164e2da859b5277df81c7d94
+    resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-6d4b4e707b8d60b6ccfa3425
+    resource: repo://.github/workflows/openwiki-update.yml
+  - id: openwiki-source-273266bbe8a17b686b95bc7c
+    resource: repo://cmd/flo/main.go
+  - id: openwiki-source-e201e686a785f09b6d899f0b
+    resource: repo://compose.yaml
+  - id: openwiki-source-bb1ebe868e35e9e500714501
+    resource: repo://Dockerfile
+  - id: openwiki-source-d61fb9a5a24e8bea35d5c6c3
+    resource: repo://internal/store/sqlite.go
+  - id: openwiki-source-d3028a926ed36b2418bd0b45
+    resource: repo://internal/telemetry/report.go
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
     resource: repo://package.json
   - id: openwiki-source-e34613b7394725b70872f758
     resource: repo://PROJECT-ROADMAP.md
-  - id: openwiki-source-23775c3de52f3ab95a13cb8b
-    resource: repo://README.md
-  - id: openwiki-source-af559fee7f56cc7abf2bba79
-    resource: repo://server.ts
-  - id: openwiki-source-5e1b077422a94ae165e88e4e
-    resource: repo://vite.config.ts
-generated: { by: "pi", at: "2026-12-02T12:57:24.062Z" }
+generated: { by: "pi", at: "2026-12-11T01:27:05.040Z" }
 ---
 
-# Build and run
+# Build, run, and operate
 
-Requirements: Bun for package management/scripts, Node 20+ for the production server bundle, and a Gemini API key with access to the configured Live, text, and TTS models [repo://README.md#L15-L19].
+Flo ships as one Go binary in one container serving the Vite bundle from `/app/dist`
+and SQLite from `/data`. The home's existing Caddy owns `*.home` ingress; Flo
+never adds a second proxy.
 
-## Scripts
+## Local gates
 
-| Script | Command | Effect |
-|--------|---------|--------|
-| `bun run dev` | `tsx server.ts` | Express with Vite middleware; HMR unless `DISABLE_HMR=true` |
-| `bun run build` | `vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs` | Static assets plus bundled server |
-| `bun run start` | `node dist/server.cjs` | Production serving of `dist/` |
-| `bun run clean` | `rm -rf dist server.js` | Remove build output |
-| `bun run lint` | `tsc --noEmit` | TypeScript type check only |
+The routine check set is `bun install`, `bun run lint` (TypeScript type-checking
+only — there is no ESLint/Prettier config), `bun run build`, `go test ./...`,
+`go vet ./...`, `gofmt -l ./cmd ./internal`, and `go build ./cmd/flo` with
+`CGO_ENABLED=1` for `mattn/go-sqlite3` [repo://package.json#L6-L12,
+repo://.github/workflows/ci.yml#L29-L50].
 
-These commands are defined verbatim in `package.json` [repo://package.json#L6-L12]. `bun run lint` is **not** style linting: there is no ESLint or Prettier configuration, and AGENTS.md explicitly forbids claiming style enforcement [repo://AGENTS.md#L27-L33, repo://README.md#L41-L42].
+## CI
 
-## Development flow
+`.github/workflows/ci.yml` runs three jobs on every push to `main` and every pull
+request with pinned action SHAs: frontend (Bun 1.2.23, frozen lockfile, lint,
+build, upload `dist/`), backend (Go 1.24, `gcc`/`libc6-dev`, gofmt check, vet,
+test, build), and image (Buildx build with `push: false`). The image job needs
+both other jobs, so a broken frontend or test stops it
+[repo://.github/workflows/ci.yml#L1-L63].
 
-```sh
-bun install
-cp .env.example .env   # set GEMINI_API_KEY for local use
-bun run dev
-```
+## Container and Compose
 
-The app listens on `http://localhost:3000`; in dev it installs Vite's SPA middleware (`createViteServer({ server: { middlewareMode: true }, appType: "spa" })`) instead of static files [repo://AGENTS.md#L37-L42, repo://server.ts#L273-L278]. `DISABLE_HMR=true` turns off HMR and file watching to reduce flicker/CPU during agent edits [repo://vite.config.ts#L13-L21].
+The `Dockerfile` is three stages: `oven/bun:1.2-alpine` builds `dist/` from a
+frozen lockfile; `golang:1.24-bookworm` builds the CGO binary with `-trimpath`;
+`debian:bookworm-slim` copies binary and bundle, creates an unprivileged `flo`
+user, defaults `FLO_ADDR=:3000`, `FLO_DB_PATH=/data/flo.sqlite`,
+`FLO_WEB_DIR=/app/dist`, declares `VOLUME ["/data"]`, and healthchecks with
+`/app/flo -healthcheck` [repo://Dockerfile#L1-L40].
 
-## Production flow
+`compose.yaml` runs a single `flo` service, `env_file: .env`, `restart:
+unless-stopped`, a 20 s stop grace period, the `flo-data:/data` volume, a
+`FLO_BIND_IP:3000` port binding, and JSON log rotation capped at 10 MB × 3
+[repo://compose.yaml#L20-L51]. `GEMINI_API_KEY` is mandatory; `FLO_DATA_KEY` must
+be present or the app refuses to start, and losing it makes encrypted credentials
+unreadable [repo://compose.yaml#L1-L8].
 
-`bun run build` produces Vite static output plus `dist/server.cjs`; `bun run start` runs that bundle with `NODE_ENV=production` [repo://README.md#L39-L40, repo://package.json#L8-L9]. The server then serves `dist/` with `express.static` and an SPA fallback to `dist/index.html` [repo://server.ts#L279-L285]. In AI Studio, secrets and `APP_URL` are injected automatically instead of a local `.env` [repo://AGENTS.md#L44-L45].
+Because Caddy terminates HTTP on another LXC, set `FLO_TRUSTED_PROXIES` to the
+address Caddy connects from; otherwise every request reports the proxy IP and
+the per-IP PIN bucket counts the whole household together, and startup logs a
+warning when `FLO_SECURE_COOKIES=true` with the value empty
+[repo://compose.yaml#L1-L18].
 
-## Verification baseline and deployment boundary
+## OpenWiki updates
 
-There are no tests yet; Phase 1 of the roadmap requires `bun run lint` and `bun run build` to pass (or failures to be documented with exact output) before operability hardening [repo://PROJECT-ROADMAP.md#L9-L17, repo://PROJECT-ROADMAP.md#L24-L29].
+`.github/workflows/openwiki-update.yml` runs daily at 08:00 UTC and by manual
+dispatch. It checks out full history so `openwiki code --update` can diff against
+the last documented commit, installs `openwiki@0.9.0` with Node 22, runs with
+`continue-on-error: true`, removes transient `openwiki/.run.json`, opens a
+`openwiki/update` pull request containing `openwiki/`, `AGENTS.md`, and the
+workflow file, and only then fails the run if the update failed — a partial
+update stays mergeable so the next run diffs from it
+[repo://.github/workflows/openwiki-update.yml#L1-L76].
 
-This repository intentionally contains no Dockerfile, `.dockerignore`, compose file, CI workflow, Helm chart, Kubernetes manifest, or cloud deploy config. The operator owns that layer as a DevOps training exercise; agents must stop and ask before adding such files [repo://README.md#L66-L68, repo://PROJECT-ROADMAP.md#L17-L17, repo://PROJECT-ROADMAP.md#L50-L54, repo://PROJECT-ROADMAP.md#L84-L84].
+## Telemetry and retention
+
+Usage events stay on box in SQLite. Recording runs on one background goroutine
+and is best-effort: a full queue drops events rather than delaying a reply
+[repo://cmd/flo/main.go#L235-L250]. The retention sweep deletes conversation,
+message, tool-audit, and usage rows before the calendar-anchored 15-day cutoff;
+it is started only when `FLO_RETENTION_INTERVAL` is positive (`0` disables it,
+a negative or unparseable value fails startup)
+[repo://internal/store/sqlite.go#L630-L640,
+repo://cmd/flo/main.go#L483-L500]. `-telemetry-report N` prints the same table as
+`GET /api/telemetry/summary?days=N` from an offline copy of the database
+[repo://cmd/flo/main.go#L72-L80,
+repo://internal/telemetry/report.go#L12-L20].
+
+## Phase 16 live acceptance
+
+The code gates are green; the live exit gate is still open (deferred to
+2026-12-12). The operator runs, in order: fix Soulbeet's `SECRET_KEY` and default
+`admin` password until `curl -i https://music.home/mcp` stops returning
+`503 mcp_unavailable`; set `FLO_SOULBEET_MCP_URL`, `FLO_NAVIDROME_USER`, and
+`FLO_NAVIDROME_PASSWORD` and restart the container; connect from the owner
+settings drawer (`[ música ]` → ligar, consent on music.home, card reads
+`ligado`); then on the Surface exercise search, remote playback with seeking, a
+guest session with no `soulbeet.*` tool, `/live` declaring only reads, and a
+stopped Soulbeet producing a readable error. No token may appear in a log, a
+`ToolResult`, or `/api/mcp/status`
+[repo://PROJECT-ROADMAP.md#L115-L137].
 
 ## Related pages
 
-- [Configuration and secrets](../configuration/environment.md)
-- [Architecture overview](../architecture/overview.md)
+- [Configuration and environment](../configuration/environment.md)
+- [Music library and playback](../backend/music.md)

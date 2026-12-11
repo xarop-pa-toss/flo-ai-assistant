@@ -1,74 +1,100 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:21f801efdc375b7623540c6d5679e021149443a0224b672c9cf60304d19b4219",
+  "pageVersion": "sha256:4247f4f6f80dcacaec52bcd6b8ee22317822a2bd16c00bc1c6a57496f5837bf0",
   "claims": [
     {
-      "id": "claim_60d610d7eabe4e798353a22dd47117ba",
-      "statement": "Bun scripts are dev=tsx server.ts, build=vite build plus esbuild bundle to dist/server.cjs, start=node dist/server.cjs, clean=rm -rf dist server.js, and lint=tsc --noEmit.",
+      "id": "claim_21191dd21f0a4a2da51a1b055ea895a7",
+      "statement": "The local gate set is bun install, bun run lint (type-check only), bun run build, go test ./..., go vet ./..., gofmt -l, and a CGO-enabled go build ./cmd/flo.",
       "evidence": [
+        {
+          "resource": "repo://.github/workflows/ci.yml#L29-L50",
+          "version": "repo-lines-v1:sha256:6b2664fdf35a5cd625054e86d1b04954612f413fe008981b9263b853aa4e7541:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzY2Y0OTA4MzUzY2VhMzhlNTk5ODFmNDlmMGIzNTQyMWZlMjNkYzYwMjhmNDJiZGVhMjU4MjIwNjIxMTg1ZDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwZWI0OGNmZTc2MGQxZTVmNDcyYjc0OGI4Njk4OWFhN2RhZmVlMTQzNjEzN2Y3YTI1OWMxM2RkMWY0MTI0NTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2N2IxMGM3NWI0Y2VhYjI2ZjM2MjkyZDNhODdiYzRiMGVkN2Y3NmYwOTg2NTMyY2VmM2M0YWFkOWM5MGNiNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1MDhlZjJlZWFhNTM3ZjllNTFlMThlMTAzZGMzZTkyZmY1YTAxYzM5YTBjYjgyZmZlYTMzMjQzYjViOTJiYjUifQ"
+        },
         {
           "resource": "repo://package.json#L6-L12",
-          "version": "repo-lines-v1:sha256:62a2563656983cc8dd0f2ac516924cf16f7e5a6c5f85354304a2876ee62b7901:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E2M2JmMDk0ZjUzYTg5MTIzMjc5MjRlMjllMTE5MzIzYjJjOTU5YWNjMDEzMmZhZmEyNzE1MmI1YmQ5Zjg2NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2UyNzVkNTlkMzNlZGU1ODNmZDYwZmZlMTFjYmNkYmQ2YzY4MjI4YWE1MzY0NTcxZjFhMTE1NjViMjcxZTBhNyJ9"
+          "version": "repo-lines-v1:sha256:43898a699ccbbb91ce852c23f9b9a612ca903117afee5ce55749780d082096ac:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ1Y2QyZmI0ZjNkZjg4NDUxNTI1NWIzOTUyM2YyZjhiNTQ3MmJlZWE5ZjU2NmZmY2EyMDRkYjgwMjU2MTA0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2E2M2JmMDk0ZjUzYTg5MTIzMjc5MjRlMjllMTE5MzIzYjJjOTU5YWNjMDEzMmZhZmEyNzE1MmI1YmQ5Zjg2NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzAyMTYzYWU4NTAyNjMzYjY3ZjBlZGIwOGRiZTkzMGRiNWUwNWMwNDgyMzNhMzhkNmY0ZmQzYjA3NTcyZmI3ZiJ9"
         }
       ]
     },
     {
-      "id": "claim_12a2a63c9692489ebbcbd6d729d9705a",
-      "statement": "bun run lint is type-checking only; there is no ESLint or Prettier configuration and agents must not claim style linting.",
+      "id": "claim_eec63de710cb484eab970db0576fcb4d",
+      "statement": "CI runs pinned-action frontend (Bun 1.2.23 frozen lockfile, lint, build, artifact), backend (Go 1.24 with gcc, gofmt, vet, test, build), and image (Buildx, push false) jobs, with the image job depending on both.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L27-L33",
-          "version": "repo-lines-v1:sha256:1c581c4f9c382730a560d7b757a25c1c953e3de5eb7c16fdade848b9f9acfc45:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjQwY2JiNmU1MGRmYWU1MjY5MDQzYTI5Njg2ZjAwN2E0MTU3MzJiNGNlMGNkNTRhZGZiODJjY2RjMThkODUwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2QxOGVlMmFkNDM2NTA4ZmIwZDZiMWNkNzY1NjUyNjZkYmIwMDE1MDgzNDEyOWM4NGYzMDBlZTIxZGI5Yjg0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTdmYzQ1Mjg3ZjcwYmI1NWNkNTA0ZjUxYWE1ODIxOGVhNTBjNzkwZGU4NmFjNGEzZmE3MDlhN2QzODg3YmZmZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTVjMDllOTY1MjdjZTdkMDI5ZWNjZmIyMGMyNWM3OWYxMDUwNmU0YjY4YWI5NzkyMDIxNWMzMDI5YzI2NTNjNCJ9"
-        },
-        {
-          "resource": "repo://PROJECT-ROADMAP.md#L86-L86",
-          "version": "repo-lines-v1:sha256:0184cc5e2736133e78ad7afba3fea138e5efb94a2afc9d7ee2a160245575af39:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDE4NGNjNWUyNzM2MTMzZTc4YWQ3YWZiYTNmZWExMzhlNWVmYjk0YTJhZmM5ZDdlZTJhMTYwMjQ1NTc1YWYzOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDE4NGNjNWUyNzM2MTMzZTc4YWQ3YWZiYTNmZWExMzhlNWVmYjk0YTJhZmM5ZDdlZTJhMTYwMjQ1NTc1YWYzOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjY1MjJhNDgxMjg3ODM1MzI5YWZkNDEyNTU5YWU3MTlmNmI1ODk2MTVlN2E3NGQ1ZWQ5MDE2ZTk5NzBkNjBiNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzM5NmM3NmMwYjhmZmZiMjM1OWE3NWFiZmU3NWJmZjM0NTVhMTM0ZWRkYjMwZjA5OTM2NjU4YWU4MTRhZDBkOCJ9"
-        },
-        {
-          "resource": "repo://README.md#L41-L42",
-          "version": "repo-lines-v1:sha256:0751088b8e0168995736b266a4e0c7af9aa1b6782cb48dead1c4c45593cce28b:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDdlMDBkY2NjYzhjM2QzZmNhY2Y3ODVmNDI2ZWYyMmIzMjFjOTFlOTU2ZDg0NTViMmFlMmQzNDJkMmQxMTRlYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWJlZTY5YWUwOTFhNGM0MzczNWIwZTk1MzZiYWRmZmIwYTQ1MmJmMDI3MmRmZTY2MTRjZjlmOTNiYzk3OGJhYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWMzMTY2NGNmM2NjZmUzZTc2OGMxYWU0ODMxMDk0N2QzMTljOWQxYjk3OGY2MTA1YjU5ZTRkOTNiODY4NDU5NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNTdkN2FmMzgwYzBkNmU2OGI3ZjRhOWFlYzVjMzA5M2QzMTc5YWQ2M2RkZDNiZDJiYTE1M2JlNmEwMTBlNjI2MyJ9"
+          "resource": "repo://.github/workflows/ci.yml#L1-L63",
+          "version": "repo-lines-v1:sha256:9bd2f2c1c5caf1afd684a1cf5cd13ba9605e7f7a65d017fd66e21b5f79994f1a:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmMmUwZTQ2MDc1MDc2ZWVhYjc0MWU4ODZjMWNmYzYxYmJlZWFlZjI4NjViZTA2MzhiZjM3MzE1YWFhOGI2ZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYwMzY5Mjk5M2NjY2YyMDkwOGMyZWM5NWVlMTIxYWE3ZGRjZDE2NjEzYTkxYjQ2MGQzN2MwOGY4OTVmZmFhOTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
     {
-      "id": "claim_9a55078178c74edab5be162a78b9c35a",
-      "statement": "Development uses Vite middleware on port 3000 with HMR/file watching controlled by DISABLE_HMR, while production serves dist/ statically with an SPA fallback after the build.",
+      "id": "claim_4269c5df745b471f8313529768110df1",
+      "statement": "The multi-stage Dockerfile builds dist/ with Bun, builds the CGO binary with Go, and ships it on debian-slim as an unprivileged flo user with /data volume, port 3000, and a -healthcheck healthcheck.",
       "evidence": [
         {
-          "resource": "repo://README.md#L37-L40",
-          "version": "repo-lines-v1:sha256:772868ed8f70d24174578d50006f8f4ccab41ace64a46b3a97b7ae6b625dd249:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VlODE3MmQyZjFkZmNjMTdiNDBjZjhmMjE2Y2M1NWY0NmVmZDAyMzAyNGNmYTM2ZGI4NWI4NWI1MGI2YzQzMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGU5NjIyMmY5ZmU4NTczYWM1MjYwMmM1MDNmNjYyMGUyNmM1MzQ1YjEzYjIzYmJmYTY5Y2QyMGI1ZWE3ZDY2YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzhlMGI0YTBiZWJiMGE0MzBmYzRiM2FkZWYzNGI2MGI2YTlmOGQ3ZGFjMDg2YmJlODFjMGUzZjlhNDk5YjFkZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjg2YTQ1MzhlNDA4YTc5NGFhMGIxYTdmOWEwNjhhNDliYTdjNGIxNjM4YmMyNmQwNjQzOGU0Y2JjOTQ3NTIzNyJ9"
-        },
-        {
-          "resource": "repo://server.ts#L273-L285",
-          "version": "repo-lines-v1:sha256:dd008d01b72ca8de6ee69eaa0141b0ce4bce4f4fc41e1b9cbcf93ab3d8a7e829:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1MDllMGUzNzEwMTIzNmYxYjU5ODJjZDI4OTg5MDcwNjM2MjM3MTRlYjgzYzQzYzgyYTNhOWRjOGFkNjJmMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxNjQ4YmMyYWEyODlkNmM2YzcwZmQ2ZjIxMmY1OGQwMDU5YmYzMjUzMWU0YTQ1M2RlNzc2NjMyOTZmZDE1MzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1OGNjMmQzZmY4ZTM2M2NjMjFmNmIxZGViM2U4YTAzMWYxY2IxZmE4OTEwNTVkYmFiZjYyMTc0OGE0MTEyMTAifQ"
-        },
-        {
-          "resource": "repo://vite.config.ts#L13-L21",
-          "version": "repo-lines-v1:sha256:1c4e1b8ddbcf2072121616e8399bef63560f8bffcae55618ab54bec9ed1c3def:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWYwY2RiOTcyYTdiZmI3ZWQyNDZmOWZmNjcyMzg1ZTU1ZjQ5NjhmYzExMDQzZGM1YjY4NGQ1MWRmYTMxZGJjYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDJhMmNiMjVhMTIyYjQ0MjIxYTYyMzRlYzY2MGE3YjVmYjdmOWJkZTdiM2I5ZTJiM2M1NTlhMGQ5NmZhYzczOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWNhZDkwM2UxY2I3Y2NlNGY2ZTliNDU0NWFmNjg2ZjhjZWE1MjgxMWJkYjJkNzljNTFkNmI2YTQ4ZTc3ZDI3OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiJ9"
+          "resource": "repo://Dockerfile#L1-L40",
+          "version": "repo-lines-v1:sha256:dd2c1d9c91c52b873b8f6bec1bfd69ad5e6831d74041aae330024f90c2d42a70:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImViOTdlMDRjOTBkMjExZmNiZDFhNzUzNGVkM2QyMjZkNmY5YjMyYjBhMzViZWM3MWM4ZTRlMGIzOTViNzcwNDciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3YzU4ZTEwNmI5YzRjYjg2M2RjOTg4ZDM4ZDg4NzJmYzQwNDRkMjU5NGVmZThlMmE3MDMzMWJkZGM1YjM1YzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY4ZTllODY1ZmYxNDFlMDE4OGUwZDBhNzY1MzIxODc4ZWYxN2QyNjY5YjFiNWYwOWU3NzUxNGIxYTk0Y2UxNTcifQ"
         }
       ]
     },
     {
-      "id": "claim_8e58cc721b7d4697a86f13055136d3e7",
-      "statement": "Dockerfiles, compose files, CI workflows, Helm/Kubernetes manifests, and cloud deploy configs are deliberately absent and operator-owned; agents must stop and ask before adding them.",
+      "id": "claim_07bb883032dd4acea1ef1a6bc01322f4",
+      "statement": "Compose runs one flo service with env_file .env, restart unless-stopped, a 20 s stop grace period, the flo-data volume, FLO_BIND_IP:3000, and log rotation; Caddy terminates HTTP, so FLO_TRUSTED_PROXIES must name the Caddy address or the per-IP PIN bucket becomes household-global.",
       "evidence": [
         {
-          "resource": "repo://PROJECT-ROADMAP.md#L17-L17",
-          "version": "repo-lines-v1:sha256:4b0ef094b0535b8f90514db1ded946acfc4f9508a4fd08ac442a95b63744315f:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGIwZWYwOTRiMDUzNWI4ZjkwNTE0ZGIxZGVkOTQ2YWNmYzRmOTUwOGE0ZmQwOGFjNDQyYTk1YjYzNzQ0MzE1ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGIwZWYwOTRiMDUzNWI4ZjkwNTE0ZGIxZGVkOTQ2YWNmYzRmOTUwOGE0ZmQwOGFjNDQyYTk1YjYzNzQ0MzE1ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOGRiNTA4MGVmMDVhZjgyMzZiMDE5YzgzMjY0Yjk3Mzk4OThlYWFmMmE3OGM1NzA0MGIyNWJmN2Y0MjQ1ZjdlYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWQzMWMzN2IyOTgzYzNkNjc4NWNhN2FiYTg3YjA3N2YzMjQzMDE2YzVhMjhjYWU0NmQ4OGVlYjhjYjc1OWM1YiJ9"
+          "resource": "repo://compose.yaml#L1-L18",
+          "version": "repo-lines-v1:sha256:4eef3a628340fd25af1fead046a095c1f05e6b991adf7b0b010eb7071fb34fa0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhOTdlN2ZmNzA5YTAyNDAxNzRjZWVlNjM5ZGRhMDFkNTExYTMyYWQ5ZGU0MjUwNmQxNGJhYzM3MjAxOThiYjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ODVkYjg3YzQ1NmU5YmMxZDI4N2NkOTM4NmYwOTRlZmEwM2ViYjNkMjZmN2I2ZmQ4NjAwMDUxZWUxZGM2ZDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdjMGI2NDZjOGEyODAyOGYyMmE4OTdjMmFkYzAyNjNmYTZjYjQ0ZTlmODczMzBmMjNjYmVkNWEwMmE1OWM5OGYifQ"
         },
         {
-          "resource": "repo://PROJECT-ROADMAP.md#L50-L54",
-          "version": "repo-lines-v1:sha256:092ac6d7fdf3291887f3ca4a5e55474ddc8933a590d3af2bcfe99430691bc65c:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWI3M2JjMjdkZDAwNzA0NGYyM2ZlM2MwYWQ1YjUyZDdjYjJjYzViZmQzNGFmYTQzZTE0MjgxOGQ0YThhYjM3OCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjg2NTQ0NmYwYWI0ZjM3MzcxNzEyMGM3ODAwY2ZjZTI2MzU5YzNlNzQxMTEyYmM4ZWIzZDNjNTVlZDdmMjBiNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjhhODhmMjNlMDdlODhjNGEyMGU2ZmMxZDgxYjMxZjA1OGQwODEwNGQzYjdmZDBiNjFmOTE1OWRkMzYzYzI2NyJ9"
+          "resource": "repo://compose.yaml#L20-L51",
+          "version": "repo-lines-v1:sha256:cd8e8cfd7e5329d7d9df5dc2f643f826de8e86011fd66ef0ceceba386e3dc5bb:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzNmY2NkYzk5ZWE4MzU5NjdjN2RlZTdlZmJlZDFmM2NhODcyNjBkOTI5MzE4NTBmZGQ2NmRhOGNiMTJmMWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1MjNhYTNiNzAwYjJjOTMzYTQ2OWM1MTJjODlhZmFlNmU0Yjk1MWVhMzM1NWM2NzIyNTk3OWQ3YWY0NGNkOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwYjIyNmYxOTNjY2U5OGNjNDZkN2U4ZGFiZGNlNzcxNzM1Y2VmYTE1MTlkNTljZGJlNjFhOWVlYjM1ZDlmZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b118d07a958a4ddc88cd91f9d7016cac",
+      "statement": "The OpenWiki workflow runs daily at 08:00 UTC and by dispatch, checks out full history, installs openwiki with Node 22, tolerates update failure while creating an openwiki/update pull request from completed pages, then propagates the failure.",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/openwiki-update.yml#L1-L76",
+          "version": "repo-lines-v1:sha256:ce0ec0a1b95f95c9e4da91118422c7b2b7fe5de753c593a00032a79e1557e678:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MDI3ODdhZjZkY2MwODM0ZGUxMjFjYmIxY2I5NWY5NDU5YjcyMWVhYjAzNDlmMTA1MDFiOTk2YzFjNzdmZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZTJlZGE4ZWJkNDdkY2Q4YjZhOGIxYTc2MThkYzU4NjQ0M2Q4OGFkZjMwZDcwNWE2ZmE4MGIwNDQwMGU4MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3MzFjZTI4NjBiM2Y4ZmI5ZWViNGI4ZTM0ZjBmZGQ4Yzc0N2M4MmU5MDc4ZGVmYzI1OTFiNjFkYjEwNWIwYjcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a29b5a14ddd14e05a611363f5afba2d2",
+      "statement": "Telemetry recording is best-effort on one background goroutine; the calendar-anchored 15-day sweep runs only when FLO_RETENTION_INTERVAL is positive (0 disables, invalid fails startup), and -telemetry-report N prints the same table as the summary API from an offline database copy.",
+      "evidence": [
+        {
+          "resource": "repo://cmd/flo/main.go#L235-L250",
+          "version": "repo-lines-v1:sha256:48f230b9cdc644624da7f36e62a79c73927074e07ca9b9ff4d28a3f27f4411bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZDNmYTdhMWVhYmM2MDZhZTI3OWQ1Yzc5NzRlNzBkZmVhMzdiN2IzMTQ4OWUxMDVlNWZhZjFkMzA0NWEyMjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhNWZlODk0OTU4NTM2ZGNlMTYwZDBlYTMxYjFjY2NhOGZiNDJmMTU2ODg2ZjkzMTVmYTI4MzgwMDVjOGM5ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhNmJkODNlMmEwNjE2ZTI4YzdmNmY0NzA2ZmY2NzJjMDI4MWRiZjRhOGQwOTFlOWY5NWE1NzE1NDhjOTA5MTAifQ"
         },
         {
-          "resource": "repo://README.md#L66-L68",
-          "version": "repo-lines-v1:sha256:d583a46db0e0f5002a12a033d680684e4cd3b3d5864fc11b51ab47ee813e1d1b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDAyZTJiMzIyZGYxOTNjMTM3ZmU1MGVkNDQ2ZWM3NDZkZWFjZjU4OGM5N2IzNzQwMmRhYTM2MmE4YjNiOWVkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmE3Mzk0MjJjZGJjYjcwYzZiMDVkMDViMWIxYTU5NzBkYzU0ZmNiNTMzNWJmYzIxMjZiMGI1NzRhNTU1MWUxZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjQwODkzYTY0ZjRiZjYxMjljOWU1MWE4NDMwMDY1MWMwNTRlOWJjNDFhMGQ5YWMyZDE2ZjEzZmFkNmJkMDg0YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDk0NmI1MWI4NmE3ZTg4ZDA2ZDlkY2YwODA4OWFjYjZhYTg0NDYwNTA4ZTI4ODliMzU3YmYwNDY1ODdiMTFjMiJ9"
+          "resource": "repo://cmd/flo/main.go#L483-L500",
+          "version": "repo-lines-v1:sha256:fc8afa89156b0d6079dd8d69ae576c0158c88518475ce0b5a2bb782fd0cd03c6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyNTE0OTIzNzY3OWM4NjVkZDE0NTA3M2M2ZWE4ODQ4NzE5OTI3YmZiOWIxNjA5MDdkZDQ1MDFmNDBhMTkyZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzZTQ1NDVlY2ZlZjI1NThhYzE0Y2U0NzNmYzYyZDJhOGMzZDIwY2M2ZmE5MDdlZGRjZmU1NDc1Y2JiZGM4ZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3ZDI0MTkwYTBmZTJmMmMwZmU1ZWJmMWIzMmQwYTdmN2M5MWVlYjcxNmVmNWE0ZGFiN2Y5MDQyNjhkZjRmNjQifQ"
+        },
+        {
+          "resource": "repo://internal/store/sqlite.go#L634-L700",
+          "version": "repo-lines-v1:sha256:ab9c5157040a6276d19dc29f0330f9f9c87f17c335989e4121dc60282e1aad20:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3NDhjY2RiNDQwNWI2ZTRhZmQxNDJlYmEyNTk1NDljYjdlYjBjZjEzODRmODdiYmY2NmFlMTM5MmRlYTFhNDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzA3NmM1NGU4M2VkMDhjNmY5OWU1YmJiOTgxNjZmNmRiOGI1MTY1NDVlNjdkOGM4NjIxOGY2NDUwYjc5YzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxYjg3Yzk3MmNjMDk4NzllMzYyMDkxZWY1NDY0MTU0NjFkMjgyM2EwMjEyMmM0MmZlNmVhMzg1NjhhNzA4NzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiMmYwMWYwMWM2OTc0YjI3YTJlZDFkZDVkYTllN2M1YTlmYTgxNTE3YzlmNDUzNTRmYmI4MzgxZTc4ZWNkYzgifQ"
+        },
+        {
+          "resource": "repo://internal/telemetry/report.go#L15-L40",
+          "version": "repo-lines-v1:sha256:b83072f55f53084144c31dd02d600f581db70e5122846cb7780e2386415ef2a3:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBmZjVmNzY1NWE3NDI2NjA1ZWY5YzMxN2M1YjFjNzJkM2I2N2ZkNDY4NDIyZmY1YTlmMWJhMzE1MjE5N2Y5ZDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjMTE2ZTFkYWExZGQ4NmFmNjE1MDU3MmJmZmUzZGQ2NzZkZGFlMjljMWJmNjE5ZDQxY2NkZDU2NjBjNzkwOWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2MWFkNGM1MTgwODgxMzk5NTE2N2NmZDZmNzRmOTFmODVjZTc3OGYyZDFiMmY5ZGM3OGQzYmFiNjU3Y2FjNDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjMmRhOTliOTQ5YzJiNTVkZjQ5ZDk4MzZmNGFhMWZiY2RjZjRiYWFhNWRkMzNkNTU2NWExYjBkZDA4NjRjNjcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d32ff24b7e564525bb2864e4b18ac482",
+      "statement": "The Phase 16 live acceptance checklist requires fixing Soulbeet's SECRET_KEY and admin password, setting the MCP and Navidrome credentials and restarting, connecting from the settings drawer, then verifying search, remote playback with seeking, guest exclusion, read-only /live declarations, readable failure on a stopped Soulbeet, and no token leakage.",
+      "evidence": [
+        {
+          "resource": "repo://PROJECT-ROADMAP.md#L115-L137",
+          "version": "repo-lines-v1:sha256:9a132ce472b6ce79951e3b85203a56e824680c995abbc68b05edd6eace4dbd7b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4Y2RkMjM4NjY1YWE1MjhhMjhjN2M2YTFjN2JhODQ0YWEzZWFjZTMwZmQ3MDY1ODUyNzI3YjVhYTU1N2MxZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0OTJlMjkzNTE0Mzc5NDExYTliYzA3NTRlZmMyYTZiZjgxYzQ2OWU4MDMzOWJkMzA2MzdlNjBlNTAxZGIxMTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkMmU1MmJlYTdkNDA5ODZiNGE0MjM2NGMyZDNlODc1YmY0YWY0OGQyZjljM2UwMTBmMDA1OGNhMjI3NTYzYWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3YTM2OTMwMTRiZDQzYjliNWQ2OTM5MDBiZjk1NThlNjRiNWQ3ZTE3MTE4YTlkYmYyYzE5ZmI2OTA2ZTIwYjUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:57:24.062Z"
+    "at": "2026-12-11T01:27:05.040Z"
   }
 }

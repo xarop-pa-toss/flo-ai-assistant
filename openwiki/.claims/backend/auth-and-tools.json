@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:ee464f4c28452d9dabf51386bc1fac57b872ef8e611929d124eb5c32dbd8a2db",
+  "claims": [
+    {
+      "id": "claim_bc59f7e4aa824613a155e27abbf4a501",
+      "statement": "AuthSession carries user id, role, device id, mode, expiry, and the private-authorization timestamp; AllowsAt admits only owner and wife roles and requires a private authorization with an unexpired session, while CanResume reuses a session only for the same recognized person. Recognition alone never authorizes.",
+      "evidence": [
+        {
+          "resource": "repo://internal/auth/session.go#L22-L45",
+          "version": "repo-lines-v1:sha256:26471e9a814bb479218da7a9d3b5f5900908abc3e1a977131a816a9b2bfabdcf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4ODJjYTc5ZmZhOGZkM2NhNmZhYjIzYTdhNzUxODcxYWNhZDU3YTRlMjZhMjNlYmRhYzE5MGU5ODE1YTI0NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzOWFmMmYzNjczNDZiOWQ1NjJkNThhYmVjYzU0NzJiN2NiNzhkYWNkNjI4NTI1ZDlkMjgyMDg5YjgwZGI2NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiMTc1ZDIwNWY5NjgxOGUyYTU3ZDFiZjE0N2UwYTE0OWIzZGE5YTQyNjQxNGRkOTk2N2E0NGI1MTc4MTcwZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0YzNkNmIyY2U5NjgwMmQ0M2ZhOWEyM2EyMTIzM2RlMmNkZWQ1MzgzNTkzMmIzYmNjYjhhYjY1MDA1MjExZjkifQ"
+        },
+        {
+          "resource": "repo://internal/auth/session.go#L53-L72",
+          "version": "repo-lines-v1:sha256:6450f987204c500b125a8ff88afe39ba5a8b80615f2df95b9e4918aa1a762ad5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiYWVkNTIyZTBlYzI3NmQ4YjI1NzAxMGVmMzBkNGNjOGU0YjJjZGQ1NjVkODc0N2Q0NTk4MDNhOTEyZDkxNGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4ZmJjZmMyMmQxOTU4YjZiNjQwMjY5MmE5MmU2OWI5YzIzNzI1NjYwMDczOGQwMzZjZWNjMzllYTJjYzA1M2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2MDM5ZTk3Y2MyNTQxMmFhNjg5Mzc5ZjJlMjBhMzExMmI0Y2QyZGY1NDAzYzQxYWRlODY1ZmM5ZWYxNWMxMjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3ZjZjOGFjN2M1MzIzYzQyYzJkNGQ1ZTM2MDJmOGEwMWYwNGFlNzY0MTcyYzkyOTRjNTA3ZDcxZDE2YThlZDcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_26c5c8f677794010ba95641eb69ca267",
+      "statement": "The HTTP chain is RequireSession (cookie validation, device binding, 401 device_mismatch or unauthenticated) then RequireMember (guest history denial), RequireOwner (role check), and RequireElevation (fresh owner PIN unlock).",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/auth_middleware.go#L129-L174",
+          "version": "repo-lines-v1:sha256:d35ad84b906b6f4cba7f9682b5d5ca60376ba29a813377a43a87aaa6ff2ada13:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkYWFmNzJhYTNiMzNjMjk5NDZhNzY3OWZhYWRmZTQ3OWMxN2Q0NTM5NGE5MDQyNGFjZDdmZjg3Yzg4ODE1NzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3NDJiZDdhNTk3YWY1MWM0ZmFjNjdlMWZkZTk4NjhhODEyMGYzZjc5MTY1NjgyMDVlYTM1MDE1MzQ1YjI5NTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM5OWM1MDJlZTlhYTZjZWJlNGQxMGQxYjA4MjczNmUzMjIzNWY5MDY1N2U0NTQ0MmNiNmZhNGZjYzExNTQwYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1NmJiOTJmNzAyYTRkNGMzNDlmNTExMjJjMWFkNzg4MDlhNmVhNGQyODQzZTUyNWY3NjAxZTExZTIyOWRlODUifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/auth_middleware.go#L32-L55",
+          "version": "repo-lines-v1:sha256:344b9fc6342e379b73da984a7fbc90eb72483286f0245fe1a7103c4a97b1a50c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjNTY3YTllZTc3OWFkNTI2YjFmOTkwYzFiNTk4NzZjM2NjODhkODI3NzMwNzE4M2NmNjEzZTQ4NDZmM2JjMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxNDExOTA5NWZjZDkzNzlkNTVhNjQ4ZThkZjllNmExNmRmNjA3Yjk4ZjQ4OGM2NWZiYTc1NDViNDc2NjNiMWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxMTNmOTk3NzBhZWFhNTAxOWFmMGQyMjA1MzFiOTc3MTg4NGI4YjlkOTUwYmZjYmIxMGQwMmQwNWFhZTJjZDUifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/auth_middleware.go#L57-L107",
+          "version": "repo-lines-v1:sha256:fac90dc72ead4a53d5ff7f6462449faf950371fb8f6854c8617fa96c0151d3eb:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzY5YmFjZWY0MjhmMjUwMjkwZTBlN2RkYzhlZTI3M2RjZGYxMTMxNjFkYzU4ZjE4NGFlNzM4YjNkMjU1M2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2YmE1YjQ4MDMwMmQzMmRlOTIxNWUwMTJhZmY3Y2Q4NmMzMTU2NzA1YjAxODBkMGI2YjMwOTQ0ODdhMzMzYmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5MGE3ZGU1N2YzYTUyOGQzMGUzZTM0Y2E5NDY0MTFhZDcyZjdjMjYxNGQ3NWRkYzBhNDc4MmZiYzI1OWJhOGIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_58b795b6c43b45a6a604ebdf82aa7e52",
+      "statement": "Every tool implements Tool[I] and returns a ToolResult with requestId, tool name, a short spoken summary, readable detail, and an optional typed error or confirmation.",
+      "evidence": [
+        {
+          "resource": "repo://internal/tools/tool.go#L11-L37",
+          "version": "repo-lines-v1:sha256:5e0aa45d333a9f4abbc602dada716b4a88e76ed3fd14196ffc3951536c7c12b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjZTAwMWY0YjcyNGE4OWMyYWUxOGNiZDU5M2EyNzE1NWQ5NTkzYzJjYmM0NTcxNWQyNTZjOWNmZjRkMTZjYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YTk4ZDE2MjE5NWNlOTc2MWE0NjVhZjI5NzA3YzJhYjQzNDQxYTUxZjdiY2Y0MDA1OGEzZjkyNTEyNTg4NTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bed4b67a1db54f9dae0055e2e76046a8",
+      "statement": "A Spec decides access with OwnerOnly, Destructive, NeedsConfirmation, and TypedOnly; ToolSpecs filters for the model and LiveDeclarations drops destructive and input-dependent confirmations, so the voice surface can never request a write that needs approval.",
+      "evidence": [
+        {
+          "resource": "repo://internal/tools/registry.go#L136-L217",
+          "version": "repo-lines-v1:sha256:b6c9a868c2637961adb0c53253968b907be285e90b19b81fcce626f3157ada5c:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3ODM5ZWJkMTQ4NTBmYmY0ZmNiYTNjMGRhODU3MzQ2NjM2ZmIzMWM2MGNmMTNhNTU0MTBhYmFmNGU2Mjg5NDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxOWQ4NjQ5MzQ1MWU4YzExNDNjOGRmMTgxNmRjMDkxNmMzZDAwODEyMDBhYzRhNWU0ZmIxMTdhODhiNDlkMTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRhYzJiNzYxYzEwNWUxZDdkNjE0MGI5YTVjNmZhZmU2YTMyZjQyZmNkZTNmNTA0ZDJkM2QxYzNjZjBlMTUyMGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0NzhhYjE5MzVkNzgxZTZmMzEwMzQ1Yjc0ZjFhZmNmOWZmNWIxM2QzMzRjYzYzZDc5YzdmOTZiNWRlNzhjNWIifQ"
+        },
+        {
+          "resource": "repo://internal/tools/registry.go#L26-L58",
+          "version": "repo-lines-v1:sha256:fef72b7e975c054f12ce65bfb49d351485892b2b9453e2384f1c1544b8253d3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4ZWE5NDQ0NTJhMjYzNTM4MGE5YjcyMTY4MzIyMDZhNDcyZDRkZDE0MWM4MDFmYTIxZDc2YzBiMmQ4NDBjMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmODBiMzIwMmU3ODFlODQzYWNhMmRkZWY1YmE2MjVmYWUxOGVmOWU2ZjdiNGNiZTk2M2FhMjNiNTlkYTIwMDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMjEzYTUwZDU5NTgyZDcwYjVkMDgxNmE1YmFlYmQ5OTNiZmY3ZWQwOGJhNWMxYzE0NWZmMzdmYjc1ZjNiNjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_13349f944e0c4c70b5a5bc76ec6fa26e",
+      "statement": "Invoke is the single execution path for typed chat and voice, re-checks role gating, and returns a pending call instead of running when confirmation is needed; the model-facing payload is trimmed separately from the card detail.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/chat_tools.go#L179-L196",
+          "version": "repo-lines-v1:sha256:0314a66ade9bf3e738b472a3285ee9f21e15c23a66a7dfd3a6cdf8b6c35c58a6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyMTk2MGIzODQ2YzI3NzE1OGZiYTQwMTJjNTM2MDI4NDBiYmJkYWJkMDdkZDA4NTY0YWJiN2VlYjZiYTM0MmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzNmFlNDQyZWE1Y2ZjYWMwMWJhZmEyM2E5Yjg2MjY2YzFlNDIyN2IyZjE2ZDQ4MDIxYmU2MjY1MjQ1MmU0NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg5YzJlNzU1MWM1MzcxMmI2NWRiNzQzZTQ2OTI0ZWI5NDIzMGExZjE5ZDhjNzAxYTgxNjUyMWI0ZDcxNDdlYjIifQ"
+        },
+        {
+          "resource": "repo://internal/tools/registry.go#L219-L286",
+          "version": "repo-lines-v1:sha256:9cda9abe302ffc9bcc2c82da278682e595c946805ffaaa3aa882ab407ec33679:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiMjg2MGNmZWNiYjIzN2Q5ODZlNjNjNjMxM2YyOWZmNDc4M2U0MDdkYWIwZjhhNjc0N2RjYTdkYzdjZmNiYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZWZjNDk0MThkMjZkY2YxMjliMjJhNmFhMjExMDhjZWVjMzc2NzdhMzJkMDhlOWQ1ZmVlMzVkZGE2NmJiOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI0NGI0Njk0ZDVjYTVjOGQ0ZWVlMmEyOGRhMTE5NDU0YzZlMjc1Njg3Yzc3YzA4N2FmZmZjOTA5MTMzZDkwMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM5ODA3ZjdmOTg1NzI5ZWUwYjg0ZjBiN2Q3NTQyMzlmZThkODYxODUyYjBjNDE2NzA3NzMwYWRhYWZjODUzZWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bc89fa93ffa54867a041943b9537997d",
+      "statement": "The confirmation manager is in-memory and single-use: pending calls expire after five minutes, the store holds at most 100, one actor at most 10, copied input at most 4 KB, and an approved run has a 30-second timeout; Approve removes the call before executing and Cancel never runs tool code.",
+      "evidence": [
+        {
+          "resource": "repo://internal/tools/confirmation.go#L149-L193",
+          "version": "repo-lines-v1:sha256:05acb35ed318b58b7564b091248d8fc7e9d85ce17c621a95093f318099b58295:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlMDdiY2ExNjk3OWE3ZGIxZWUyNjczYmNkMDg5ZTZlMDI3MDQxMjZhYzhkMWRkYTg0NTM5NDI2MTQ5ZGY2OGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwNWY5MWViZWQxMjMyMTQzMDQ2Nzc5NTJiNjkxNTY3OWRlMzFiMjNkZTgzODY1MThjOGVjOTViYzgzMzc1MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2NjQxYzAxYWFiODNhYjc0YzJhZDYyY2Y3NmZhNjgwMjNlN2IxZDcxNDZjOGQxYzZhMGFjM2E4MjQyNTk4MTkifQ"
+        },
+        {
+          "resource": "repo://internal/tools/confirmation.go#L18-L58",
+          "version": "repo-lines-v1:sha256:77c693555e46587e136da3538a2f2832a7821c3529dd1356afdaf590d7ea81d4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEzNGRhNTMxNTk3MjQ2NWM3MDM4NTI0ZTI2YzExOWI3OTgwYmQxNzI1OThkM2M2ZTAxYTA4MjJkZWI1NGIzN2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmMDBlNzMwNTBhN2ViZDgxZTgxNDVmMzIxYjU4NDNmMDRiOWJmNjhiY2MyYTY5NTI2NWQ0YTAxMDQwNzY4YzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc2NDMyMTZiZDE1NTE3MDA2MTBkNmZiNTNlNzc4NzI0ZGI3MmIzODNkODEwNTA5OWRkMmEyZWI4Yjg2Yjk4ZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlNDhmNWExM2RkNjE4MTFlOTM2YWI4MDJhMjViZDQ5MGE4NWY0OGQzY2RlZTI3ODI2NDM0YmZlYWNiNjI0MjAifQ"
+        },
+        {
+          "resource": "repo://internal/tools/confirmation.go#L99-L127",
+          "version": "repo-lines-v1:sha256:702b5f26f6a98c2349b677849268617d2cd4fe90a08f5785438e5a9ac09549af:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxMDlhYWE2Nzc0ZTA4ODZkZTcyNzUzNDc3ZGNhYjJlOTgxYzczNjZiZmFlNDJkZjQ5YmZkMjQ2YmYxODI0YWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4MzI4YWI3ZTFmMDlkYTUwYjllZmYxZjRlYjVhYTlhMDA0NDYzZmI0OGM2ZjY3YTIyZjNjZDk4YjgxZTkwNWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljNWZmMTI0OGM0OTY4Mzc3NjgwODhmODgxOTAyYTc1NDRjMGIzYTliZWNjOTE0MzU1YThlY2QwZWU0YzExYjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c0b5c031a2ae4aadbfd51b07f54e24d6",
+      "statement": "Pending calls bind to the actor's user id, falling back to the device id for guests; a missing, expired, or differently-bound request returns the same confirmation_not_found so the store does not reveal which case occurred.",
+      "evidence": [
+        {
+          "resource": "repo://internal/tools/confirmation.go#L261-L271",
+          "version": "repo-lines-v1:sha256:95802130525da55d07148c0f691281c9ea53eab70c830c8fd6d6e88ea14b971a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4ODNjMjgxYzY2ZTEzMmRiZmNkNzliZjNkYmQyZTBhNzBjYzRlMzRmODQ4MTJjM2FhMTFlNTZmNjA0N2U0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA3MzJmNTVlMmE2ZmVkMWYyYmIzMjBlZWE3ZjMzZmY1Y2YwMzJlYTE0MTdjNjAwOTE4MjZjYzNjNDE1Zjg4YzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5N2Q0ODYwNjdjZmZmZTM2OTVmMDcyNjZlYzMyZGUyNDBhMGFmZGMzNzY3NTIzZDFjNDY3YzhkNWQ3YWIwYzIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a465e5dd7e86423787cf6b45814b60ad",
+      "statement": "Soulbeet MCP tokens and the PKCE verifier are sealed with the 32-byte deployment data key before storage; SQLite holds only ciphertext for the per-user grant row and the single-use pending flight.",
+      "evidence": [
+        {
+          "resource": "repo://internal/mcp/vault.go#L10-L51",
+          "version": "repo-lines-v1:sha256:eaa261c4d8e4ac1bdfb51541bfab16ee52493eb6d582f52761d4e7204913cdad:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhMWMzZGFiM2JlODQ1OWYzYmRlZDk2OGE0NTEyNzA3ZTNjOTMzZTIwNzFkYjU2MWUzNjVlMGI1M2ZkYjlkNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkMmFlNGU3OTA2YTAzOTg3MTdkNDRiYjhmNzQ1MDVlNDJkYWMwN2Q4OWRiZTY2MzgyYTFlMDRkYTAwNDdkNTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhkYTUxMWJjZmQ4NDRlMmYyNWM2ZGVlNjVjY2YwZDYzYzRlNTg2NmNlYWVmYzdhNzg4NzQ3NWJkODVhNzhkNmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://internal/store/sqlite.go#L179-L205",
+          "version": "repo-lines-v1:sha256:8ba7325e59be19cbdb5ad63933a5112f4a1b40cedf735c93ed2fd90c13106c4c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3OTcyNmQ5ODg4ODA4ODg4NGE2NDQ4MDQwNGQ4ZjBlNjAyZWFlMTA0YzkwMDUwZTkwMjRhYjlhODYyOTEyZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0MWQxNDljYzg3NjAxMTE0OTg5ZmY5ZDgwZTZlZjc5ZmY0YWViM2ZhZTYyZWIwYjVhNDlmMzg5OWYxZTc3NzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4YzY0MGFjZjA3Yjk5OTRiYmYyZTU1ZTQzNmYzNTg4ODg3M2ZmZWZhY2RlZWU4Mjc1OTg5ZWQxNzQ2MGZkMGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2NWU5MjgwNGEwNjQ0MmNlYWU1NWIxOTRkYzY3ZTcyNTFhMGYwYjE0MmM4Y2YwZjgzZGZhMWFmZGQ4NTdhNTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_59e5661239074c439b0af2af63c03d71",
+      "statement": "Connect is owner-only and elevation-gated and returns the authorization URL; status exposes endpoint, scope, expiry, and last error without token material; Service.Call serializes per user, refreshes inside a one-minute window, and retries once on a 401.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/mcp.go#L23-L71",
+          "version": "repo-lines-v1:sha256:41f5d6fd6c78ea1e8fc57c195f3f362a1dffb303e3b1c729a4e39e6e714e2bb3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MmZjM2VjYmE1YTBlYmQyNjFjYjY4OWU1NDVhNjYzMWU2YzZkODBjYmU0MzEwODY4OTAwYmYzMzM2NzU5NzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwODUyNWM3NTQ3YjBhZWQzM2E0MjJkNzY3YWVhN2FiMzRhNGFhYWM4ZDJmMjUwOTY1Mzg5NGNlYjU1MjE0ZmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQzMDU4Yjk2ZTQwM2VjYzgxMDQwOWVjMjQwZjE2NWFiYjk0YzIyNzQyMzlmNzFiNTE0OTJhZGNkMDIyMWIyMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwM2MxZWI2ZDM0NGRlZmE0OTM2NzhlNGZiOTU4ZTE1M2JhNDJjOGFkMGQ4YTIzMDRlNzg0Njk3OTYwODM1ZGQifQ"
+        },
+        {
+          "resource": "repo://internal/mcp/service.go#L209-L260",
+          "version": "repo-lines-v1:sha256:540f19190dfecff96e6d0cd19c2ec23957473d64d60c4171f352626af195ceff:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1ODliNmFmZmFhY2EwOTBiNTE1ODc0NDJjMDVkZGVlODk3Y2E4NWVlMDI0ZWFlZDczMDUzMjA5NTY0YjJjN2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNTMxYmU3ZjUzNDM0MWMzMmM4MDY0MWEzYjJmNTBjZDAzZTM4YzYzNWU2NWJiOWZiNTg3ZWRlZjVjYjJkZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhZDU5ZGZlYzE2ZDcxYzMwZjY1NjIzZmMwNDQzOGIyYjdlZTQ5N2QwYjIwNDdmYmVlZDAwMTM2ZDVkZmRlODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyNWQyMDBkNzBjN2JlMjhjNjJhZjU1ZmRkZjdlMWU5Mjg2MTA3OGEwNGVmZmE0MGM1N2I5MmQ5OWUzYTlhMjAifQ"
+        },
+        {
+          "resource": "repo://internal/mcp/service.go#L75-L90",
+          "version": "repo-lines-v1:sha256:ff259170aa50267ba7e58842b19ee64254512fde476c642e7f4c96442151d3e0:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3M2Q3YzlmOThmYzk0ZjIzMzM2ZGVkZDFmY2UxZDkwYTRmNDVlYzNkMmU1YmQ1NGY2YjQxZWNkNGIxMTYyNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyNjliZDE5N2U3MGI0ZjY1OTg3OTg1NTQwNTM0NGNmNmJhNGY0YzE3MTgzN2NiYTMxNTMyY2Q4NmEzYTM2MmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1NWE0MTFmNjM5YWZlNTJhYmExOGQxYTdjYWJiZTA0ODhhNTQzYTQ4YmNjNDU5NmMxZWZiYmUyMDE2ZDgzODgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_942995d6b1f6469f8be1481e9fb1ad4d",
+      "statement": "Soulbeet exposes status, search, and playlists to authorized members, owner-only library reads (stats, find, album, browse, playlist, starred, history), a destructive acquire write, and two TypedOnly playlist writes that the voice surface never advertises.",
+      "evidence": [
+        {
+          "resource": "repo://internal/tools/adapters/soulbeet/reads.go#L14-L32",
+          "version": "repo-lines-v1:sha256:0384eed51b64be735b9070b35eb25898a4c24ef83ee833d62aea8dea38730f90:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxYjY3OTQ0NmQ5ZjZjYThkNTNmZTA4ZmFmNGM1ZjNkZGFkZmNlYTkzYzAwYjRhODI5YmEyNWM5N2RmODhkZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMWE0ZjNlYTY3MjM4NTcyNWI5NWQxZGQ4OTQ2Nzc5ZmNiYzhiYjRjMzNjNGQzYmQ3MDhmNjkwMDZhZGI0M2EiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkODhiNTA0NDVkZDQ1MWQ1ZmViNmJiYzNlMzI2NmYwNmNkYTY4M2VkM2E2ZDNmZDhkZDBkMzZhMTVjZDIwZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxNGJjNDVkMzkzNTI5MGU1YjRmMWEzOTAwOTcxMjc4ZmFhYmQ1NzU0MzZmZjA0NThiY2UwNjU1NjhhZDI3ZGUifQ"
+        },
+        {
+          "resource": "repo://internal/tools/adapters/soulbeet/soulbeet.go#L20-L30",
+          "version": "repo-lines-v1:sha256:c5174ae77a98e5eca89c79d69e3f031e6d35cafc9fab26d1214846531db1c89f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2NmNlNGU2N2MzNWZiMDA2ZjQxZDhkYmE1MWRkZTg0MTkxZDc1YTIwY2QwZGUwOTZmN2ZiMjQ2YWE4NzI2M2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMGZiOTY5ZGUxNDIwYWUxZWU5MDQxNTJiNjhkMTgwNmY0NGY5YWMxZjgxZWNlM2Q1OGY2YmRiNTY5ZGM2YzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkODhiNTA0NDVkZDQ1MWQ1ZmViNmJiYzNlMzI2NmYwNmNkYTY4M2VkM2E2ZDNmZDhkZDBkMzZhMTVjZDIwZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1ODdkZjQwY2RlN2I2Yzk0ZmNlNjk4N2EyZjAzZWMxNDAzYWY1MTViZDU3Yjk5ZjJiZWFiNDMxZmFjNDBhMDEifQ"
+        },
+        {
+          "resource": "repo://internal/tools/adapters/soulbeet/writes.go#L20-L75",
+          "version": "repo-lines-v1:sha256:9c6005c1dd985fa63fd9da8bd2e855d790d3f36c74e2af976b87bf8ac9d6ca97:eyJzZWxlY3RlZExpbmVDb3VudCI6NTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYmY5ZWE2ZmQzZGJmNGExM2RjNDE4YWVlNmYyNWJiZDFlMDljNTliNTJkYWJiMmFmN2YxZGU0YjlkYTdlNmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MGNkNjA4OGY1NWI2ZGUyMzFiYzI3MDgxM2RjM2JmM2U4NjNkM2U4NDZhODNkZmY1OTliODJlZDk4YTM1MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0ZTM5MTcwYTRhNjEzM2YyMTY5YjgwZjRmYWYzYzcwODYwYTJiYjI3ZTA4Yzk5OGIyZGE3ZDExNjdkYzVjNjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmNzEyMjdmYmE3NDc1Y2QwMjk4Yjc3NjBjNjNhNTIyZjI1YjYzNWM3YjExMWY0OWQ2MTI1NGMwZWE2ODQwZDEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-12-11T01:27:05.040Z"
+  }
+}

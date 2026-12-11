@@ -1,64 +1,129 @@
 ---
 type: api-reference
-title: Typed chat and TTS API
-description: Contract and implementation of POST /api/chat, including message mapping, Gemini text generation, optional TTS audio, and error behavior.
-tags: [api, chat, tts, express, gemini]
+title: Chat API
+description: The POST /api/chat contract — body validation, per-actor provider and model resolution, tool projection with the confirmation gate, NDJSON reply/audio/done streaming, typed errors, and telemetry.
+tags: [api, chat, tools, ndjson, streaming, tts, provider, telemetry]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:57:24.062Z
+    at: 2026-12-11T01:27:05.040Z
 sources:
-  - id: openwiki-source-af559fee7f56cc7abf2bba79
-    resource: repo://server.ts
-  - id: openwiki-source-54631e6ebf1d3b815c4a5eed
-    resource: repo://src/App.tsx
-generated: { by: "pi", at: "2026-12-02T12:57:24.062Z" }
+  - id: openwiki-source-575e43324de435336c74a56a
+    resource: repo://internal/httpapi/chat_tools.go
+  - id: openwiki-source-726b19c9d8794b3ab514d36f
+    resource: repo://internal/httpapi/chat.go
+  - id: openwiki-source-345bbcb4f16b92bcb66840c5
+    resource: repo://internal/httpapi/frames.go
+  - id: openwiki-source-0ba4d4fa5bdfc8d9241f7d2a
+    resource: repo://internal/httpapi/telemetry.go
+  - id: openwiki-source-80e8ba70801073fc82bb178a
+    resource: repo://internal/provider/resolver.go
+generated: { by: "pi", at: "2026-12-11T01:27:05.040Z" }
 ---
 
-# Typed chat and TTS API
+# Chat API
 
-`POST /api/chat` is the non-live path for typed messages. It accepts the current chat transcript, asks Gemini for a Flo-style reply, and optionally generates spoken audio for the browser to play.
+`POST /api/chat` is the typed path. The browser sends the visible transcript;
+the server validates it, resolves a provider and model for the actor, runs the
+tool loop, and returns either one JSON body or an NDJSON stream whose reply
+frame arrives before the speech exists.
 
 ## Request contract
 
-- Method/path: `POST /api/chat`, parsed by `express.json()` [repo://server.ts#L24-L25, repo://server.ts#L42-L44].
-- Body: `{ messages: [...], withAudio?: boolean }`. `messages` must be an array; `withAudio` defaults to `true` [repo://server.ts#L44-L49].
-- Each item is shaped `{ role: string, content: string }`; roles map to Gemini contents with `assistant` → `model` and every other role → `user`, with `parts: [{ text: content }]` [repo://server.ts#L51-L54].
-
 ```json
-{
-  "messages": [
-    { "role": "user", "content": "Hi Flo" },
-    { "role": "assistant", "content": "Hello! What's on your mind?" }
-  ],
-  "withAudio": true
-}
+{ "messages": [{ "role": "user", "content": "Hi Flo" }], "withAudio": true }
 ```
 
-The client sends the full `nextMessages` array (including the freshly appended user message) and disables its send button while awaiting the reply [repo://src/App.tsx#L493-L534].
+- The body is capped at 1 MiB and decoded as `ChatRequest`; `withAudio` is a
+  pointer, so omitting it means "spoken reply yes"
+  [repo://internal/httpapi/chat.go#L34-L44,
+  repo://internal/httpapi/frames.go#L66-L82].
+- At most 50 messages and 8000 runes per message; roles are only `user` and
+  `assistant`, and content may not be blank
+  [repo://internal/httpapi/chat.go#L141-L190].
+- The turn language is detected once from the last user message and carried in
+  the context, so errors and tool results speak the same language as the request
+  [repo://internal/httpapi/chat.go#L136-L138,
+  repo://internal/httpapi/chat.go#L405-L412].
 
-## Text generation
+Validation failures are typed, not free text: `invalid_json`,
+`empty_messages`, `invalid_role`, `empty_content`, `bad_request` (too many
+messages or overlong content), and `413 body_too_large`
+[repo://internal/httpapi/chat.go#L141-L190].
 
-The handler calls `ai.models.generateContent({ model: "gemini-3.8-flash", contents: formattedContents, config: { systemInstruction: FLO_SYSTEM_INSTRUCTION, temperature: 0.7 } })` [repo://server.ts#L56-L63]. The system instruction fixes Flo's persona and 1–3 sentence spoken default [repo://server.ts#L11-L19]. If `response.text` is empty, the server uses the fallback: `I'm here and listening. How can I help simplify things for you today?` [repo://server.ts#L65-L68].
+## Provider and model resolution
 
-## TTS generation and fallback
+`resolveChatTurn` asks `provider.Settings.Resolve(ctx, role)` for a
+`{Provider, Model, SessionSeed}`. Gemini is used when the provider setting is
+`gemini`, and also when `opencode` is selected but has no key — that fallback is
+recorded with reason `no_key` so the settings panel can show it
+[repo://internal/provider/resolver.go#L23-L65,
+repo://internal/httpapi/chat.go#L464-L512].
 
-When `withAudio` is truthy, the handler calls `ai.interactions.create` with:
+If the selected model vanished between catalog refresh and the call, the handler
+refreshes the catalog, re-resolves, and retries the turn once; any other error is
+classified instead [repo://internal/httpapi/chat.go#L211-L235,
+repo://internal/httpapi/chat.go#L513-L520].
 
-- model: `gemini-3.8-flash-lite-tts`;
-- input: one text item whose text is the reply with `*`, `#`, `_`, backticks, and `~` stripped, plus a `speech_metadata` annotation with style `Warm, friendly, calm conversational voice`;
-- `response_format: { type: "audio" }`;
-- `generation_config.speech_config`: language `en-US`, voice `Kore` [repo://server.ts#L69-L98].
+## Tool projection and confirmation
 
-`output_audio.data` is returned as `audioWavBase64`. Any TTS exception is logged with `console.warn("TTS generation fallback:", ttsErr)` and leaves `audioWavBase64` as `null`; the text reply still succeeds [repo://server.ts#L97-L101].
+`deps.Tools.ToolSpecs(actor)` produces the model-visible tool list for that role;
+`runToolChat` runs the bounded loop and returns the reply, tool results, and
+usage. A tool that needs confirmation ends the loop with the pending call in the
+result, and the client approves it through `POST /api/tools/confirm`
+[repo://internal/httpapi/chat.go#L212-L232,
+repo://internal/httpapi/chat_tools.go#L44-L115].
 
-## Response and errors
+When no provider is injected, the handler still uses the tool loop if the chat
+client implements `gemini.FunctionCaller`; otherwise it takes the plain
+`GenerateReply`/`GenerateReplyWithUsage` path with no tools at all
+[repo://internal/httpapi/chat.go#L233-L248].
 
-Success returns HTTP 200 with `{ reply, audioWavBase64 }`, where `audioWavBase64` is either a WAV base64 string or `null` [repo://server.ts#L104]. Invalid input returns HTTP 400 `{ error: "Missing messages array" }`; any other handler error is logged as `Error in /api/chat:` and returns HTTP 500 with `error: error.message || "Unable to reach Flo's assistant service."` [repo://server.ts#L45-L49, repo://server.ts#L105-L109].
+## Response shapes
 
-On the client, a successful `audioWavBase64` is decoded with `ctx.decodeAudioData` and played through the analyser; without audio, avatar mode returns to `idle`. Failed requests show the server error in the banner and also return to `idle` [repo://src/App.tsx#L538-L559].
+Non-streaming clients receive one `ChatResponse`:
+`{reply, audioWavBase64?, requestId, model, toolResults?}`
+[repo://internal/httpapi/frames.go#L83-L90].
+
+Clients that send `Accept: application/x-ndjson` receive
+`Content-Type: application/x-ndjson`, `Cache-Control: no-store`, and
+`X-Accel-Buffering: no`. Frames are `reply` (with tools), then `audio` when TTS
+is ready, then `done`; each is flushed immediately so a proxy cannot restore the
+wait the stream exists to remove
+[repo://internal/httpapi/chat.go#L354-L385].
+
+TTS is best-effort in both shapes: a synthesis failure is logged and the turn
+still succeeds without audio, because the text already reached the reader
+[repo://internal/httpapi/chat.go#L292-L330,
+repo://internal/httpapi/chat.go#L388-L403].
+
+## Errors
+
+Failures use `{"error":{code, message, requestId, spoken, retryable?}}`
+[repo://internal/httpapi/chat.go#L89-L100]. Status mapping is deliberate:
+`409 conversation_gone` when the stored turn disappeared between persistence and
+streaming, `503 api_key_missing` when no key is configured, `502` for a generic
+upstream failure, `504` for `timeout`, `429` for `rate_limited`/`quota_exceeded`,
+and `503` for `model_unavailable`
+[repo://internal/httpapi/chat.go#L254-L290].
+
+The `spoken` line is user-facing and localized; the classified diagnostic (which
+names env vars and models) goes only to the server log with the request id, with
+configured secrets redacted [repo://internal/httpapi/chat.go#L249-L259,
+repo://internal/httpapi/chat.go#L434-L446].
+
+## Persistence and telemetry
+
+The conversation turn is written before the first byte of the body, so recording
+can never delay the reply but a vanished history still produces the retryable
+`409` [repo://internal/httpapi/chat.go#L252-L290]. After the body is complete one
+`chat` telemetry event carries model, token counts, latency, and the outcome code
+[repo://internal/httpapi/telemetry.go#L82-L96]; each tool call records its own
+event including the confirmation-gated path
+[repo://internal/httpapi/telemetry.go#L98-L130].
 
 ## Related pages
 
 - [End-to-end request flows](../architecture/request-flows.md)
-- [Gemini Live WebSocket relay](live-websocket.md)
-- [Configuration and secrets](../configuration/environment.md)
+- [Live voice websocket](live-websocket.md)
+- [Auth, policy, and tools](auth-and-tools.md)
+- [Configuration and environment](../configuration/environment.md)

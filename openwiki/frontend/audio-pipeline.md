@@ -1,57 +1,101 @@
 ---
-type: implementation-reference
-title: Browser audio pipeline
-description: Browser-side PCM conversion, 16 kHz microphone capture, 24 kHz scheduled playback, analyser-driven visemes, and interruption cleanup in Flo's voice mode.
-tags: [frontend, audio, pcm, websocket, animation]
+type: "Reference"
+title: "Frontend audio pipeline"
+openwiki_generated: true
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:57:24.062Z
+    at: 2026-12-11T01:27:05.040Z
 sources:
   - id: openwiki-source-54631e6ebf1d3b815c4a5eed
     resource: repo://src/App.tsx
-generated: { by: "pi", at: "2026-12-02T12:57:24.062Z" }
+  - id: openwiki-source-6a5e5377e20f8f3e9ff91f69
+    resource: repo://src/audio/liveTransport.ts
+  - id: openwiki-source-daf1b18cf8682e7ac4487f88
+    resource: repo://src/audio/pcm.ts
+  - id: openwiki-source-dc62b22d51303437c254e895
+    resource: repo://src/components/AvatarStage.tsx
+  - id: openwiki-source-87dd672f8fc08c5b5823715e
+    resource: repo://src/hooks/useLiveSession.ts
+generated: { by: "pi", at: "2026-12-11T01:27:05.040Z" }
 ---
 
-# Browser audio pipeline
 
-All audio conversion and playback happen in `src/App.tsx`; the server only relays base64 payloads. Input is 16 kHz mono PCM16 captured from the microphone, and output is 24 kHz PCM16 streamed from Gemini Live or decoded from a TTS WAV.
+# Frontend audio pipeline
 
-## Conversion helpers
+The browser owns capture, playback, and the live socket; the server only moves
+bytes and state. There is no browser wake word in the shipped code: the mic
+toggle starts a `getUserMedia` capture and opening the mic is the explicit
+push-to-talk gesture, while a wake-word spike stays on the roadmap.
 
-- `float32ToBase64Pcm16(float32Array: Float32Array): string` clamps each sample to `[-1, 1]`, scales negatives by `0x8000` and positives by `0x7fff` into `Int16Array`, then converts the bytes to binary in `0x8000`-sized chunks with `String.fromCharCode(...)` and returns `btoa(binary)` [repo://src/App.tsx#L38-L52].
-- `base64Pcm16ToFloat32(base64: string): Float32Array` reverses the path: `atob`, byte copy, `Int16Array`, then division by `32768.0` [repo://src/App.tsx#L54-L67].
+## PCM conversion
 
-## Input path
+`src/audio/pcm.ts` converts `Float32` samples to base64 16-bit PCM: each sample
+is clamped to [-1, 1], negatives scale by `0x8000` and positives by `0x7fff`, and
+the bytes are batched through `String.fromCharCode` in `0x8000`-sized chunks
+before `btoa`
+[repo://src/audio/pcm.ts#L1-L14]. The reverse path decodes through `atob`,
+`Uint8Array`, `Int16Array`, and division by `32768.0`
+[repo://src/audio/pcm.ts#L16-L30].
 
-`startLiveSession` requests `getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 16000 } })` and creates an `AudioContext` at 16000 Hz [repo://src/App.tsx#L336-L352]. After the WebSocket opens, a `ScriptProcessorNode(4096, 1, 1)` computes mic RMS into `micRmsRef.current` and sends `float32ToBase64Pcm16(inputChannel)` as `{ audio: base64Audio }` to `/live` on every `onaudioprocess` [repo://src/App.tsx#L356-L379]. The server forwards it with MIME type `audio/pcm;rate=16000` [repo://server.ts#L230-L241].
+## Live socket
 
-## Output path
+`useLiveSession` owns one `/live` WebSocket: on open it sends the auth frame with
+device id and mode, waits for `connected`, and never auto-reconnects — a caller
+must call `connect` again explicitly
+[repo://src/hooks/useLiveSession.ts#L172-L215]. Sends before `connected` are
+buffered up to two seconds of base64 PCM (`85_334` characters, oldest frames
+dropped first) so the first syllables are not lost while the handshake is in
+flight [repo://src/hooks/useLiveSession.ts#L79-L84,
+repo://src/hooks/useLiveSession.ts#L351-L375]. Status transitions come from
+`statusAfterFrame`/`statusAfterLiveError`, which keep a non-terminal error from
+silencing the microphone [repo://src/audio/liveTransport.ts#L1-L54].
 
-`getOutputAudioSystem()` lazily creates a 24000 Hz `AudioContext` with an `AnalyserNode` (`fftSize = 256`, `smoothingTimeConstant = 0.2`) connected to `ctx.destination`, and resumes it if suspended [repo://src/App.tsx#L125-L145].
+Incoming frames are dispatched by type: `audio` becomes a playback chunk,
+transcripts feed the chat overlay, `interrupted` stops playback, `turn_complete`
+flushes per-turn buffers, `confirmation` surfaces the request, and `error` reports `{code, message,
+requestId}` [repo://src/hooks/useLiveSession.ts#L240-L310].
 
-`schedulePcm24kChunk(samples)` creates a mono `AudioBuffer` at 24000 Hz, connects a `BufferSource` through the analyser, and schedules it at `Math.max(now + 0.01, nextStartTimeRef.current)`, advancing `nextStartTimeRef` by the buffer duration for gapless playback. Each source is tracked in `activeSourcesRef`, sets avatar mode to `speaking`, and on `onended` removes itself; the last source switches the avatar back to `listening` when the WebSocket is open, otherwise `idle` [repo://src/App.tsx#L163-L194].
+## Microphone capture
 
-`playWavBase64(wavBase64)` is the typed-chat fallback: it stops current playback, decodes the WAV with `ctx.decodeAudioData`, connects a new source through the same analyser, and applies the same speaking/onended logic [repo://src/App.tsx#L198-L232].
+`startLiveSession` requires an authorized session, latches against double
+starts, and requests mono 16 kHz audio with echo cancellation, noise suppression,
+and automatic gain [repo://src/App.tsx#L1493-L1530]. A `ScriptProcessorNode` with
+a 4096-frame buffer measures mic RMS, treats RMS ≥ `0.03` as speech for the
+listening animation, and sends every buffer as base64 PCM16
+[repo://src/App.tsx#L1545-L1575]. A one-second watchdog closes the session after
+30 s without speech (`LIVE_IDLE_TIMEOUT_MS`), because silence is billed like
+speech; a pending confirmation counts as activity
+[repo://src/App.tsx#L104-L110, repo://src/App.tsx#L1577-L1605].
 
-## Viseme animation
+## Playback
 
-A 145 ms interval reads `getByteTimeDomainData` from the output analyser and computes RMS [repo://src/App.tsx#L246-L255]. While `speaking`, frame selection is intentionally choppy:
+`getOutputAudioSystem` lazily creates a 24 kHz `AudioContext` with an
+`AnalyserNode` (`fftSize 256`, smoothing `0.2`), resumes it inside a user
+gesture, and applies the household's chosen output device; when the browser
+refuses, the UI asks for a tap instead of animating silently
+[repo://src/App.tsx#L436-L480]. `schedulePcm24kChunk` schedules each chunk at
+`max(now + 0.01, nextStartTime)`, advances the cursor by the buffer duration for
+gapless playback, and returns the avatar to listening (live) or idle when the
+last source ends [repo://src/App.tsx#L526-L575].
 
-| Output RMS | Frames |
-|------------|--------|
-| `< 0.018` | `base` |
-| `< 0.055` | `talk_o` every third tick, else `talk_mid` |
-| `< 0.11` | `talk_mid` / `talk_open` alternating by tick |
-| `>= 0.11` | `talk_o` every fourth tick, else `talk_open` |
+`stopOutputPlayback` stops and disconnects every tracked source and resets the
+cursor; it runs on `interrupted`, before WAV playback, and during teardown so a
+lock never leaves a speaker warm
+[repo://src/App.tsx#L497-L510]. The typed-chat fallback decodes a complete WAV
+base64 buffer through `decodeAudioData` and plays it on the same context, guarded
+by the session epoch so a lock cannot be overtaken mid-decode
+[repo://src/App.tsx#L577-L611].
 
-`thinking` alternates `thinking` with a `listening` blink every ninth tick; `listening` reacts when mic RMS exceeds `0.035` and otherwise blinks at ticks 0/1 of a 12-tick cycle; `idle` blinks at tick 26 of a 26-tick cycle [repo://src/App.tsx#L259-L290].
+## Avatar feed
 
-## Interruption and cleanup
-
-`stopOutputPlayback()` iterates `activeSourcesRef`, calls `stop()` and `disconnect()` on each source inside `try/catch`, clears the set, and resets `nextStartTimeRef` to `outputAudioCtxRef.current.currentTime` (or `0` when no context exists) [repo://src/App.tsx#L147-L161]. It is called on Gemini `interrupted`, before WAV playback, and by `stopLiveSession`, which also disconnects the input processor, closes the input context, stops mic tracks, and closes the WebSocket [repo://src/App.tsx#L202-L203, repo://src/App.tsx#L296-L323, repo://src/App.tsx#L391-L393].
+`AvatarStage` runs a 145 ms interval that reads the output analyser's time-domain
+data into an RMS, then maps it through `selectAvatarFrame` to the choppy
+flipbook visemes, with checkpoints at `0.018`, `0.055`, and `0.11`; thinking,
+listening, and idle modes use mic RMS instead
+[repo://src/components/AvatarStage.tsx#L112-L145,
+repo://src/components/AvatarStage.tsx#L275-L310].
 
 ## Related pages
 
-- [Gemini Live WebSocket relay](../backend/live-websocket.md)
-- [Flo avatar stage and animation](avatar-stage.md)
-- [End-to-end request flows](../architecture/request-flows.md)
+- [Live WebSocket](../backend/live-websocket.md)
+- [Avatar stage](avatar-stage.md)

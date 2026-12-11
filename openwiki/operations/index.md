@@ -1,3 +1,3 @@
 # Files
 
-- [Build and run](build-and-run.md) - Bun scripts, dev versus production serving, lint limits, and the operator-owned deployment boundary for Flo AI Assistant.
+- [Build, run, and operate](build-and-run.md) - The local and Docker build paths, one-container Compose runtime behind the existing Caddy, CI gates, the scheduled OpenWiki update pull request, the 15-day retention sweep and -telemetry-report, and the Phase 16 live acceptance checklist.

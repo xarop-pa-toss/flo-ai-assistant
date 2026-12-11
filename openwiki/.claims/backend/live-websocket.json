@@ -1,68 +1,112 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0d22f85f1e64170cb5d86509ca535d0b9e7c4e8396986bb2c17b61c9f4d4d224",
+  "pageVersion": "sha256:d58244b8e503c6fc1d81640778a379e9fc9e7f1b345575c2f597c65caee7f56e",
   "claims": [
     {
-      "id": "claim_3b52c07bc92046589971a476762ab482",
-      "statement": "The /live endpoint attaches a noServer WebSocketServer to the existing HTTP server and upgrades only the /live pathname; each browser connection gets its own Gemini Live session promise.",
+      "id": "claim_1d598954bb614d75a28275a4d17a00c8",
+      "statement": "GET /live upgrades only that path; the first frame must be an auth frame with a non-empty deviceId and mode dialogue or open, arriving within a five-second timeout with an 8 KB auth read limit; a failed handshake closes with a typed error and opens no Gemini session.",
       "evidence": [
         {
-          "resource": "repo://server.ts#L114-L138",
-          "version": "repo-lines-v1:sha256:0a8e75efa33f137e9c34445dd1f1636553e34307f01acb23efb62a3826cecd2c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0MTRmZjJkZDc5ZTc2YmE0NzMyYmMyZWU3ZDIxNjYwYTc0NjhmZjMzNTE5OWNmM2UwNTViMjgwNDZlYjA5ZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyNzQ3Y2MxNTc3MDJjM2QwMTYyYjM5Y2M2MmY4ZGQxMTg3MDhkZDg2Y2M4MDZmNzZlZDQwYWQzOGM0NTFmODgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjMjRiYTNlZWM3ZWRiOWEyMDQ1NTk5NDIyYTg3NGNjN2VjYjg0N2Y1ZWU2YTYwMjA5YjUyMGRjOWE5ODhiMzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhZTRiYTFjNTJiYzc4Y2U3ODNjMDg2OGU2MjRkYmI5ZTgzYWNmMzRiZmQ5NWI4ZDJjZjZjYThmYWVkNmIwZTIifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_ce960496f7eb4986a16583b33e2c46ff",
-      "statement": "Gemini Live is configured with gemini-3.8-live, AUDIO response modality, Kore voice, input and output transcription enabled, and FLO_SYSTEM_INSTRUCTION.",
-      "evidence": [
-        {
-          "resource": "repo://server.ts#L139-L153",
-          "version": "repo-lines-v1:sha256:91441c85685e1e2f2b8cc7c3349c1bf8f8d144ad42d0a8983ac86f8af0c8cc65:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY2ZTdiMzc4Y2NkZTlkMDk4NGIyNzk3NjBlYjc4YTllMzI5Y2VjYTg5ZDEzYzg4NTg3ODczOWQ5MjRhNTg3YzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczNDc5NmIwYTRhOGQ3OGIzY2U2YmE4OTFmM2FkMWI0YTRhNWYzNGNjODRhZGI4M2U3NjUyMWVlZGNjMzdjMDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkNmI5MmM2MTY2MjY0YmJhMzg2OTc1MGY2MTQ5ZGQ2YTUyMjhjOTQyMjRhM2JkNTRiNjU1OGJhYWJlODliNzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU3ZTRmYjA3MWJjNjk2MGY2ODhmOGNhZjY1YjlkOWY5OGFlMTE4MzJjY2E4ZTgwOThlNWVkNDQ0Y2Q3MjMyMzUifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_9066fbc050274b00b60c223393bc813b",
-      "statement": "The relay emits exactly eight event types to the browser — connected, audio, input_transcript, output_transcript, interrupted, turn_complete, error, and closed — all guarded by isClosed and WebSocket.OPEN.",
-      "evidence": [
-        {
-          "resource": "repo://server.ts#L127-L133",
-          "version": "repo-lines-v1:sha256:c47ea1e9fd2306ca8786d67cfb3fe887118c2e377545db5a44fdafdce8f47481:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGM5NzQyZjJmMGVkZTE3MzQ3ZjAwM2RhNjUxNWYzNmVmNmFiZTM0MmIwYWRkMWJmM2VmYzIxNzYzNzU2YzJlNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5ZTEyNTQ2NDI1NTc2ZDNkZWFlOGM5YjlkYmYxMjhkNWQ2ZGRhZjVkN2ZlODU3OTM0OTI3ZGVmZmEzYjlkZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTJjOWZhNWUzNjE4NDEyNGJmZDgzZDI0YWQyZjcyMmRjZGUzOGM5ZDFmZTUyYjMyZWRmZjRiODllZDRjMjBmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTVjNmZhYjcxNzYzNGE0NjkyZmI3ZmQ2NzM3ZjY1MTIxZDUzMWQ4YmM1YTgzZTZhZDBmZDBmN2VkOTBmZTc2NiJ9"
+          "resource": "repo://internal/httpapi/frames.go#L17-L30",
+          "version": "repo-lines-v1:sha256:5dd21e3f743d241da86b8f04c5b74e31c5e7c847c779820facac65211384cb73:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhZmJhMDUyN2MzOTUzYzRiNmUwZTViNTczOWJhODM2MTJmODA1M2JjZGM5NDY2NzMwMTkzY2QxZDU5MGI0MDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiY2RhNGYyZGI5MGRiZTI0MDk1ZTI4OGUxMThhYjFiNzRjZmZiNGQ0ZWFmNTBmOWE5YzNiNzNjYmJlNzdiMTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NmI5NDdmNzM1NjIxMDM5MTlhMDY0M2EwMWE1MDJmOWVhNmM1MTg2OTUwZmQxOTU4N2VmOWI0ZGVjNjIxNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4Mzg3N2VkZjQyNTg3YmI3ZTQwN2Q4N2Y2ZmFhZjIzODA0YmJlMzEyMzMzZWU5Y2NmYmNjNGVjMmQ0YzQzODAifQ"
         },
         {
-          "resource": "repo://server.ts#L154-L222",
-          "version": "repo-lines-v1:sha256:1944101aed59ec4b690048a24a98603b2db17f1d603b1b89dc3fd934647ff89b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkOWQxNmNhZGM5ZmNhMjIwNjM5NTkxOTEyYWQ3MjM0OTNlMTFjM2RlM2JjZTU5ZjIzY2Q1M2RkYjczYTViOGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiYzA3NDYyMjNiNDE5NTVmMDI3ODYyYTFmMjgwNmUzNzljZWRjMWRkNDg4OGYzZDczMTdmNjIyOWU5YTlmNjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3ZjE5YzY2N2ZjZTRjM2Y1ZDlmYTUyMzY2NmY3M2M5N2JiZDliOTNjNDg4YTI5Y2U5NjdiNTJjMjdhZDk1NTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwNjNiZjJlNzlmMDBjMDliZmUwNGExMzVkZmRjNmY4NTk1ZjUyODU2MmIzMWFlNDIzY2ZkN2MxNGI2MDlhNWIifQ"
+          "resource": "repo://internal/httpapi/live.go#L89-L158",
+          "version": "repo-lines-v1:sha256:49e2c969492d732fc8c77e3bf58539e005d6346c2f79b374ca76b50077b59720:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxZTI0NjY5YWUwYTgwY2Q3MWZiMGY1YTMxZjAxMjc2YjI1YzIzMzEyYWRlZGJhNzZjNzM4YmUzMzY1ZmYwZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzZDNjNDM3MzIzYWJlNjdlMzY3Mzc2NTZlNDMzMzZjM2ViYzRlNTg3ZDA1NGFiNmJjYzJiZDAwYTlhNDAxMDQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhZmEwZThiNGMzYWEwNjVlYmU2YmYyZTUwNmNiM2ZlYzRhMDU0NmFlZmFjYjVkNzc0NWQ2ZWQ1NGNlMTUwOTcifQ"
         }
       ]
     },
     {
-      "id": "claim_528a0f82d2b341ceb44c9dceef989b19",
-      "statement": "Client frames are JSON-parsed; audio is forwarded as audio/pcm;rate=16000 realtime input and text is forwarded as realtime text input, while malformed payloads are logged and ignored.",
+      "id": "claim_a3d7eea54b454051a709c5738aaed7d4",
+      "statement": "The bridge generates a fresh session id and the authenticated session, not the client frame, owns the mode; the client-supplied sessionId is never adopted as identity.",
       "evidence": [
         {
-          "resource": "repo://server.ts#L225-L258",
-          "version": "repo-lines-v1:sha256:c73fa785bad36e667c41606e99ec3c3addf390fddcf8d204daba25a468e2e107:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3NDQzOGQxNjcxZTU2MGFjN2RmMzdhYWM2NjllYjRlMDkwYTU2OThmZmRmNGFkYTJiN2QxNjZlNTExNDNhZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjOTFkYmFlNTJmOTlkNWFmMGM4Y2U5MGYxYjRlYzBlZTUzNmU1Yjc2YTc0MTBkYWFiYmFjMWRiMjkzYWVlNWYifQ"
+          "resource": "repo://internal/httpapi/live.go#L202-L232",
+          "version": "repo-lines-v1:sha256:b217e24e0cc0ca50c25724ea564dfb0224d1fce50870d58a56b9895587d0ad8e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3NTNkM2U0NzE1NzIzNDllNjBkNGE4YjVmZDhlMzI2ZDQ3ZmNhN2RmZmU1MDk5MTkxOTVkZjg3YzljMTYzMGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEwYjFiYzlkZmYwNDk0Mjg3ZDhiMDliMTZhODFjMzE0ODI2MzRiMmQ5OWEyNzAxODdhZDhkZTMzYjIxNzFmYzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3MzhjM2Y3YzY0ODE3Y2ZmY2I5NmM2YjAzNGM1MmZiYjBjNWRjYjk5ODFmMTdlOWVmMWQzNTljYzcwMjdmNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmZmI3N2E5YTE5ZWE2Mjk1NTM1YWQ5MWZjMDZlYTZiZWQ4YWFlMDIyNTg2YjU4NmZiOWNjZjI3NWYzYzU0MWYifQ"
         }
       ]
     },
     {
-      "id": "claim_b145f3e5320844c4a7b905fffffefaca",
-      "statement": "Closing the browser WebSocket calls session.close() on the Gemini session, and error, closed, onerror, and onclose browser paths all converge on stopLiveSession.",
+      "id": "claim_a167aea8cfae4c78a396a1384a2695d1",
+      "statement": "The Gemini Live session uses the role's live model (guest fallback for guests), configured voice and speech language, audio-only modality with input and output transcription, optional server-side google_search grounding, LiveDeclarations tools, and a system instruction with tool directive plus recent-transcript orientation.",
       "evidence": [
         {
-          "resource": "repo://server.ts#L259-L269",
-          "version": "repo-lines-v1:sha256:b7ab0ea7e601d5b95ff17d03736f5e47e31b138f1e49a591ee35b67449e0a2aa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzM2FiZmEzOWNkZjBkMDU3ZWZkMGVkMjIwYmZiNzcxMjFmYzU3N2RmMTI2Njg5OGRiNWNkOWIwOWRmNTFkODYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhZjAwNzYzYmU5ZmYwN2U3YzFjNTdkYTNmMTg0ZThjZmIzYTNjMjBkY2JhZmM5YTI3Mjc1NWIxZGM2YWU5NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxNjQ4YmMyYWEyODlkNmM2YzcwZmQ2ZjIxMmY1OGQwMDU5YmYzMjUzMWU0YTQ1M2RlNzc2NjMyOTZmZDE1MzAifQ"
+          "resource": "repo://internal/gemini/live.go#L191-L225",
+          "version": "repo-lines-v1:sha256:4dac927d1d812f7059b04c1193541a29fd0c8adbf4a46cc1c07820cdf694dd5b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmNjcwNjg0OTQ2NDU4NDQyMGYyMmQ4ODU3OTFhYzdlOWY2MmZlN2U4YWZlMDllMzg3M2I4ZjlmY2YzNmI0OTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhMjQzYzI3NWI4NzkzYTkwZmYyZGE3MGJkODViODMxN2Y2MzVkOWI3M2MzZTI3MWY3NjlmMDhjNTdlYTU2NzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MjQ4OTdmYjUwYzBhMGIxNDY3ZWY1MDcxZTQ2MWRjZWY0NWNjYTg2ZTMxNDQ0MjZmZmM0ZDU1NWZkYzcxOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmOGIwYjcyMzAzMTkyNjg1N2ZkNzhmMGVjNzU4YjZmNjg3MTljMjU0YWRkZWQxZGI2MmQ2MGUzZjYxMDM5YTYifQ"
         },
         {
-          "resource": "repo://src/App.tsx#L453-L471",
-          "version": "repo-lines-v1:sha256:ef7bc163c600950b3d4a0f422d4da428015ef87085051755e7e0dfe09fd2466a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg5Y2ZiOTk1MjBkN2IzYTUyZmIyMjU2OGY1Yzg3Yzc5NDk2YzIwZTJiMmNlMGU1YjNhYmY5ZWRiNzdlYTZkOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZGNkMDQ0NWQ0M2Q0OWMzOTc5OTY3ZDBmNzFhZjk2ZTY5OTVkYTk0NGIwYWYxYzUxMTdjZjYxN2I0YmMxMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1YmZlOTkwMjc5MDYzZDM3NjM5YzI1ZDQ4MmVmMDUwYTBlOGU5MTNkZGNiZjhkMzMwMDYwNzYyYjBjZWNhMmEifQ"
+          "resource": "repo://internal/httpapi/live.go#L233-L262",
+          "version": "repo-lines-v1:sha256:9e30391dc6cdbeddc5bbab3b5883f2b50631b6c27dc33911343827aee52be4db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMGZlNTM3ZjVkMmVjMDU5MzQ1OGNhYWM0MDYxZThlMGNiNjk0ODI1Mjc3ZTc4YWRkZDY0NWE5NjMwZjgyOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MjU4N2U5YWMwNGQ0MzFjNjVlNGIxNzYwMDU0NTUwZjczZDQwNjA5ZmZjZWVjNGQwMzM4NGY2Nzk3YTVmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiMDY2YzU1ZGZiZWJjOWFhZTVlMTU2MjQxZWM1NDgyZGE5Yzk5MTVkN2VjNjU0YTVmYzY0ZmEzNjY5ODM3ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5MTI3ZWIyODEzNzBjMzkzYjZiZDgzNDBjY2EyN2JjMDZmMTFjNjg4ZmMwNDNlMDc5ZTI3MjExYWMxMTE4NWQifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L869-L900",
+          "version": "repo-lines-v1:sha256:566fa96ab35ee910deb0c7c7d46cc599c92c02e520205172d49171cdec538738:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5OTYwOWM1ZTM1MjY5YjdmNWM3ZTdhZThiNGZlOTM4M2M3ZTRkYTRlNGM1MTY5NGMxZDQzODhhN2MwNjJlOTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwY2RmYWI0MmE1Yzg1NjNlODgzZDc2ZmU4MGY3NzMxNTc4NjdhOGQzNWE3MGVmOWFkZGIxNzE4MDdiZjg1MmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyZWIzZWFlOWEzNTIxMjQ0MWRiNzY3MzY0NTYxNmFlNjk0MGJiY2E4NjNmZDUxZjI5YTcwMDg0MDhlOGFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwYTc5MDQzMzYzYTU4ZDY3Njg0MWJkMjljMmVkMmZhYjNjMDdlNDU5OWEyZTNlOWNmNmI5NzE4YTM2N2QzODEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2e0313f81ad741f1a8eef7b8410d5fea",
+      "statement": "Client frames are audio (base64 PCM sent as audio/pcm;rate=16000), text (realtime text), end (turnComplete), and confirm; server frames are connected, audio, input_transcript, output_transcript, interrupted, turn_complete, error, and confirmation_cancelled, while the confirmation frame remains reserved and unused.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/frames.go#L36-L60",
+          "version": "repo-lines-v1:sha256:3feb815af15a5d132716142d915175c628f6bd7fc1bdcd997bfa49d0b9c13bdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1YmY3NjUxNzRlYzMxMzYwYzZiNTJkOWM1OWNiNmZjODFjNmU2MDE2ZWExOTNiZTBhNGQ2MDI2Y2RiODNmODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjZTM5ODA2Y2RjYmI1MjI1ZDlhODc5ZmQwZTU1YzIzYjM4NDE0NWQwNWZjMTFmNTE3NTVjNzM1NTNlYzNjNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyY2M0NmQ5NjhkNDMyODQ2Y2ZlZjU1ZmY5MzI4NGExMjg4ODE2ZTUzZGQ1MWY3ZGM0YWU1YmQ2YmY3MmZlYTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5YWM5YTE3ZDg0NDJmMjVmMWQ1ZmNhODNiZjRiMTk1ZTA3ZmJlMGFiYjFmYzMzNjYwMjAzN2QxNDdkMWM0NTYifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L634-L683",
+          "version": "repo-lines-v1:sha256:04f2f2f6b1436076ba7789a602b6921d3214df434aff9153454ba6c791d0491f:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2MTQ3ZGFmZjQ5YmQxOWZlYjFlZjM1OTY0YmU3NGU5OWQyNzhmZjE2ODcxZDI3MDk0YzM4MTFhNzBiM2RkNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyOTc1MzQ4ODljMjAwYzUwMTU4MzMwMThmNWI3OWRiYTI5NDc2YmE3ZGFiYzMyNmEyMTFjMDdmMzJhY2Q3MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAyOTBiYWI0NzIxZTQ3NGU1OTgzNjk0MTg1MDZjNmYyNDc2OWE1YWRhZGQ2MzY5MmIzOWM2ODQxZjYyMGVjOGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4ZmM1NmUzOWRlNjQ0ZWM0NDdhZDM2NWYxMTI1YTM5NTBmMTA1MTM3NzZkMDU5NWM3OGFkMzEzNDc3ZGIyMjkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c88d2e1e3a6e47d9a0a375c8d315c255",
+      "statement": "A 60-second read deadline refreshed by frames and pongs, 30-second pings, and 60-second session revalidation with a five-second validator cap keep a live socket healthy or reap it; a failed revalidation sends error session_expired and closes the socket.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/live.go#L30-L50",
+          "version": "repo-lines-v1:sha256:c25eba79afffc2504cf5c71ad29f2edf2ef9a0ffe2913be0261e471739cd3642:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwZDk4NmIwZGY3ZTljNDdhYTc4MmIwNjYwOTQ2OWJjOGVlY2E0NzYxMmI4MzhjZjgyOWRkYTRiY2RkZDMzMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyOGE2YzkyZTk1Y2IxM2I5OTQ1MjUyZWJiNTVmZDk0NGVlOTVkYTJmZjZjYzRjZDMxODJiMWIxZDE1YzM0MWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1MmZlOThkOTk5YmUxMjAwZWYzMjdjNjlmMGUwYmE4MzZlNmYxNjVjODBiMmQyZTg4MGM4NDUyY2M4YmYwMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4NWMxYjY0MWVkMjI4ZTZlOGEzODRlNTZjZjczNGY1ZjA1MDdiYTI3NTVkNGE3YjVjOTNhOGY0NmM0OWNhZmYifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L301-L340",
+          "version": "repo-lines-v1:sha256:c9f794def1b4bdf49f1c42de820e041256d0ead0ad297a8981f69ed4149fe3b6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4NzE3OGVjNzhiM2M5ZDI4YjM4ODUyNWJkODQ5ZGUwYTAxMGYyOThhYmRkNTc4ZmMyNjBlMjdkMmZhNWZiODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhNDY0YTczM2UzNGZjNTNiNDc2N2M3YTVmOTY2MmUwZWI3OTlkZmNmZGE1Zjg0MzkwNDA2OTllY2QzY2U4NDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0NjhjNWMyZDI4OGQ2MmU0ZGNjY2YyNzJjODhhODc4YTY3YjQxOTI3NTQxNTYzNmRmNTUwNzE4NzRlYjcwOTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVjZThjNzkwYTJjMjI1MzU3OTNhYjEzNDZlMDAxYmEwY2MzZjM3OGFlMWYzZTg0MjI5ZmExMWNjZDkzZDA1NGUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_05f3ca34d4644a3badfa43aa6010e712",
+      "statement": "Voice tool calls run inline through the same registry with the same actor and schema checks, answer via SendToolResponse before the next read, report tool failures as error bodies rather than closing the socket, clamp detail to 2 KB, and process confirm frames under a single-flight guard with session revalidation.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/live.go#L578-L602",
+          "version": "repo-lines-v1:sha256:0f174983907921d1d2b553c021ce426bcf8feb20c3c8f8f1455cd172ba3131a2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkZDNlZGJjNjdiZDA1MjMzYjM5MWIzNjA0ZWYxZGNiM2MzYjI1MzI5ZmE4MDYzZThmNzAwYTlmMmZkYWZkZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2Njg2MjdiNWIzMTAyOTgzYWE3NWE5Yzg5ODcwYjQyMzMwZDgzNDkxNDYxOWIzMTBjZWIzNjg4M2ZmZWUwMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM1YjMwNDI5MzA5MmIwMzBhNWVmZjc1ZGI0YjZmZmI2Y2I4NjRhOTMxMzFjMjY5ZmQ4NzY0YzQ3NjVkNWY3NGUifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L705-L735",
+          "version": "repo-lines-v1:sha256:f5d7c29226731694ef1f6c3e3aaa2b93ee276c591e3890576e7f5194e0a87a52:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmMjBiYjJlZDNiY2JiY2Y1ZDNkZWMzMjVkNjQ0Y2ZkNTFjN2YyYjA4NzYxNzk1NDJhYWEwNzE1MDMxMmY1MzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhNTExNzQxMDUzNDVlNmIzZjMzMzE4ZGRhYzE4NGM0NDY2Njg5N2VjZDJjMDE4NDg0MWY2MTc3ZTY3ZjkyZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhOThhZWM5NDRjNTk0YWU0OWZhYmMyOGU0MGVmODFhMzExNmRhNzJjODJlZWE5ODUyYmNkMWI4MjkzZmQwNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmMjk0NzA2NjJhMDViY2Y4OGQ4M2ZmZmZhOGE1NGIxMTExODU4NmZiNzRkZjJjYzc2ZTE5ODhlNjM2ZGI3ZWIifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L785-L850",
+          "version": "repo-lines-v1:sha256:7ca07f270e10ddec2613dc0348f7af37a5f960e114264d407e9c8548e1920924:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MWUyNGI4ZTBjNGQ3YjQwYjBlNDRiMGIwZjkxODc3ZWRkN2RmOGVhOWY4ZmQ2NDNmZDQ5OGVhMjM1ZGI4MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwNGQwNGQ1Mjc5NTViMWU3ZDhiZDM2ZTQ3ZmQxYTliN2UzNzNjM2ZjZGRmMzA4MTZmNGE2MTQ2YjYyMWIyNmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3ZTQ4NGYzNmM4ZTBmOWE1YmEyNmNmNDZiNDYxODdkM2UzNDNkY2Y2Njk5MTFjYzU5ZDhmZDY0ZDM4ODE5NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0MDU3YTRmNmFkYjE1NjQzZDc1YTM4MGEyYTg4YzU2OTRmZDcxZjIyY2NhMjYyYTUxNTg2N2ZjYTBjZTgzMmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_19254b9cfdfa4142b6c20d7c8092cd69",
+      "statement": "GoAway is a normal end of session; shutdown refuses new confirmations, waits up to five seconds for an in-flight confirmation to deliver its result, then cancels the writer, closes the Gemini session, and closes the socket after queued frames flush.",
+      "evidence": [
+        {
+          "resource": "repo://internal/httpapi/live.go#L342-L420",
+          "version": "repo-lines-v1:sha256:7e14437a326bfa4543ca239712546decf386859eb36fd1c4ccd439ef3ba1ea28:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU1NjQxZDM0OWVjMzU2MzU0NGMyMGI3MTFjNTQ3ZmVmYmE2NTE3YzMyNGQxODczNzdhNGU0ZWYyMDViNmE3ZWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzNzYwNTI3MjFmNzE2ZGNkY2MxZTE1NmUxYThiZGM5ZmE4MTQ1NjkzY2E1OWNkYjFmNzNjYzE5YmFmZGRhOTcifQ"
+        },
+        {
+          "resource": "repo://internal/httpapi/live.go#L619-L632",
+          "version": "repo-lines-v1:sha256:20cf970f2f79c3ce250954b7a889e7e482b73887ebf3035067a97a163e1c27c3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyMGRjZjlhNjYwOTVjMjYyZWUyODExY2EzMTQ1NWFmZTY1ZTFkZDUyYzdiNTAyZjJiZmEyNDk5MWIxOTQ2MTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3YWQwZTVkNzljOTJhZjhhZWZjMzIwMjg2MzEyOWFiMDNhZDRiMDBiMmExMzc2NDlhYzkxY2Y5N2Y2Yzc1M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1OTdmYjM1NWM2ZmZhZTZiNDkxMTJlMDQ5YzkyZDI5NjE5MTE3ODQzNWRlYjljMGEyYjhkZGJiNmM3Yzk1MDMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:57:24.062Z"
+    "at": "2026-12-11T01:27:05.040Z"
   }
 }
