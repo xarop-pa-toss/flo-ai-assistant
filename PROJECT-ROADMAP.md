@@ -15,7 +15,7 @@ Operator selection: primary intent is **both** the household assistant AND the D
 - Go scaffold & contract baseline: `cmd/flo/` and `internal/` (`config`, `httpapi`, `auth`, `recognition`, `tools`, `store`, `testutil`) are implemented with contract tests, symlink/traversal-safe SPA serving, Vite `/api` + `/live` proxy (D-029), and extracted `src/audio/pcm.ts` and `src/components/AvatarStage.tsx`. `bun run lint` is `tsc --noEmit` only; no ESLint/Prettier config.
 - Telemetry (Phase 8): `usage_events` in the same SQLite file records every chat, Live, and tool call with model, token counts, latency, tool name, outcome, and error code; the monochrome `[ usage ]` drawer and `GET /api/telemetry/summary?days=1|7|15` read aggregates locally, and `-telemetry-report N` prints the same table offline. Nothing leaves the box.
 - Voice path (Phase 14): `/live` carries server-side `google_search` grounding plus the actor's live-safe tool declarations; `toolCall` frames are executed through `Registry.Invoke` and answered with `SendToolResponse`. Destructive writes remain typed-only until voice confirmation is designed. Blink rate in `selectAvatarFrame` is half the original cadence.
-- Now: Phase 6 — Recognition spike and consent UI. The operator unblocked it on 2026-12-09 (Surface Pro 4 plus their own phone is enough), so the protocol in `docs/design/phase6-recognition-spike.md` is ready to run; it is the only phase waiting on hands-on bench time rather than code. Phase 12 is code-complete apart from the operator's own library files, and Phase 11 (admin console) is the only unbuilt planned feature. Phase 15 landed in `774337f` and `950496b`. Phase 16 (Soulbeet MCP and Navidrome playback) is designed and planned — `docs/design/soulbeet-mcp.md`; implementation waits for the uncommitted Phase 11 admin work to land because both touch the store and routes.
+- Now: Phase 6 — Recognition spike and consent UI. The operator unblocked it on 2026-12-09 (Surface Pro 4 plus their own phone is enough), so the protocol in `docs/design/phase6-recognition-spike.md` is ready to run; it is the only phase waiting on hands-on bench time rather than code. Phase 12 is code-complete apart from the operator's own library files, and Phase 11 (admin console) is the only unbuilt planned feature. Phase 15 landed in `774337f` and `950496b`. Phase 16 (Soulbeet MCP and Navidrome playback) is code-complete in `52e4b67`, `87ae08c`, `617312a`, and `ccaefcf`; only the operator's live acceptance (below) is open.
 - Closed on operator decision: Phase 9 — the `/data` restore drill is replaced by the operator's nightly Proxmox backups of the LXC; the manual volume dump stays documented in `README.md:255`, including the `FLO_DATA_KEY` caveat that makes the credentials unreadable without it.
 
 ## 3. Planned phases
@@ -101,14 +101,34 @@ Requested by the operator after a hands-on session on 2026-12-09. Seven items, i
 6. **Usage panel refresh button placement.** ✅ Done — the single success-state refresh button now sits in the daily-spend header row above the table; the failure-state refresh is unchanged.
 7. **Music must survive the lock.** ✅ Done — `handleLock` and the session-expiry path no longer stop the player or reset its gain memory, and `LockScreen` renders the same `MusicPlayer` strip with a local-only slider (no session, no POST). The lock still owns identity, chat, microphone and voice teardown; a different member or a guest taking over the screen still stops the previous member's playback.
 
-### Phase 16 — Soulbeet MCP and Navidrome playback (PLANNED)
+### Phase 16 — Soulbeet MCP and Navidrome playback (IMPLEMENTED; LIVE ACCEPTANCE PENDING)
 Requested by the operator on 2026-12-10 after installing Soulbeet at `https://music.home`. The household library lives in Navidrome behind Soulbeet; Flo should curate it and play it. Design: `docs/design/soulbeet-mcp.md`.
 
 Decisions: one generic MCP client in `internal/mcp` (Streamable HTTP, discovery, dynamic client registration, PKCE, rotating refresh tokens), Soulbeet as the first allowlisted server; owner-only grant first, schema carries `user_id` for later per-member grants; 13 registered tools, reads on voice, confirmed writes typed-only, nothing destructive registered in v1; audio stays behind a signed `/api/music/remote/:id` proxy so no Navidrome credential or Soulbeet token reaches the browser.
 
 Success: the owner connects Soulbeet from Flo with one consent screen; "o que tenho dos Talking Heads?" answers from `soulbeet.search`; "toca Once in a Lifetime" streams through the existing player with a working seek bar; guests get no `soulbeet.*` declaration and `/live` declares only the read tools; a down Soulbeet degrades to a readable error; no token appears in a log, a `ToolResult` or `/api/mcp/status`; `go test ./...`, `go vet ./...`, `gofmt -l`, `bun run lint`, `bun run build` stay green.
 
-Milestones: M1 read-only chain (client, OAuth, encrypted grant, three read tools) → M2 full read allowlist plus the three confirmed writes and policy tests → M3 Navidrome client, Range-capable proxy, `music.play` source → M4 owner card in the settings drawer after Phase 11.
+Milestones: M1 read-only chain (client, OAuth, encrypted grant, three read tools) ✅ `52e4b67` → M2 full read allowlist plus the three confirmed writes and policy tests ✅ `87ae08c` → M3 Navidrome client, Range-capable proxy, `music.play` source ✅ `617312a` → M4 owner card in the settings drawer ✅ `ccaefcf`.
+
+**Operator todo (scheduled 2026-12-11, deferred to 2026-12-12):** the code gates are
+green but the live exit gate has not been run. Steps, in order:
+
+1. Soulbeet → Settings → Config: unset `SECRET_KEY` or set ≥ 32 bytes, and change the
+   seeded `admin`/`admin` password. `curl -i https://music.home/mcp` must stop returning
+   `503 mcp_unavailable`.
+2. Decide the Navidrome account Flo streams as; put it in Flo's `.env` (or the compose
+   `.env` consumed by `env_file`): `FLO_SOULBEET_MCP_URL=https://music.home/mcp`,
+   `FLO_NAVIDROME_USER`, `FLO_NAVIDROME_PASSWORD` (`FLO_NAVIDROME_URL` already defaults to
+   `https://music.home/api/navidrome-proxy/rest`). Restart the Flo container.
+3. Owner settings drawer → `[ música ]` → **ligar**; finish consent on music.home; the card
+   must read `ligado` after **atualizar** (the consent tab returns to `/?mcp=connected`).
+4. Manual acceptance on the Surface: "o que tenho dos Talking Heads?" returns
+   `soulbeet.search` songs; "toca Once in a Lifetime" plays through
+   `/api/music/remote/:id` with a working seek bar; a guest sees no `soulbeet.*` tool;
+   `/live` declares only the reads; stop Soulbeet and confirm a readable error, not a hung
+   turn; no token appears in a log, a `ToolResult`, or `/api/mcp/status`.
+5. Record the result here and, if it passes, drop "(IMPLEMENTED; LIVE ACCEPTANCE PENDING)"
+   from this heading.
 
 ## 4. Scope-creep defenses
 
