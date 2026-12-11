@@ -138,7 +138,8 @@ Requested by the operator on 2026-12-11: Flo as a hub for the self-hosted `*.hom
 Decisions:
 
 - **The list is a file in the repo** (host, caption, optional tags; ~20 rows). Changing it is a commit — the same effort as editing the Caddyfile, with the captions kept next to the names.
-- **Bootstrap once, by hand.** `grep -oE '[a-z0-9-]+\.home' /etc/caddy/Caddyfile | sort -u` on the Caddy LXC, paste the result into the file, write the captions. No keys, no cron, no bind mounts, no parser: Caddy stays on its LXC and Flo never talks to it.
+- **Bootstrap once, by hand.** `docker exec caddy cat /etc/caddy/Caddyfile | grep -oE '[a-z0-9-]+\.home' | sort -u` on the Caddy LXC (Caddy runs in a container there), paste the result into the file, write the captions. No keys, no cron, no bind mounts, no parser: Caddy stays on its LXC and Flo never talks to it.
+- **The Caddy admin API stays untouched.** `:2019` is unauthenticated *and* writable — `POST /load` replaces the whole ingress config — so reading it would mean publishing a full-reconfig endpoint on the LAN, and it returns the running JSON config rather than the Caddyfile anyway. Revisited and declined on 2026-12-11; regenerating a `services.json` on the Caddy box was the alternative, still one moving part too many for a list that changes a few times a year.
 - **No SQLite table in v1.** A static list needs no schema, no import endpoint and no missing-row bookkeeping. Revisit only if it starts changing weekly.
 - **Links are `<a target="_blank" rel="noopener noreferrer">`.** An installed PWA hands external `*.home` origins to the system browser, which is the wanted behaviour.
 - **No guest visibility in v1.** One static list, owner-visible surface only; per-entry visibility waits for SQLite.
