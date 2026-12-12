@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -23,6 +24,10 @@ const (
 	defaultAuditLimit   = 50
 	maxAuditLimit       = 200
 	adminElevationAudit = "auth.elevate"
+	// adminPINSetAudit records the one-time write of a first admin PIN. It is
+	// separate from the elevation entry so the audit can answer "when did this
+	// household start having an admin PIN at all".
+	adminPINSetAudit = "admin.pin.set"
 )
 
 // AdminHandlers serves the admin console foundation: elevation, the effective
@@ -122,7 +127,33 @@ func (h *AdminHandlers) RequireAdminElevation() gin.HandlerFunc {
 	}
 }
 
-// Elevate accepts the admin PIN and starts the elevation window.
+// State reports what the drawer must know before it draws a PIN pad: whether an
+// admin PIN has ever been set. Without it the owner cannot tell "unlock" from
+// "choose the PIN", and the console would ask for a secret nobody created.
+func (h *AdminHandlers) State(c *gin.Context) {
+	sess, ok := SessionFrom(c)
+	if !ok {
+		writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
+		return
+	}
+	user, err := h.Store.UserByID(c.Request.Context(), sess.UserID)
+	if err != nil {
+		h.writeStoreError(c, "load admin user", err)
+		return
+	}
+	payload := gin.H{"adminPinSet": user.AdminPINHash != ""}
+	if ttl, ttlErr := h.Policy.Duration("auth.admin_elevation_seconds"); ttlErr == nil {
+		if sess.AllowsAdminWithin(ttl, h.now()) {
+			payload["elevatedUntil"] = sess.AdminElevatedAt.Add(ttl)
+		}
+	} else if sess.AllowsAdminWithin(auth.AdminElevationTTL, h.now()) {
+		payload["elevatedUntil"] = sess.AdminElevatedAt.Add(auth.AdminElevationTTL)
+	}
+	c.JSON(http.StatusOK, payload)
+}
+
+// Elevate accepts the admin PIN and starts the elevation window. When no admin
+// PIN exists yet, the first call defines it instead of verifying it.
 func (h *AdminHandlers) Elevate(c *gin.Context) {
 	sess, ok := SessionFrom(c)
 	if !ok {
@@ -130,7 +161,8 @@ func (h *AdminHandlers) Elevate(c *gin.Context) {
 		return
 	}
 	var body struct {
-		PIN string `json:"pin"`
+		PIN     string `json:"pin"`
+		Confirm string `json:"confirm"`
 	}
 	if !decodeAdminBody(c, &body) {
 		return
@@ -148,8 +180,16 @@ func (h *AdminHandlers) Elevate(c *gin.Context) {
 		h.writeStoreError(c, "load admin user", err)
 		return
 	}
-	if !user.Admin || user.AdminPINHash == "" {
-		writeAPIError(c, http.StatusForbidden, "admin_forbidden", "no admin PIN is set for this account")
+	if !user.Admin {
+		writeAPIError(c, http.StatusForbidden, "admin_forbidden", "this account cannot open the admin console")
+		return
+	}
+	// An empty admin PIN hash is the state the upgrade path deliberately leaves
+	// behind: bootstrap sets login PINs only and nothing invents an admin secret.
+	// The owner session is the proof of identity here, and `confirm` keeps a
+	// mistyped PIN from locking the console for good.
+	if user.AdminPINHash == "" {
+		h.setFirstAdminPIN(c, sess, user, body.PIN, body.Confirm, now)
 		return
 	}
 	if !validAdminPINShape(body.PIN, h.adminPINMinLength()) {
@@ -164,7 +204,51 @@ func (h *AdminHandlers) Elevate(c *gin.Context) {
 		return
 	}
 	h.limiter.reset(bucket)
+	h.grantElevation(c, sess, now)
+}
 
+// setFirstAdminPIN stores the admin PIN the owner just chose and unlocks with
+// it. The PIN is never echoed, logged or returned; only its hash reaches
+// SQLite.
+func (h *AdminHandlers) setFirstAdminPIN(c *gin.Context, sess auth.AuthSession, user store.User, pin, confirm string, now time.Time) {
+	min := h.adminPINMinLength()
+	if !validAdminPINShape(pin, min) {
+		writeAPIError(c, http.StatusBadRequest, "admin_pin_invalid", fmt.Sprintf("admin PIN must be %d to 12 digits", min))
+		return
+	}
+	if confirm != pin {
+		writeAPIError(c, http.StatusBadRequest, "admin_pin_mismatch", "the two admin PIN entries differ")
+		return
+	}
+	hash, err := auth.HashPIN(pin)
+	if err != nil {
+		h.writeStoreError(c, "hash admin PIN", err)
+		return
+	}
+	if err := h.Store.SetAdminPINHash(c.Request.Context(), user.ID, hash); err != nil {
+		h.writeStoreError(c, "store admin PIN", err)
+		return
+	}
+	h.limiter.reset("admin:" + sess.UserID)
+
+	if err := h.Auditor.Record(c.Request.Context(), admin.Entry{
+		ActorUserID:   sess.UserID,
+		ActorDeviceID: sess.DeviceID,
+		Action:        adminPINSetAudit,
+		TargetKind:    "user",
+		TargetID:      user.ID,
+		Outcome:       "ok",
+		RequestID:     newRequestID(),
+		CreatedAt:     now,
+	}); err != nil {
+		log.Printf("admin audit: set admin PIN: %v", err)
+	}
+	h.grantElevation(c, sess, now)
+}
+
+// grantElevation marks the session unlocked and answers with the expiry. Both
+// the verify path and the first-set path end here so the client sees one shape.
+func (h *AdminHandlers) grantElevation(c *gin.Context, sess auth.AuthSession, now time.Time) {
 	if err := h.Store.SetSessionElevatedAt(c.Request.Context(), sess.ID, now); err != nil {
 		h.writeStoreError(c, "elevate session", err)
 		return

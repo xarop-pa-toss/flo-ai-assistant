@@ -356,6 +356,15 @@ export const pt = Object.freeze({
       hint: "A sessão de operador expira ao fim de alguns minutos.",
       busy: "a desbloquear…",
       failed: "Não foi possível desbloquear as definições.",
+      setHeading: "definir PIN de admin",
+      setCaption: "PIN de admin",
+      setHint:
+        "Ainda não existe. Escolhe 6 a 12 dígitos — o PIN de login não serve e não fica guardado aqui.",
+      confirmHeading: "repetir PIN de admin",
+      confirmCaption: "repete",
+      confirmHint: "Escreve o mesmo PIN outra vez.",
+      mismatch: "Os PIN não coincidem. Tenta outra vez.",
+      pinInvalid: "O PIN de admin tem de ter 6 a 12 dígitos.",
     },
     /** Household music server card. The link state only; no token is shown. */
     music: {

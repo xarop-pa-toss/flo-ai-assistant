@@ -455,3 +455,84 @@ func TestAdminAuditRecordsStateChangesWithoutSecrets(t *testing.T) {
 		t.Errorf("bad before status = %d, want 400", rec.Code)
 	}
 }
+
+// TestFirstAdminPINIsDefinedByTheOwner covers the only provisioning path the
+// household has: bootstrap sets login PINs and never invents an admin secret, so
+// the first unlock defines one. A mistyped confirmation must leave the console
+// unprovisioned rather than store a PIN the owner cannot read back.
+func TestFirstAdminPINIsDefinedByTheOwner(t *testing.T) {
+	env := newSettingsEnv(t)
+	if err := env.store.SetAdminPINHash(context.Background(), "u_owner", ""); err != nil {
+		t.Fatalf("clear admin PIN: %v", err)
+	}
+	owner := env.ownerCookie()
+
+	state := func() map[string]any {
+		t.Helper()
+		rec := env.request(http.MethodGet, "/api/admin/state", nil, owner)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("state status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode state: %v", err)
+		}
+		return body
+	}
+
+	if body := state(); body["adminPinSet"] != false {
+		t.Fatalf("adminPinSet = %v before any PIN exists, want false", body["adminPinSet"])
+	}
+
+	rec := env.request(http.MethodPost, "/api/admin/elevate", map[string]string{
+		"pin": "482196", "confirm": "482195",
+	}, owner)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("mismatched confirm status = %d, want 400 (body %s)", rec.Code, rec.Body.String())
+	}
+	if body := decodeAPIError(t, rec); body.Error.Code != "admin_pin_mismatch" {
+		t.Errorf("mismatched confirm code = %q, want admin_pin_mismatch", body.Error.Code)
+	}
+	if body := state(); body["adminPinSet"] != false {
+		t.Fatalf("a mismatched confirm stored a PIN")
+	}
+
+	rec = env.request(http.MethodPost, "/api/admin/elevate", map[string]string{
+		"pin": "482196", "confirm": "482196",
+	}, owner)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first set status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	body := state()
+	if body["adminPinSet"] != true {
+		t.Fatalf("adminPinSet = %v after the first PIN, want true", body["adminPinSet"])
+	}
+	if _, ok := body["elevatedUntil"]; !ok {
+		t.Errorf("state right after the set has no elevatedUntil")
+	}
+	if rec := env.request(http.MethodGet, "/api/admin/config", nil, owner); rec.Code != http.StatusOK {
+		t.Errorf("elevated config status = %d, want 200", rec.Code)
+	}
+}
+
+// TestDefinedAdminPINStopsAcceptingDefinitions proves the set branch runs once:
+// afterwards a fresh pin/confirm pair is just a wrong PIN and cannot overwrite
+// the stored hash.
+func TestDefinedAdminPINStopsAcceptingDefinitions(t *testing.T) {
+	env := newSettingsEnv(t)
+	owner := env.elevatedOwner()
+
+	rec := env.request(http.MethodPost, "/api/admin/elevate", map[string]string{
+		"pin": "999999", "confirm": "999999",
+	}, owner)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("second definition status = %d, want 401 (body %s)", rec.Code, rec.Body.String())
+	}
+	if body := decodeAPIError(t, rec); body.Error.Code != "invalid_admin_pin" {
+		t.Errorf("code = %q, want invalid_admin_pin", body.Error.Code)
+	}
+
+	if cookie := env.elevatedOwner(); cookie == nil {
+		t.Fatal("original admin PIN no longer elevates")
+	}
+}

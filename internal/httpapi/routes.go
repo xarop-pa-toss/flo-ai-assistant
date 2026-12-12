@@ -225,6 +225,7 @@ func registerAdminRoutes(r *gin.Engine, deps RouterDeps) {
 	requireSession := deps.Auth.RequireSession()
 
 	r.POST("/api/admin/elevate", requireSession, RequireAdmin(), handlers.Elevate)
+	r.GET("/api/admin/state", requireSession, RequireAdmin(), handlers.State)
 	r.POST("/api/admin/lock", requireSession, RequireAdmin(), handlers.Lock)
 	r.GET("/api/admin/config", requireSession, RequireAdmin(), handlers.Config)
 	r.PATCH("/api/admin/settings", requireSession, RequireAdmin(), handlers.RequireAdminElevation(), handlers.PatchSettings)
@@ -251,6 +252,7 @@ type adminRoute struct{ method, path string }
 func adminRoutePaths() []adminRoute {
 	return []adminRoute{
 		{http.MethodPost, "/api/admin/elevate"},
+		{http.MethodGet, "/api/admin/state"},
 		{http.MethodPost, "/api/admin/lock"},
 		{http.MethodGet, "/api/admin/config"},
 		{http.MethodPatch, "/api/admin/settings"},

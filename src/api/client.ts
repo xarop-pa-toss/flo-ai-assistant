@@ -1283,10 +1283,31 @@ export async function disconnectMCP(): Promise<void> {
   await settingsRequest("/api/mcp/disconnect", "POST");
 }
 
-/** Owner-only: unlock the settings surface for the elevation TTL. */
-export async function elevateSettings(pin: string): Promise<SettingsElevation> {
+/** Owner-only: whether an admin PIN exists yet. The drawer draws "choose"
+ * instead of "unlock" from this answer alone, because the owner session is the
+ * only proof of identity the household has before the PIN exists. */
+export async function fetchAdminState(): Promise<{ adminPinSet: boolean }> {
+  const payload = await settingsRequest("/api/admin/state", "GET");
+  const data = asRecord(payload);
+  if (!data) {
+    throw new ChatApiError(pt.errors.invalidSettingsResponse, {
+      status: 200,
+      code: "invalid_response",
+    });
+  }
+  return { adminPinSet: asBoolean(data.adminPinSet) };
+}
+
+/** Owner-only: unlock the settings surface for the elevation TTL. When the
+ * household has no admin PIN yet, the same call defines it: `confirm` is the
+ * second entry, and the server stores only the hash. */
+export async function elevateSettings(
+  pin: string,
+  confirm?: string
+): Promise<SettingsElevation> {
   const payload = await settingsRequest("/api/admin/elevate", "POST", {
     pin,
+    ...(confirm === undefined ? {} : { confirm }),
   });
   const data = asRecord(payload);
   if (!data) {

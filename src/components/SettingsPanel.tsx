@@ -5,6 +5,7 @@ import {
   connectMCP,
   disconnectMCP,
   elevateSettings,
+  fetchAdminState,
   fetchMCPStatus,
   fetchProviderSettings,
   fetchProviderUsage,
@@ -228,6 +229,9 @@ export function SettingsPanel({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<PanelFailure | null>(null);
   const [needsElevation, setNeedsElevation] = useState(false);
+  const [adminPinSet, setAdminPinSet] = useState<boolean | null>(null);
+  const [choosingPin, setChoosingPin] = useState(false);
+  const [chosenPin, setChosenPin] = useState<string | null>(null);
   const [elevationBusy, setElevationBusy] = useState(false);
   const [elevationError, setElevationError] = useState<string | null>(null);
   const [settingsToken, setSettingsToken] = useState(0);
@@ -534,20 +538,70 @@ export function SettingsPanel({
     })();
   };
 
+  useEffect(() => {
+    if (!needsElevation) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const state = await fetchAdminState();
+        if (!cancelled) {
+          setAdminPinSet(state.adminPinSet);
+        }
+      } catch {
+        // An unreadable state must not block the unlock: fall back to asking for
+        // an existing PIN, which is the safe half of the two behaviours.
+        if (!cancelled) {
+          setAdminPinSet(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [needsElevation]);
+
   const handleElevate = (pin: string) => {
+    if (adminPinSet === false) {
+      if (!choosingPin) {
+        setChosenPin(pin);
+        setChoosingPin(true);
+        setElevationError(null);
+        return;
+      }
+      if (chosenPin !== pin) {
+        setChosenPin(null);
+        setChoosingPin(false);
+        setElevationError(pt.settings.elevation.mismatch);
+        return;
+      }
+    }
+
     setElevationBusy(true);
     setElevationError(null);
     void (async () => {
       try {
-        await elevateSettings(pin);
+        await elevateSettings(pin, adminPinSet === false ? pin : undefined);
         setNeedsElevation(false);
+        setAdminPinSet(true);
+        setChoosingPin(false);
+        setChosenPin(null);
         const retry = retryRef.current;
         retryRef.current = null;
         retry?.();
       } catch (err: unknown) {
-        if (err instanceof ChatApiError && err.code === "invalid_pin") {
+        if (err instanceof ChatApiError && err.code === "invalid_admin_pin") {
           setElevationError(pt.errors.invalidPin);
-        } else if (err instanceof ChatApiError && err.code === "rate_limited") {
+        } else if (
+          err instanceof ChatApiError &&
+          err.code === "admin_pin_invalid"
+        ) {
+          setElevationError(pt.settings.elevation.pinInvalid);
+        } else if (
+          err instanceof ChatApiError &&
+          err.code === "too_many_attempts"
+        ) {
           setElevationError(pt.errors.tooMany);
         } else if (err instanceof SessionExpiredError) {
           setElevationError(err.message);
@@ -564,6 +618,23 @@ export function SettingsPanel({
       }
     })();
   };
+
+  const choosingFirstPIN = adminPinSet === false;
+  const elevationHeading = choosingFirstPIN
+    ? choosingPin
+      ? pt.settings.elevation.confirmHeading
+      : pt.settings.elevation.setHeading
+    : pt.settings.elevation.heading;
+  const elevationHint = choosingFirstPIN
+    ? choosingPin
+      ? pt.settings.elevation.confirmHint
+      : pt.settings.elevation.setHint
+    : pt.settings.elevation.hint;
+  const elevationCaption = choosingFirstPIN
+    ? choosingPin
+      ? pt.settings.elevation.confirmCaption
+      : pt.settings.elevation.setCaption
+    : pt.settings.elevation.caption;
 
   const chatModels = settings
     ? settings.models.filter((model) => model.toolsSupported)
@@ -630,17 +701,20 @@ export function SettingsPanel({
 
       <div className="flex-1 overflow-y-auto p-5 space-y-5 select-text">
         {needsElevation && (
-          <section aria-label={pt.settings.elevation.heading} className="space-y-3">
+          <section
+            aria-label={elevationHeading}
+            className="space-y-3"
+          >
             <h2 className="font-sans text-sm font-semibold text-neutral-950">
-              {pt.settings.elevation.heading}
+              {elevationHeading}
             </h2>
             <p className="font-mono text-[10px] text-neutral-500 leading-relaxed">
-              {pt.settings.elevation.hint}
+              {elevationHint}
             </p>
             <PinPad
               onSubmit={handleElevate}
               busy={elevationBusy}
-              caption={pt.settings.elevation.caption}
+              caption={elevationCaption}
             />
             {elevationBusy && (
               <p className="font-mono text-[10px] text-neutral-500">
