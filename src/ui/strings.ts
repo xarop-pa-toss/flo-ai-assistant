@@ -97,6 +97,8 @@ export const pt = Object.freeze({
     refreshAria: "Procurar serviços novos no caddy",
     refreshing: "a procurar…",
     refreshFailed: "o caddy não respondeu · a lista anterior continua",
+    up: "no ar",
+    down: "em baixo",
     oneService: "1 serviço",
     manyServices: "{count} serviços",
     hint: "Enter abre o primeiro · abre num separador novo",

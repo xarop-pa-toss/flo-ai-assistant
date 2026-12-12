@@ -1385,3 +1385,49 @@ export function fetchHubServices(): Promise<HubServices> {
 export function refreshHubServices(): Promise<HubServices> {
   return requestHubServices("POST");
 }
+
+/**
+ * Ask the server to probe the hosts the drawer is about to draw.
+ *
+ * The list travels in the body because only the browser knows it: captions live
+ * in src/hub/services.ts and discovery adds hosts the server never sees. Never
+ * throws — an unreachable endpoint means "no marks", which is how the list
+ * looked before health checks existed, so a broken Flo cannot break the drawer.
+ */
+export async function checkHubHealth(
+  hosts: readonly string[]
+): Promise<Record<string, boolean>> {
+  if (hosts.length === 0) {
+    return {};
+  }
+  try {
+    const response = await fetch("/api/hub/health", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Flo-Device": getDeviceId(),
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({ hosts }),
+    });
+    if (!response.ok) {
+      return {};
+    }
+    const data = asRecord(await parseJsonSafely(response));
+    const rows = data?.hosts;
+    if (!Array.isArray(rows)) {
+      return {};
+    }
+    const health: Record<string, boolean> = {};
+    for (const entry of rows) {
+      const row = asRecord(entry);
+      const host = row?.host;
+      if (typeof host === "string" && typeof row?.up === "boolean") {
+        health[host] = row.up;
+      }
+    }
+    return health;
+  } catch {
+    return {};
+  }
+}

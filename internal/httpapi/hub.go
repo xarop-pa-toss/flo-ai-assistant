@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -57,5 +58,72 @@ func NewHubRefreshHandler(discoverer *hub.Discoverer) gin.HandlerFunc {
 			_ = discoverer.Refresh(c.Request.Context())
 		}
 		c.JSON(http.StatusOK, hubServicesResponse(discoverer))
+	}
+}
+
+// maxHubHealthBodyBytes bounds the probe request. Thirty-two hostnames are a
+// few hundred bytes; anything much larger is not a drawer asking.
+const maxHubHealthBodyBytes = 8 << 10
+
+// hubHealthBody is the wire shape of POST /api/hub/health: one row per valid
+// host, in request order.
+type hubHealthBody struct {
+	Hosts []hubProbeBody `json:"hosts"`
+}
+
+type hubProbeBody struct {
+	Host  string `json:"host"`
+	Up    bool   `json:"up"`
+	Code  int    `json:"code,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// hubHealthRequest is what the drawer sends: the hosts it is about to draw.
+type hubHealthRequest struct {
+	Hosts []string `json:"hosts"`
+}
+
+// HubHealthCheck is the probe the health route runs. It exists as a parameter so
+// the route can be tested without dialling anything, and so a future caller can
+// swap in a cached round.
+type HubHealthCheck func(ctx context.Context, hosts []string) []hub.Probe
+
+// NewHubHealthHandler answers POST /api/hub/health with a liveness probe per
+// host.
+//
+// The caller sends the list because the display list does not exist server-side:
+// captions live in src/hub/services.ts, and discovery only knows the hosts Caddy
+// publishes. Probing the union here would mean copying the hand-written list
+// into Go and keeping two lists honest. Every entry is revalidated as a bare
+// hostname (no IP literal, no port, no scheme), so the endpoint cannot be used
+// to make the box dial arbitrary addresses, and the round is capped and bounded
+// so a member cannot turn it into a flood.
+//
+// It answers 200 for every valid request — down hosts are the answer, not an
+// error — and only 400 for a body that is not JSON.
+func NewHubHealthHandler() gin.HandlerFunc {
+	return NewHubHealthHandlerWith(hub.CheckHealth)
+}
+
+// NewHubHealthHandlerWith builds the same route around a supplied probe.
+func NewHubHealthHandlerWith(check HubHealthCheck) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxHubHealthBodyBytes)
+		var body hubHealthRequest
+		if err := c.ShouldBindJSON(&body); err != nil {
+			writeAPIError(c, http.StatusBadRequest, "bad_request", "invalid JSON body")
+			return
+		}
+		probes := check(c.Request.Context(), body.Hosts)
+		out := make([]hubProbeBody, 0, len(probes))
+		for _, result := range probes {
+			out = append(out, hubProbeBody{
+				Host:  result.Host,
+				Up:    result.Up,
+				Code:  result.Code,
+				Error: result.Err,
+			})
+		}
+		c.JSON(http.StatusOK, hubHealthBody{Hosts: out})
 	}
 }

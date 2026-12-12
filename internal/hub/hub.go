@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -259,6 +260,48 @@ func (d *Discoverer) writeCache(raw []byte) {
 // hostPattern accepts a bare hostname: no scheme, port, path or wildcard.
 var hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
+// ValidHost reports whether the string is a bare lowercase hostname. An IP
+// literal is rejected on purpose: the hub opens names, and a probe endpoint that
+// dialled addresses would be an SSRF helper for any household member.
+func ValidHost(host string) bool {
+	if host == "" || len(host) > 253 || strings.Contains(host, "..") {
+		return false
+	}
+	// A single label is not a site: the hub opens names like music.home, and a
+	// bare "caddy" would resolve through the container's search domains.
+	if !strings.Contains(host, ".") {
+		return false
+	}
+	if net.ParseIP(host) != nil {
+		return false
+	}
+	return hostPattern.MatchString(host)
+}
+
+// NormalizeHosts keeps the valid bare hostnames — trimmed, lowercased,
+// deduped, in request order — and drops everything else. limit <= 0 means no
+// cap. It is the lenient twin of parseHosts: a probe round is a list to draw,
+// so one bad entry must not discard the rest.
+func NormalizeHosts(hosts []string, limit int) []string {
+	seen := make(map[string]struct{}, len(hosts))
+	out := make([]string, 0, len(hosts))
+	for _, entry := range hosts {
+		host := strings.ToLower(strings.TrimSpace(entry))
+		if !ValidHost(host) {
+			continue
+		}
+		if _, ok := seen[host]; ok {
+			continue
+		}
+		seen[host] = struct{}{}
+		out = append(out, host)
+		if limit > 0 && len(out) == limit {
+			break
+		}
+	}
+	return out
+}
+
 // parseHosts reads a JSON array of hostnames, normalises, sorts and dedupes
 // them. Anything else is an error, so a mangled export never half-populates the
 // drawer.
@@ -274,7 +317,7 @@ func parseHosts(raw []byte) ([]string, error) {
 		if host == "" {
 			continue
 		}
-		if len(host) > 253 || !hostPattern.MatchString(host) || strings.Contains(host, "..") {
+		if !ValidHost(host) {
 			return nil, fmt.Errorf("hub: %q is not a bare hostname", entry)
 		}
 		if _, ok := seen[host]; ok {

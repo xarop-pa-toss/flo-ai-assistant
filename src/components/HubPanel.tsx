@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { fetchHubServices, refreshHubServices } from "../api/client";
+import {
+  checkHubHealth,
+  fetchHubServices,
+  refreshHubServices,
+} from "../api/client";
+import { healthMark, type HubHealth } from "../hub/health";
 import {
   HUB_SERVICES,
   filterServices,
@@ -26,6 +31,7 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
   const [discoveryOn, setDiscoveryOn] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
+  const [health, setHealth] = useState<HubHealth>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -50,10 +56,34 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
     };
   }, [open]);
 
-  const visible = useMemo(
-    () => filterServices(mergeServices(HUB_SERVICES, discovered), query),
-    [query, discovered]
+  const services = useMemo(
+    () => mergeServices(HUB_SERVICES, discovered),
+    [discovered]
   );
+  const visible = useMemo(
+    () => filterServices(services, query),
+    [services, query]
+  );
+
+  // Liveness runs after the list is on screen, never before: a dead site costs
+  // a probe timeout, and no row should wait for it. Every host is checked once
+  // per open (and once per refresh), not per keystroke — the filter only hides
+  // rows, it does not change what exists.
+  useEffect(() => {
+    if (!open || services.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const result = await checkHubHealth(services.map((service) => service.host));
+      if (!cancelled) {
+        setHealth(result);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, services]);
 
   if (!open) {
     return null;
@@ -151,28 +181,41 @@ export function HubPanel({ open, onClose }: HubPanelProps) {
       </div>
 
       <ul ref={listRef} className="flex-1 overflow-y-auto">
-        {visible.map((service) => (
-          <li key={service.host} className="border-b border-black/20">
-            <a
-              href={serviceHref(service)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block px-5 py-3 hover:bg-neutral-100 focus:outline-none focus-visible:bg-neutral-100"
-            >
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="font-sans text-[13px] font-semibold text-neutral-950">
-                  {service.name}
+        {visible.map((service) => {
+          const mark = healthMark(health, service.host);
+          return (
+            <li key={service.host} className="border-b border-black/20">
+              <a
+                href={serviceHref(service)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block px-5 py-3 hover:bg-neutral-100 focus:outline-none focus-visible:bg-neutral-100"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-sans text-[13px] font-semibold text-neutral-950">
+                    {service.name}
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-500 whitespace-nowrap">
+                    {mark && (
+                      <span
+                        role="img"
+                        aria-label={mark.label}
+                        title={mark.label}
+                        className="mr-1"
+                      >
+                        {mark.glyph}
+                      </span>
+                    )}
+                    {service.host}
+                  </span>
                 </span>
-                <span className="font-mono text-[10px] text-neutral-500 whitespace-nowrap">
-                  {service.host}
+                <span className="mt-0.5 block font-mono text-[10px] text-neutral-600">
+                  {service.caption}
                 </span>
-              </span>
-              <span className="mt-0.5 block font-mono text-[10px] text-neutral-600">
-                {service.caption}
-              </span>
-            </a>
-          </li>
-        ))}
+              </a>
+            </li>
+          );
+        })}
         {visible.length === 0 && (
           <li className="px-5 py-3 font-mono text-[10px] text-neutral-500">
             {HUB_SERVICES.length === 0 ? pt.hub.none : pt.hub.empty}

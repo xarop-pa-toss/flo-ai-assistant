@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
-	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 )
 
 type hubBody struct {
@@ -203,5 +203,77 @@ func TestHubServicesKeepsServingWhileTheExporterIsDown(t *testing.T) {
 	}
 	if body.Error == "" {
 		t.Error("error is empty; want the upstream failure reported")
+	}
+}
+
+// hubHealthBody mirrors the probe route's payload.
+type hubHealthBody struct {
+	Hosts []struct {
+		Host  string `json:"host"`
+		Up    bool   `json:"up"`
+		Code  int    `json:"code"`
+		Error string `json:"error"`
+	} `json:"hosts"`
+}
+
+// The drawer sends the hosts it is about to draw, so the route is a second
+// place where an untrusted list reaches the network. Only bare hostnames may
+// survive, and an unreachable host is an answer rather than an error.
+func TestHubHealthProbesOnlyValidHosts(t *testing.T) {
+	env, _ := hubEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`["photos.home"]`))
+	})
+	cookie, _ := env.login("u_wife", "7392", "device-hub-2", "open")
+
+	rec := env.request(http.MethodPost, "/api/hub/health", map[string]any{
+		"hosts": []string{"probe.invalid", "10.10.10.5", "https://docs.home", "bad host"},
+	}, cookie, "device-hub-2")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body hubHealthBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if len(body.Hosts) != 1 {
+		t.Fatalf("hosts = %+v; want exactly the one valid host", body.Hosts)
+	}
+	if body.Hosts[0].Host != "probe.invalid" {
+		t.Fatalf("host = %q; want probe.invalid", body.Hosts[0].Host)
+	}
+	if body.Hosts[0].Up {
+		t.Fatalf("a reserved TLD reported up: %+v", body.Hosts[0])
+	}
+}
+
+func TestHubHealthRequiresMembership(t *testing.T) {
+	env, _ := hubEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	})
+	guestLogin := env.request(http.MethodPost, "/api/auth/guest", map[string]string{
+		"deviceId": "device-hub-3", "mode": auth.ModeOpen,
+	}, nil, "")
+	if guestLogin.Code != http.StatusOK {
+		t.Fatalf("guest login status = %d, body = %s", guestLogin.Code, guestLogin.Body.String())
+	}
+	guest := findCookie(t, guestLogin, httpapi.SessionCookieName)
+	rec := env.request(http.MethodPost, "/api/hub/health", map[string]any{
+		"hosts": []string{"probe.invalid"},
+	}, guest, "device-hub-3")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("guest status = %d; want 403", rec.Code)
+	}
+}
+
+func TestHubHealthRejectsMalformedBody(t *testing.T) {
+	env, _ := hubEnv(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	})
+	cookie, _ := env.login("u_wife", "7392", "device-hub-4", "open")
+	rec := env.request(http.MethodPost, "/api/hub/health", map[string]any{
+		"hosts": "photos.home",
+	}, cookie, "device-hub-4")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s; want 400", rec.Code, rec.Body.String())
 	}
 }
