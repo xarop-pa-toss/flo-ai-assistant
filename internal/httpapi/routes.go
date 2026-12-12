@@ -66,6 +66,9 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			deps.Soulbeet = svc
 		}
 	}
+	if deps.ProviderSettings == nil && deps.Store != nil {
+		deps.ProviderSettings = provider.NewSettings(deps.Store, cfg.DataKey, cfg)
+	}
 	if deps.Tools == nil && deps.Store != nil {
 		toolCfg := adapters.Config{
 			GeminiAPIKey:     cfg.GeminiAPIKey,
@@ -80,15 +83,14 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			toolCfg.Soulbeet = deps.Soulbeet
 		}
 		toolCfg.Navidrome = deps.Navidrome
+		if deps.ProviderSettings != nil {
+			toolCfg.FunctionModel = deps.ProviderSettings.FunctionModel
+		}
 		deps.Tools = adapters.NewRegistry(toolCfg, deps.Store)
 	}
 	if deps.Telemetry == nil && deps.Store != nil {
 		deps.Telemetry = telemetry.NewRecorder(deps.Store.DB())
 	}
-	if deps.ProviderSettings == nil && deps.Store != nil {
-		deps.ProviderSettings = provider.NewSettings(deps.Store, cfg.DataKey, cfg)
-	}
-
 	r := gin.New()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		log.Printf("WARNING: invalid FLO_TRUSTED_PROXIES, trusting no proxy: %v", err)

@@ -2,12 +2,14 @@
 package adapters
 
 import (
+	"context"
 	"strings"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/calendar"
@@ -40,6 +42,9 @@ type Config struct {
 	// Navidrome streams the remote library and answers music.play searches
 	// when no MCP grant is usable. Nil keeps playback local.
 	Navidrome *navidrome.Client
+	// FunctionModel resolves the operator's per-function model choice at call
+	// time. Nil keeps the constructor models.
+	FunctionModel func(ctx context.Context, function string) string
 }
 
 // NewRegistry builds the full registry with its own confirmation manager.
@@ -77,8 +82,19 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 		searchModel = fallbackModel
 	}
 	imageModel := strings.TrimSpace(cfg.ImageModel)
-	search.Register(r, search.New(cfg.GeminiAPIKey, searchModel))
-	maps.Register(r, maps.New(cfg.GeminiAPIKey, searchModel))
-	images.Register(r, images.New(cfg.GeminiAPIKey, imageModel))
+	searchTool := search.New(cfg.GeminiAPIKey, searchModel)
+	mapsTool := maps.New(cfg.GeminiAPIKey, searchModel)
+	imageTool := images.New(cfg.GeminiAPIKey, imageModel)
+	if cfg.FunctionModel != nil {
+		modelAt := func(function string) func(context.Context) string {
+			return func(ctx context.Context) string { return cfg.FunctionModel(ctx, function) }
+		}
+		searchTool.WithModelFunc(modelAt(provider.FunctionSearch))
+		mapsTool.WithModelFunc(modelAt(provider.FunctionSearch))
+		imageTool.WithModelFunc(modelAt(provider.FunctionImage))
+	}
+	search.Register(r, searchTool)
+	maps.Register(r, mapsTool)
+	images.Register(r, imageTool)
 	soulbeet.Register(r, cfg.Soulbeet)
 }

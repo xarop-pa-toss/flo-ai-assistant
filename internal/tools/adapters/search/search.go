@@ -29,7 +29,22 @@ type Input struct {
 type Tool struct {
 	gen        Generator
 	model      string
+	modelFunc  func(context.Context) string
 	configured bool
+}
+
+// ModelFunc overrides the model per call, so the operator's per-function
+// choice applies to the next turn without rebuilding the registry. Nil keeps
+// the constructor's model.
+type ModelFunc func(context.Context) string
+
+func (t *Tool) modelFor(ctx context.Context) string {
+	if t.modelFunc != nil {
+		if model := strings.TrimSpace(t.modelFunc(ctx)); model != "" {
+			return model
+		}
+	}
+	return t.model
 }
 
 // New returns a production tool. An empty apiKey leaves the tool configured
@@ -41,6 +56,12 @@ func New(apiKey, model string) *Tool {
 // NewWithGenerator returns a tool backed by an injected generator, for tests.
 func NewWithGenerator(gen Generator, model string) *Tool {
 	return &Tool{gen: gen, model: model, configured: gen != nil}
+}
+
+// WithModelFunc returns a copy of the tool that resolves its model per call.
+func (t *Tool) WithModelFunc(fn ModelFunc) *Tool {
+	t.modelFunc = fn
+	return t
 }
 
 func (*Tool) Name() string { return ToolName }
@@ -55,7 +76,7 @@ func (t *Tool) Run(ctx context.Context, in Input, _ auth.AuthSession) (tools.Too
 		return adaptutil.Error(ToolName, "tool_not_configured", "Gemini is not configured",
 			lingo.T(lang, "A pesquisa web não está configurada.", "Web search is not configured.")), nil
 	}
-	resp, err := t.gen.GenerateContent(ctx, t.model,
+	resp, err := t.gen.GenerateContent(ctx, t.modelFor(ctx),
 		[]*genai.Content{genai.NewContentFromText(query, genai.RoleUser)},
 		&genai.GenerateContentConfig{
 			SystemInstruction: genai.NewContentFromText(lingo.T(lang,

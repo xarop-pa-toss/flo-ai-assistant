@@ -53,7 +53,7 @@ func (s *Settings) Resolve(ctx context.Context, role string) (Selection, error) 
 			if err := s.writeFallbackState(ctx, state); err != nil {
 				return Selection{}, err
 			}
-			return Selection{Provider: "gemini", Model: s.envModel(role)}, nil
+			return Selection{Provider: "gemini", Model: s.geminiModel(ctx, role)}, nil
 		}
 		return s.resolveOpenCode(ctx, role)
 	}
@@ -62,7 +62,7 @@ func (s *Settings) Resolve(ctx context.Context, role string) (Selection, error) 
 	if err := s.clearFallbackState(ctx); err != nil {
 		return Selection{}, err
 	}
-	return Selection{Provider: "gemini", Model: s.envModel(role)}, nil
+	return Selection{Provider: "gemini", Model: s.geminiModel(ctx, role)}, nil
 }
 
 func (s *Settings) resolveOpenCode(ctx context.Context, role string) (Selection, error) {
@@ -140,11 +140,16 @@ func (s *Settings) selectedModel(ctx context.Context, role string) (string, erro
 	return s.setting(ctx, KeyModelChat, s.cfg.ChatModel)
 }
 
-func (s *Settings) envModel(role string) string {
+// geminiModel reads the Gemini-side chat model directly. It must not go
+// through FunctionModel here: the provider setting may still say opencode
+// while the turn is falling back to Gemini, and an OpenCode id would then be
+// handed to the Gemini API.
+func (s *Settings) geminiModel(ctx context.Context, role string) string {
+	key, def := KeyGeminiChat, s.cfg.ChatModel
 	if role == RoleGuest {
-		return s.cfg.GuestModel
+		key, def = KeyGeminiGuest, s.cfg.GuestModel
 	}
-	return s.cfg.ChatModel
+	return s.FunctionModelKey(ctx, key, def)
 }
 
 // newSessionSeed mints a per-conversation id. An entropy failure returns an

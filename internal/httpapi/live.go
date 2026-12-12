@@ -22,6 +22,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -98,6 +99,12 @@ func upgradeLiveHandlerWithStore(cfg config.Config, dialer gemini.LiveDialer, va
 	if len(managers) > 0 {
 		registry = managers[0]
 	}
+	// The bridge reads the per-function voice model from app_settings. A nil
+	// store keeps the plain constructor behaviour (environment model only).
+	var settings *provider.Settings
+	if st != nil {
+		settings = provider.NewSettings(st, cfg.DataKey, cfg)
+	}
 	upgrader := websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
 			return OriginAllowed(r.Host, r, cfg.AllowedOrigins...)
@@ -150,7 +157,7 @@ func upgradeLiveHandlerWithStore(cfg config.Config, dialer gemini.LiveDialer, va
 		}
 		conn.SetReadLimit(authenticatedReadLimit)
 
-		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder, st, func(ctx context.Context) (auth.AuthSession, error) {
+		runLiveBridge(c.Request.Context(), conn, frame, actor, cfg, dialer, registry, recorder, st, settings, func(ctx context.Context) (auth.AuthSession, error) {
 			return validate(ctx, c.Request, frame)
 		})
 	}
@@ -199,7 +206,7 @@ type liveBridge struct {
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
 // frames in both directions until either side closes.
-func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder, st *store.Store, validate LiveSessionValidator) {
+func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFrame, actor auth.AuthSession, cfg config.Config, dialer gemini.LiveDialer, registry *tools.Registry, recorder *telemetry.Recorder, st *store.Store, settings *provider.Settings, validate LiveSessionValidator) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -230,8 +237,14 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	}
 
 	model := cfg.LiveModel
+	if settings != nil {
+		model = settings.FunctionModel(ctx, provider.FunctionLive)
+	}
 	if actor.Role == auth.RoleGuest {
 		model = cfg.GuestLiveModel
+		if settings != nil {
+			model = settings.FunctionModel(ctx, provider.FunctionGuestLive)
+		}
 		if strings.TrimSpace(model) == "" {
 			model = cfg.GuestModel
 		}

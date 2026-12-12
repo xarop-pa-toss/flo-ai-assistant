@@ -640,6 +640,63 @@ export function SettingsPanel({
     ? settings.models.filter((model) => model.toolsSupported)
     : [];
 
+  const audienceModels: { id: string; label: string }[] = settings
+    ? settings.provider === "gemini"
+      ? settings.geminiModels.map((model) => ({
+          id: model.id,
+          label: model.name,
+        }))
+      : chatModels.map((model) => ({
+          id: model.id,
+          label: fmt(pt.settings.modelOption, {
+            name: model.name,
+            price: fmt(pt.settings.monthly, {
+              amount: formatUsd(model.monthlyUsd),
+            }),
+            context: formatThousands(model.contextLimit),
+          }),
+        }))
+    : [];
+  const geminiOptions = settings?.geminiModels ?? [];
+  const geminiFunctions = settings
+    ? settings.functions.filter((row) => row.choiceOf === "gemini")
+    : [];
+  const functionLabel = (id: string) =>
+    (
+      pt.settings.functionLabels as unknown as Record<string, string>
+    )[id] ?? id;
+
+  const modelSelect = (
+    key: string,
+    label: string,
+    aria: string,
+    value: string,
+    options: { id: string; label: string }[],
+    onChange: (value: string) => void,
+    emptyLabel?: string,
+  ) => (
+    <label key={key} className="block space-y-1">
+      <span className={captionClass()}>{label}</span>
+      <select
+        aria-label={aria}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={saving}
+        className={selectClass()}
+      >
+        {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
+        {value !== "" && !options.some((option) => option.id === value) && (
+          <option value={value}>{value}</option>
+        )}
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   const failureBlock = (scope: Section) =>
     failure && failure.scope === scope ? (
       <div className="space-y-1">
@@ -822,75 +879,58 @@ export function SettingsPanel({
                   </select>
                 </label>
 
-                <label className="block space-y-1">
-                  <span className={captionClass()}>
-                    {pt.settings.modelHousehold}
-                  </span>
-                  <select
-                    aria-label={pt.settings.modelHouseholdAria}
-                    value={settings.selected.chat}
-                    onChange={(event) =>
-                      applyPatch({ modelChat: event.target.value })
-                    }
-                    disabled={saving}
-                    className={selectClass()}
-                  >
-                    {!chatModels.some(
-                      (model) => model.id === settings.selected.chat
-                    ) &&
-                      settings.selected.chat && (
-                        <option value={settings.selected.chat}>
-                          {settings.selected.chat}
-                        </option>
-                      )}
-                    {chatModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {fmt(pt.settings.modelOption, {
-                          name: model.name,
-                          price: fmt(pt.settings.monthly, {
-                            amount: formatUsd(model.monthlyUsd),
-                          }),
-                          context: formatThousands(model.contextLimit),
-                        })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {modelSelect(
+                  "household",
+                  pt.settings.modelHousehold,
+                  pt.settings.modelHouseholdAria,
+                  settings.selected.chat,
+                  audienceModels,
+                  (value) => applyPatch({ modelChat: value })
+                )}
 
-                <label className="block space-y-1">
-                  <span className={captionClass()}>
-                    {pt.settings.modelGuest}
-                  </span>
-                  <select
-                    aria-label={pt.settings.modelGuestAria}
-                    value={settings.selected.guest}
-                    onChange={(event) =>
-                      applyPatch({ modelGuest: event.target.value })
-                    }
-                    disabled={saving}
-                    className={selectClass()}
-                  >
-                    {!chatModels.some(
-                      (model) => model.id === settings.selected.guest
-                    ) &&
-                      settings.selected.guest && (
-                        <option value={settings.selected.guest}>
-                          {settings.selected.guest}
-                        </option>
-                      )}
-                    {chatModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {fmt(pt.settings.modelOption, {
-                          name: model.name,
-                          price: fmt(pt.settings.monthly, {
-                            amount: formatUsd(model.monthlyUsd),
-                          }),
-                          context: formatThousands(model.contextLimit),
-                        })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {modelSelect(
+                  "guest",
+                  pt.settings.modelGuest,
+                  pt.settings.modelGuestAria,
+                  settings.selected.guest,
+                  audienceModels,
+                  (value) => applyPatch({ modelGuest: value })
+                )}
+
+                <section className="space-y-2">
+                  <h2 className={captionClass()}>
+                    {pt.settings.functionsHeading}
+                  </h2>
+                  <p className="font-mono text-[10px] text-neutral-500 leading-relaxed">
+                    {pt.settings.functionsHint}
+                  </p>
+                  {settings.geminiCatalogError && (
+                    <p className="font-mono text-[10px] text-neutral-500 break-words">
+                      {fmt(pt.settings.geminiCatalogError, {
+                        message: settings.geminiCatalogError,
+                      })}
+                    </p>
+                  )}
+                  {geminiFunctions.map((row) =>
+                    modelSelect(
+                      row.id,
+                      functionLabel(row.id),
+                      fmt(pt.settings.functionAria, {
+                        function: functionLabel(row.id),
+                      }),
+                      row.model,
+                      geminiOptions.map((model) => ({
+                        id: model.id,
+                        label: model.name,
+                      })),
+                      (value) =>
+                        applyPatch({ functions: { [row.id]: value } }),
+                      fmt(pt.settings.functionDefault, {
+                        model: row.defaultModel,
+                      })
+                    )
+                  )}
+                </section>
 
                 <section className="space-y-2">
                   <h2 className={captionClass()}>

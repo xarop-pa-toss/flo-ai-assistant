@@ -12,10 +12,12 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
@@ -73,6 +75,13 @@ type Settings struct {
 	// NewClient builds a provider client for a resolved key. It is replaced
 	// in tests, never in production.
 	NewClient func(apiKey string) ProviderClient
+	// ListGeminiModels fetches the Gemini catalog for the picker. Nil serves
+	// whatever was cached (tests that never set it).
+	ListGeminiModels func(ctx context.Context) ([]gemini.ModelInfo, error)
+
+	geminiMu     sync.Mutex
+	geminiModels []GeminiModel
+	geminiAt     time.Time
 }
 
 // NewSettings builds the settings service. dataKey is the AES-256 key used for
@@ -94,6 +103,7 @@ func NewSettings(st *store.Store, dataKey []byte, cfg config.Config) *Settings {
 				APIKey:     apiKey,
 			})
 		},
+		ListGeminiModels: gemini.NewClient(cfg.GeminiAPIKey).ListModels,
 	}
 }
 
@@ -197,6 +207,9 @@ type Snapshot struct {
 	Plan          string         `json:"plan"`
 	Plans         []string       `json:"plans"`
 	Selected      SelectedModels `json:"selected"`
+	Functions     []FunctionView `json:"functions"`
+	GeminiModels  []GeminiModel  `json:"geminiModels"`
+	GeminiCatalog string         `json:"geminiCatalogError,omitempty"`
 	Fallback      []string       `json:"fallback"`
 	Models        []ModelView    `json:"models"`
 	FallbackState *FallbackState `json:"fallbackState"`
@@ -214,14 +227,8 @@ func (s *Settings) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	chat, err := s.setting(ctx, KeyModelChat, s.cfg.ChatModel)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	guest, err := s.setting(ctx, KeyModelGuest, s.cfg.GuestModel)
-	if err != nil {
-		return Snapshot{}, err
-	}
+	chat := s.FunctionModel(ctx, FunctionChat)
+	guest := s.FunctionModel(ctx, FunctionGuest)
 	fallback, err := s.fallbackIDs(ctx)
 	if err != nil {
 		return Snapshot{}, err
@@ -238,6 +245,11 @@ func (s *Settings) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	geminiModels, geminiErr := s.GeminiModels(ctx)
+	geminiCatalog := ""
+	if geminiErr != nil {
+		geminiCatalog = geminiErr.Error()
+	}
 
 	snap := Snapshot{
 		Provider:      providerName,
@@ -245,6 +257,9 @@ func (s *Settings) Snapshot(ctx context.Context) (Snapshot, error) {
 		Plan:          plan,
 		Plans:         append([]string(nil), Plans...),
 		Selected:      SelectedModels{Chat: chat, Guest: guest},
+		Functions:     s.Functions(ctx),
+		GeminiModels:  geminiModels,
+		GeminiCatalog: geminiCatalog,
 		Fallback:      fallback,
 		Models:        make([]ModelView, 0, len(models)),
 		FallbackState: state,
@@ -269,11 +284,12 @@ func (s *Settings) Snapshot(ctx context.Context) (Snapshot, error) {
 
 // Patch is the PATCH /api/settings/provider body. Nil fields are untouched.
 type Patch struct {
-	Provider   *string   `json:"provider"`
-	ModelChat  *string   `json:"modelChat"`
-	ModelGuest *string   `json:"modelGuest"`
-	Plan       *string   `json:"plan"`
-	Fallback   *[]string `json:"fallback"`
+	Provider   *string            `json:"provider"`
+	ModelChat  *string            `json:"modelChat"`
+	ModelGuest *string            `json:"modelGuest"`
+	Plan       *string            `json:"plan"`
+	Fallback   *[]string          `json:"fallback"`
+	Functions  map[string]*string `json:"functions"`
 }
 
 // Update validates and applies a settings patch, then returns the new state.
@@ -304,13 +320,35 @@ func (s *Settings) Update(ctx context.Context, patch Patch, updatedBy string) (S
 		if err != nil {
 			return Snapshot{}, err
 		}
+		// The pair written belongs to whichever provider is active: switching
+		// back and forth must not overwrite the other provider's choice.
+		providerName, err := s.provider(ctx)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		chatKey, guestKey := KeyModelChat, KeyModelGuest
+		if providerName == "gemini" {
+			chatKey, guestKey = KeyGeminiChat, KeyGeminiGuest
+		}
 		if patch.ModelChat != nil {
-			if err := s.updateModel(ctx, KeyModelChat, *patch.ModelChat, true, models, updatedBy); err != nil {
+			if err := s.updateModel(ctx, chatKey, *patch.ModelChat, true, models, updatedBy); err != nil {
 				return Snapshot{}, err
 			}
 		}
 		if patch.ModelGuest != nil {
-			if err := s.updateModel(ctx, KeyModelGuest, *patch.ModelGuest, false, models, updatedBy); err != nil {
+			if err := s.updateModel(ctx, guestKey, *patch.ModelGuest, false, models, updatedBy); err != nil {
+				return Snapshot{}, err
+			}
+		}
+	}
+
+	if patch.Functions != nil {
+		models, _, err := s.catalog(ctx, false)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		for id, value := range patch.Functions {
+			if err := s.updateFunction(ctx, id, value, models, updatedBy); err != nil {
 				return Snapshot{}, err
 			}
 		}

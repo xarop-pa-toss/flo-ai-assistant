@@ -10,6 +10,8 @@ import {
   ProviderPlan,
   ProviderPlanId,
   ProviderSettings,
+  ProviderFunction,
+  ProviderGeminiModel,
   ProviderSettingsPatch,
   ProviderUsage,
   ProviderUsageRow,
@@ -1154,8 +1156,55 @@ function normalizeProviderSettings(payload: unknown, status: number): ProviderSe
     },
     fallback: asStringList(data.fallback),
     models: normalizeTelemetryList(data.models, normalizeProviderModel),
+    functions: normalizeProviderFunctions(data.functions),
+    geminiModels: normalizeGeminiModels(data.geminiModels),
+    geminiCatalogError: asNonEmptyString(data.geminiCatalogError) ?? undefined,
     fallbackState: normalizeFallbackState(data.fallbackState),
   };
+}
+
+function normalizeProviderFunctions(payload: unknown): ProviderFunction[] {
+  if (!Array.isArray(payload)) {
+    return [];
+  }
+  const rows: ProviderFunction[] = [];
+  for (const item of payload) {
+    const record = asRecord(item);
+    if (!record) {
+      continue;
+    }
+    const id = asNonEmptyString(record.id);
+    if (!id) {
+      continue;
+    }
+    rows.push({
+      id: id as ProviderFunction["id"],
+      provider: asProviderId(record.provider),
+      model: asNonEmptyString(record.model) ?? "",
+      defaultModel: asNonEmptyString(record.defaultModel) ?? "",
+      choiceOf: record.choiceOf === "gemini" ? "gemini" : "provider",
+    });
+  }
+  return rows;
+}
+
+function normalizeGeminiModels(payload: unknown): ProviderGeminiModel[] {
+  if (!Array.isArray(payload)) {
+    return [];
+  }
+  const models: ProviderGeminiModel[] = [];
+  for (const item of payload) {
+    const record = asRecord(item);
+    if (!record) {
+      continue;
+    }
+    const id = asNonEmptyString(record.id);
+    if (!id) {
+      continue;
+    }
+    models.push({ id, name: asNonEmptyString(record.name) ?? id });
+  }
+  return models;
 }
 
 function normalizeUsageWindow(value: unknown): ProviderUsageWindow {

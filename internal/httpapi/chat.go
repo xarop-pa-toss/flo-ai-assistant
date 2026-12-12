@@ -307,7 +307,7 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				return
 			}
 			if withAudio && cfg.TTSEnabled {
-				if audioWavBase64 := synthesizeReplyWAV(baseCtx, client, cfg, requestID, reply); audioWavBase64 != "" {
+				if audioWavBase64 := synthesizeReplyWAV(baseCtx, client, cfg, requestID, reply, resolveFunctionModel(baseCtx, deps, provider.FunctionTTS, cfg.TTSModel)); audioWavBase64 != "" {
 					if err := writeChatStreamFrame(c.Writer, ChatStreamFrame{
 						Type:           "audio",
 						AudioWavBase64: audioWavBase64,
@@ -329,12 +329,13 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		audioWavBase64 := ""
 		if withAudio && cfg.TTSEnabled {
 			ttsCtx, cancelTTS := context.WithTimeout(baseCtx, TTSTimeout)
-			wav, ttsErr := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
+			model := resolveFunctionModel(ttsCtx, deps, provider.FunctionTTS, cfg.TTSModel)
+			wav, ttsErr := client.SynthesizeWAV(ttsCtx, model, cfg.TTSVoice, reply)
 			cancelTTS()
 			if ttsErr != nil {
 				// TTS degradation: a failed voice rendering must not fail the
 				// text reply, so the turn returns 200 with no audio.
-				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(ttsErr.Error(), cfg))
+				log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, model, redactSecrets(ttsErr.Error(), cfg))
 			} else if len(wav) > 0 {
 				audioWavBase64 = base64.StdEncoding.EncodeToString(wav)
 			}
@@ -389,12 +390,12 @@ func writeChatStreamFrame(w http.ResponseWriter, frame ChatStreamFrame) error {
 
 // synthesizeReplyWAV renders the spoken form of a reply. A TTS failure is a
 // warning, not a failed turn: the text already reached the reader.
-func synthesizeReplyWAV(ctx context.Context, client gemini.ChatClient, cfg config.Config, requestID, reply string) string {
+func synthesizeReplyWAV(ctx context.Context, client gemini.ChatClient, cfg config.Config, requestID, reply, ttsModel string) string {
 	ttsCtx, cancelTTS := context.WithTimeout(ctx, TTSTimeout)
 	defer cancelTTS()
-	wav, err := client.SynthesizeWAV(ttsCtx, cfg.TTSModel, cfg.TTSVoice, reply)
+	wav, err := client.SynthesizeWAV(ttsCtx, ttsModel, cfg.TTSVoice, reply)
 	if err != nil {
-		log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, cfg.TTSModel, redactSecrets(err.Error(), cfg))
+		log.Printf("chat tts warning requestId=%s model=%s: %s", requestID, ttsModel, redactSecrets(err.Error(), cfg))
 		return ""
 	}
 	if len(wav) == 0 {
@@ -460,6 +461,19 @@ func (t chatTurn) providerName() string {
 		return "gemini"
 	}
 	return t.provider.Name()
+}
+
+// resolveFunctionModel returns the operator's choice for a Gemini-only
+// function, falling back to the environment default when nothing is stored or
+// the settings service is absent.
+func resolveFunctionModel(ctx context.Context, deps RouterDeps, function, fallback string) string {
+	if deps.ProviderSettings == nil {
+		return fallback
+	}
+	if model := deps.ProviderSettings.FunctionModel(ctx, function); model != "" {
+		return model
+	}
+	return fallback
 }
 
 // resolveChatTurn picks the provider and model for the actor. Any settings

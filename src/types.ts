@@ -143,6 +143,21 @@ export interface ProviderSelection {
   guest: string;
 }
 
+/** One Gemini-only model the key can call, for the per-function pickers. */
+export interface ProviderGeminiModel {
+  id: string;
+  name: string;
+}
+
+/** One row of the "model per function" table. */
+export interface ProviderFunction {
+  id: "chat" | "guest" | "live" | "guest_live" | "search" | "image" | "tts";
+  provider: ProviderId;
+  model: string;
+  defaultModel: string;
+  choiceOf: "provider" | "gemini";
+}
+
 /** Set while the server is serving a fallback model instead of the chosen one. */
 export interface ProviderFallbackState {
   active: boolean;
@@ -158,6 +173,9 @@ export interface ProviderSettings {
   plan: ProviderPlanId;
   plans: ProviderPlan[];
   selected: ProviderSelection;
+  functions: ProviderFunction[];
+  geminiModels: ProviderGeminiModel[];
+  geminiCatalogError?: string;
   fallback: string[];
   models: ProviderModel[];
   fallbackState: ProviderFallbackState;
@@ -170,6 +188,7 @@ export interface ProviderSettingsPatch {
   modelGuest?: string;
   plan?: ProviderPlanId;
   fallback?: string[];
+  functions?: Record<string, string>;
 }
 
 /** Owner's link to the household music server (`GET /api/mcp/status`). No

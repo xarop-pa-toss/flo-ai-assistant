@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
 );
 ```
-Keys: `ai.provider` (`opencode`|`gemini`, default from `FLO_AI_PROVIDER`), `opencode.model.chat`, `opencode.model.guest`, `opencode.plan` (`go`|`go-plus`|`go-teams`, default `go`), `opencode.fallback` (comma list), `opencode.api_key` (AES-GCM blob base64 using `FLO_DATA_KEY`), `opencode.catalog` (JSON), `opencode.catalog_at` (RFC3339), `opencode.usage` (JSON cache), `opencode.usage_at`.
+Keys: `ai.provider` (`opencode`|`gemini`, default from `FLO_AI_PROVIDER`), `opencode.model.chat`, `opencode.model.guest`, `opencode.plan` (`go`|`go-plus`|`go-teams`, default `go`), `opencode.fallback` (comma list), `opencode.api_key` (AES-GCM blob base64 using `FLO_DATA_KEY`), `opencode.catalog` (JSON), `opencode.catalog_at` (RFC3339), `opencode.usage` (JSON cache), `opencode.usage_at`, and the Gemini side `gemini.model.chat`, `gemini.model.guest`, `gemini.model.live`, `gemini.model.guest_live`, `gemini.model.search`, `gemini.model.image`, `gemini.model.tts` (see §4a).
 Absence of a row means "use env/default", so reset is `DELETE` (`store.Settings` gains `GetAppSetting/SetAppSetting/DeleteAppSetting`).
 
 ### 4. Resolution and graceful degradation
@@ -85,7 +85,27 @@ Absence of a row means "use env/default", so reset is `DELETE` (`store.Settings`
 - Catalog fetch failure → cached catalog; no cache → env defaults still work.
 - Every automatic switch records a telemetry event `provider.fallback` and appears in `GET /api/settings/provider` as `fallback:{active,from,to,reason}`.
 
+### 4a. One model per function
+
+`GET /api/admin/provider` now carries three more fields, and the drawer shows a row per function:
+
+| Function id | Row key | Default |
+|---|---|---|
+| `chat` | `opencode.model.chat` or `gemini.model.chat` (follows `ai.provider`) | `FLO_CHAT_MODEL` |
+| `guest` | `opencode.model.guest` or `gemini.model.guest` (follows `ai.provider`) | `FLO_GUEST_MODEL` |
+| `live` | `gemini.model.live` | `FLO_LIVE_MODEL` |
+| `guest_live` | `gemini.model.guest_live` | `FLO_GUEST_LIVE_MODEL` |
+| `search` (web + maps) | `gemini.model.search` | `FLO_SEARCH_MODEL` |
+| `image` | `gemini.model.image` | `FLO_IMAGE_MODEL` |
+| `tts` | `gemini.model.tts` | `FLO_TTS_MODEL` |
+
+The chat and guest rows write into whichever provider's pair `ai.provider` names, so flipping between OpenCode and Gemini never overwrites the other side's choice. Every other row is Gemini-only — voice, grounding, maps, images and TTS have no OpenCode equivalent — and is stored under its own `gemini.model.*` key. `PATCH /api/admin/provider` accepts `{"functions": {"live": "gemini-3.8-live", "tts": ""}}`; an empty string deletes the row back to the environment default, an unknown function id is 400 `invalid_setting`, and an id that is not in the live catalog is 400 `unknown_model`.
+
+The Gemini options come from `client.Models.List` (`internal/gemini/models.go`), cached for an hour per settings instance and exposed as `geminiModels: [{id, name}]`. A failed fetch leaves the list empty and reports `geminiCatalogError` with the upstream message, so the drawer can say why it is empty instead of silently showing nothing. Overrides are read per turn (`FunctionModel`), which is also how `search`/`maps`/`images` pick their model (`tools.WithModelFunc`) without rebuilding the tool registry.
+
 ### 5. HTTP surface (all owner-only, elevated)
+
+Paths below were renamed from `/api/settings/*` to `/api/admin/*` with the admin console (`docs/design/admin-console.md`); the bodies and semantics are unchanged.
 
 `RequireOwner()` (role==owner) then `RequireElevation()` (session column `sessions.admin_elevated_at` within `FLO_ADMIN_ELEVATION_TTL`, default 15m). Elevation is granted by `POST /api/settings/elevate {"pin": "..."}` verifying the owner PIN hash; wrong PIN uses its own limiter bucket `"elevate:"+userID`.
 
