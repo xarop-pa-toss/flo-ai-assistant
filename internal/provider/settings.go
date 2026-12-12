@@ -290,6 +290,8 @@ type Patch struct {
 	Plan       *string            `json:"plan"`
 	Fallback   *[]string          `json:"fallback"`
 	Functions  map[string]*string `json:"functions"`
+	// FunctionProviders pins a row to one provider (chat and guest only).
+	FunctionProviders map[string]*string `json:"functionProviders"`
 }
 
 // Update validates and applies a settings patch, then returns the new state.
@@ -320,15 +322,14 @@ func (s *Settings) Update(ctx context.Context, patch Patch, updatedBy string) (S
 		if err != nil {
 			return Snapshot{}, err
 		}
-		// The pair written belongs to whichever provider is active: switching
-		// back and forth must not overwrite the other provider's choice.
-		providerName, err := s.provider(ctx)
-		if err != nil {
-			return Snapshot{}, err
-		}
+		// Each row writes its own provider's key, so switching the global
+		// default (or pinning one row) never overwrites the other side.
 		chatKey, guestKey := KeyModelChat, KeyModelGuest
-		if providerName == "gemini" {
-			chatKey, guestKey = KeyGeminiChat, KeyGeminiGuest
+		if s.FunctionProvider(ctx, FunctionChat) == "gemini" {
+			chatKey = KeyGeminiChat
+		}
+		if s.FunctionProvider(ctx, FunctionGuest) == "gemini" {
+			guestKey = KeyGeminiGuest
 		}
 		if patch.ModelChat != nil {
 			if err := s.updateModel(ctx, chatKey, *patch.ModelChat, true, models, updatedBy); err != nil {
@@ -337,6 +338,16 @@ func (s *Settings) Update(ctx context.Context, patch Patch, updatedBy string) (S
 		}
 		if patch.ModelGuest != nil {
 			if err := s.updateModel(ctx, guestKey, *patch.ModelGuest, false, models, updatedBy); err != nil {
+				return Snapshot{}, err
+			}
+		}
+	}
+
+	// Provider pins land first: a model patch in the same request has to
+	// validate against the row's new provider, not the one it is leaving.
+	if patch.FunctionProviders != nil {
+		for id, value := range patch.FunctionProviders {
+			if err := s.updateFunctionProvider(ctx, id, value, updatedBy); err != nil {
 				return Snapshot{}, err
 			}
 		}

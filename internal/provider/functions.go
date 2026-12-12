@@ -23,6 +23,14 @@ const (
 	KeyGeminiTTS       = "gemini.model.tts"
 )
 
+// Per-function provider pins. Only the rows that both providers can serve
+// (chat and guest) honour them; an absent row means "follow ai.provider", so
+// the drawer can switch one audience to Gemini without moving the other.
+const (
+	KeyFunctionProviderChat  = "function.provider.chat"
+	KeyFunctionProviderGuest = "function.provider.guest"
+)
+
 // Function ids exposed in the settings drawer.
 const (
 	FunctionChat      = "chat"
@@ -53,6 +61,9 @@ type FunctionView struct {
 	Model        string `json:"model"`
 	DefaultModel string `json:"defaultModel"`
 	ChoiceOf     string `json:"choiceOf"`
+	// Pinned is true when this row carries its own provider pin, so the
+	// drawer can show the pin instead of the inherited default.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // functionSpec describes one row without touching settings.
@@ -104,16 +115,50 @@ func (s *Settings) spec(id string) (functionSpec, bool) {
 	return functionSpec{}, false
 }
 
+// providerKey returns the pin key for a provider-choice row, "false" when the
+// row always runs on Gemini.
+func providerKey(id string) (string, bool) {
+	switch id {
+	case FunctionChat:
+		return KeyFunctionProviderChat, true
+	case FunctionGuest:
+		return KeyFunctionProviderGuest, true
+	default:
+		return "", false
+	}
+}
+
+// FunctionProvider resolves which provider serves one row: the row's own pin
+// when set, else ai.provider. Gemini-only rows always answer "gemini".
+func (s *Settings) FunctionProvider(ctx context.Context, id string) string {
+	if _, ok := s.spec(id); !ok {
+		return ""
+	}
+	key, pinned := providerKey(id)
+	if !pinned {
+		return "gemini"
+	}
+	if value, err := s.setting(ctx, key, ""); err == nil {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if contains(Providers, value) {
+			return value
+		}
+	}
+	providerName, err := s.provider(ctx)
+	if err != nil {
+		return strings.ToLower(strings.TrimSpace(s.cfg.AIProvider))
+	}
+	return providerName
+}
+
 // specKey returns the app_settings key a row writes to, resolving chat/guest
-// against ai.provider. A function spec without a key must never reach here.
+// against the row's provider. A function spec without a key must never reach
+// here.
 func (s *Settings) specKey(ctx context.Context, spec functionSpec) (string, error) {
 	if spec.key != "" {
 		return spec.key, nil
 	}
-	providerName, err := s.provider(ctx)
-	if err != nil {
-		return "", err
-	}
+	providerName := s.FunctionProvider(ctx, spec.id)
 	if providerName == "gemini" {
 		if spec.id == FunctionGuest {
 			return KeyGeminiGuest, nil
@@ -168,12 +213,20 @@ func (s *Settings) Functions(ctx context.Context) []FunctionView {
 		if spec.choiceOf == ChoiceGemini {
 			rowProvider = "gemini"
 		}
+		rowPinned := false
+		if key, pinned := providerKey(spec.id); pinned {
+			rowProvider = s.FunctionProvider(ctx, spec.id)
+			if value, err := s.setting(ctx, key, ""); err == nil && strings.TrimSpace(value) != "" {
+				rowPinned = true
+			}
+		}
 		out = append(out, FunctionView{
 			ID:           spec.id,
 			Provider:     rowProvider,
 			Model:        s.FunctionModel(ctx, spec.id),
 			DefaultModel: spec.def(defaults),
 			ChoiceOf:     spec.choiceOf,
+			Pinned:       rowPinned,
 		})
 	}
 	return out
@@ -243,14 +296,8 @@ func (s *Settings) updateFunction(ctx context.Context, id string, value *string,
 	if !validModelID(raw) {
 		return fmt.Errorf("%w: %s", ErrUnknownModel, raw)
 	}
-	if spec.choiceOf == ChoiceProvider {
-		providerName, err := s.provider(ctx)
-		if err != nil {
-			return err
-		}
-		if providerName != "gemini" {
-			return s.updateModel(ctx, key, raw, id == FunctionChat, models, updatedBy)
-		}
+	if spec.choiceOf == ChoiceProvider && s.FunctionProvider(ctx, id) != "gemini" {
+		return s.updateModel(ctx, key, raw, id == FunctionChat, models, updatedBy)
 	}
 	// Refuse a Gemini id the key cannot call. An empty catalog means the list
 	// was never fetched (offline boot, missing key): trust the id, like the
@@ -259,6 +306,30 @@ func (s *Settings) updateFunction(ctx context.Context, id string, value *string,
 		if _, ok := ids[raw]; !ok {
 			return fmt.Errorf("%w: %s", ErrUnknownModel, raw)
 		}
+	}
+	return s.st.SetAppSetting(ctx, key, raw, updatedBy)
+}
+
+// updateFunctionProvider pins or unpins the provider for one row. Only the
+// rows both providers serve accept it; the rest would promise an OpenCode
+// model that does not exist.
+func (s *Settings) updateFunctionProvider(ctx context.Context, id string, value *string, updatedBy string) error {
+	if _, ok := s.spec(id); !ok {
+		return fmt.Errorf("%w: unknown function %q", ErrInvalidSetting, id)
+	}
+	key, pinned := providerKey(id)
+	if !pinned {
+		return fmt.Errorf("%w: function %q is always served by gemini", ErrInvalidSetting, id)
+	}
+	if value == nil {
+		return nil
+	}
+	raw := strings.ToLower(strings.TrimSpace(*value))
+	if raw == "" {
+		return s.st.DeleteAppSetting(ctx, key)
+	}
+	if !contains(Providers, raw) {
+		return fmt.Errorf("%w: provider must be one of %s", ErrInvalidSetting, strings.Join(Providers, ", "))
 	}
 	return s.st.SetAppSetting(ctx, key, raw, updatedBy)
 }

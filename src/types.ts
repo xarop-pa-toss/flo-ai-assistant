@@ -156,6 +156,7 @@ export interface ProviderFunction {
   model: string;
   defaultModel: string;
   choiceOf: "provider" | "gemini";
+  pinned?: boolean;
 }
 
 /** Set while the server is serving a fallback model instead of the chosen one. */
@@ -189,6 +190,7 @@ export interface ProviderSettingsPatch {
   plan?: ProviderPlanId;
   fallback?: string[];
   functions?: Record<string, string>;
+  functionProviders?: Record<string, string>;
 }
 
 /** Owner's link to the household music server (`GET /api/mcp/status`). No

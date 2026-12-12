@@ -643,21 +643,30 @@ export function SettingsPanel({
     ? settings.models.filter((model) => model.toolsSupported)
     : [];
 
-  const audienceModels: { id: string; label: string }[] = settings
-    ? settings.provider === "gemini"
-      ? settings.geminiModels.map((model) => ({
-          id: model.id,
-          label: model.name,
-        }))
-      : chatModels.map((model) => ({
-          id: model.id,
-          label: fmt(pt.settings.modelOption, {
-            name: model.name,
-            price: fmt(pt.settings.monthly, {
-              amount: formatUsd(model.monthlyUsd),
-            }),
-            context: formatThousands(model.contextLimit),
-          }),
+  const geminiModelOptions = (settings?.geminiModels ?? []).map((model) => ({
+    id: model.id,
+    label: model.name,
+  }));
+  const openCodeModelOptions = chatModels.map((model) => ({
+    id: model.id,
+    label: fmt(pt.settings.modelOption, {
+      name: model.name,
+      price: fmt(pt.settings.monthly, {
+        amount: formatUsd(model.monthlyUsd),
+      }),
+      context: formatThousands(model.contextLimit),
+    }),
+  }));
+  const modelsForProvider = (provider: ProviderId) =>
+    provider === "gemini" ? geminiModelOptions : openCodeModelOptions;
+  const audienceRows = settings
+    ? settings.functions
+        .filter((row) => row.choiceOf === "provider")
+        .map((row) => ({
+          id: row.id,
+          provider: row.provider,
+          model: row.model,
+          pinned: row.pinned === true,
         }))
     : [];
   const geminiOptions = settings?.geminiModels ?? [];
@@ -880,23 +889,55 @@ export function SettingsPanel({
                   </select>
                 </label>
 
-                {modelSelect(
-                  "household",
-                  pt.settings.modelHousehold,
-                  pt.settings.modelHouseholdAria,
-                  settings.selected.chat,
-                  audienceModels,
-                  (value) => applyPatch({ modelChat: value })
-                )}
-
-                {modelSelect(
-                  "guest",
-                  pt.settings.modelGuest,
-                  pt.settings.modelGuestAria,
-                  settings.selected.guest,
-                  audienceModels,
-                  (value) => applyPatch({ modelGuest: value })
-                )}
+                {audienceRows.map((row) => (
+                  <div key={row.id} className="space-y-2">
+                    <label className="block space-y-1">
+                      <span className={captionClass()}>
+                        {fmt(pt.settings.providerRow, {
+                          function: functionLabel(row.id),
+                        })}
+                      </span>
+                      <select
+                        aria-label={fmt(pt.settings.providerRowAria, {
+                          function: functionLabel(row.id),
+                        })}
+                        value={row.pinned ? row.provider : ""}
+                        onChange={(event) =>
+                          applyPatch({
+                            functionProviders: {
+                              [row.id]: event.target.value,
+                            },
+                          })
+                        }
+                        disabled={saving}
+                        className={selectClass()}
+                      >
+                        <option value="">
+                          {fmt(pt.settings.providerDefault, {
+                            provider: settings.provider,
+                          })}
+                        </option>
+                        <option value="gemini">
+                          {pt.settings.providerGemini}
+                        </option>
+                        <option value="opencode">
+                          {pt.settings.providerOpenCode}
+                        </option>
+                      </select>
+                    </label>
+                    {modelSelect(
+                      row.id,
+                      pt.settings.modelHeading,
+                      fmt(pt.settings.modelRowAria, {
+                        function: functionLabel(row.id),
+                      }),
+                      row.model,
+                      modelsForProvider(row.provider),
+                      (value) =>
+                        applyPatch({ functions: { [row.id]: value } })
+                    )}
+                  </div>
+                ))}
 
                 <section className="space-y-2">
                   <h2 className={captionClass()}>

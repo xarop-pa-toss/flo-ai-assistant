@@ -32,9 +32,19 @@ type Selection struct {
 // Gemini is used only when the provider setting says gemini or OpenCode is
 // selected but has no key; the latter records a fallback with reason "no_key".
 func (s *Settings) Resolve(ctx context.Context, role string) (Selection, error) {
-	providerName, err := s.provider(ctx)
-	if err != nil {
-		return Selection{}, err
+	// Each audience row can be pinned to its own provider: the household may
+	// run on OpenCode Go while guests stay on Gemini (or the other way round).
+	row := FunctionChat
+	if role == RoleGuest {
+		row = FunctionGuest
+	}
+	providerName := s.FunctionProvider(ctx, row)
+	if providerName == "" {
+		value, err := s.provider(ctx)
+		if err != nil {
+			return Selection{}, err
+		}
+		providerName = value
 	}
 
 	if providerName == "opencode" {

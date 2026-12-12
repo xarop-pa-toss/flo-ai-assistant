@@ -172,6 +172,97 @@ func TestResolveOnGeminiUsesTheGeminiChatRow(t *testing.T) {
 	}
 }
 
+func TestFunctionProviderPinsOneAudienceRow(t *testing.T) {
+	env := newTestEnv(t)
+	settings := env.settings(&fakeClient{models: []opencode.Model{
+		catalogModel("open-code-1", true),
+	}})
+	settings.ListGeminiModels = geminiList
+	if err := settings.SetKey(env.ctx, "opencode-test-key", "u_owner"); err != nil {
+		t.Fatalf("SetKey: %v", err)
+	}
+
+	// Global default is OpenCode; pin only the household row to Gemini.
+	if _, err := settings.Update(env.ctx, Patch{FunctionProviders: map[string]*string{
+		FunctionChat: strPtr("gemini"),
+	}}, "u_owner"); err != nil {
+		t.Fatalf("pin chat: %v", err)
+	}
+	if got := settings.FunctionProvider(env.ctx, FunctionChat); got != "gemini" {
+		t.Fatalf("chat provider = %q, want gemini", got)
+	}
+	for _, row := range settings.Functions(env.ctx) {
+		if row.ID == FunctionChat && !row.Pinned {
+			t.Error("chat row is not marked pinned")
+		}
+		if row.ID == FunctionGuest && row.Pinned {
+			t.Error("guest row is marked pinned without a pin")
+		}
+	}
+	if got := settings.FunctionProvider(env.ctx, FunctionGuest); got != "opencode" {
+		t.Fatalf("guest provider = %q, want opencode", got)
+	}
+
+	// Each row keeps its own model: the Gemini chat id must not leak into the
+	// OpenCode guest row, nor the reverse.
+	if _, err := settings.Update(env.ctx, Patch{Functions: map[string]*string{
+		FunctionChat:  strPtr("gemini-3.5-flash"),
+		FunctionGuest: strPtr("open-code-1"),
+	}}, "u_owner"); err != nil {
+		t.Fatalf("row models: %v", err)
+	}
+	chat, err := settings.Resolve(env.ctx, RoleChat)
+	if err != nil {
+		t.Fatalf("Resolve chat: %v", err)
+	}
+	if chat.Provider != "gemini" || chat.Model != "gemini-3.5-flash" {
+		t.Fatalf("chat selection = %+v, want gemini/gemini-3.5-flash", chat)
+	}
+	guest, err := settings.Resolve(env.ctx, RoleGuest)
+	if err != nil {
+		t.Fatalf("Resolve guest: %v", err)
+	}
+	if guest.Provider != "opencode" || guest.Model != "open-code-1" {
+		t.Fatalf("guest selection = %+v, want opencode/open-code-1", guest)
+	}
+
+	// Unpinning returns the row to whatever ai.provider says, without
+	// touching either stored model.
+	if _, err := settings.Update(env.ctx, Patch{FunctionProviders: map[string]*string{
+		FunctionChat: strPtr(""),
+	}}, "u_owner"); err != nil {
+		t.Fatalf("unpin chat: %v", err)
+	}
+	if got := settings.FunctionProvider(env.ctx, FunctionChat); got != "opencode" {
+		t.Fatalf("chat provider after unpin = %q, want opencode", got)
+	}
+	if got := settings.FunctionModel(env.ctx, FunctionChat); got != env.cfg.ChatModel {
+		t.Fatalf("chat model after unpin = %q, want %q", got, env.cfg.ChatModel)
+	}
+}
+
+func TestFunctionProviderRejectsOpenCodeForGeminiOnlyRows(t *testing.T) {
+	env := newTestEnv(t)
+	settings := env.settings(&fakeClient{})
+	settings.ListGeminiModels = geminiList
+
+	if _, err := settings.Update(env.ctx, Patch{FunctionProviders: map[string]*string{
+		FunctionLive: strPtr("opencode"),
+	}}, "u_owner"); !errors.Is(err, ErrInvalidSetting) {
+		t.Errorf("pin live to opencode err = %v, want ErrInvalidSetting", err)
+	}
+	if _, err := settings.Update(env.ctx, Patch{FunctionProviders: map[string]*string{
+		FunctionTTS: strPtr("nonsense"),
+	}}, "u_owner"); !errors.Is(err, ErrInvalidSetting) {
+		t.Errorf("pin tts to nonsense err = %v, want ErrInvalidSetting", err)
+	}
+	if _, err := settings.Update(env.ctx, Patch{FunctionProviders: map[string]*string{
+		"smoke-signals": strPtr("gemini"),
+	}}, "u_owner"); !errors.Is(err, ErrInvalidSetting) {
+		t.Errorf("unknown function err = %v, want ErrInvalidSetting", err)
+	}
+}
+
 func TestGeminiCatalogErrorIsReportedNotHidden(t *testing.T) {
 	env := newTestEnv(t)
 	settings := env.settings(&fakeClient{})

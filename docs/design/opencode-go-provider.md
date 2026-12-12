@@ -91,15 +91,17 @@ Absence of a row means "use env/default", so reset is `DELETE` (`store.Settings`
 
 | Function id | Row key | Default |
 |---|---|---|
-| `chat` | `opencode.model.chat` or `gemini.model.chat` (follows `ai.provider`) | `FLO_CHAT_MODEL` |
-| `guest` | `opencode.model.guest` or `gemini.model.guest` (follows `ai.provider`) | `FLO_GUEST_MODEL` |
+| `chat` | `opencode.model.chat` or `gemini.model.chat` (follows `function.provider.chat`, else `ai.provider`) | `FLO_CHAT_MODEL` |
+| `guest` | `opencode.model.guest` or `gemini.model.guest` (follows `function.provider.guest`, else `ai.provider`) | `FLO_GUEST_MODEL` |
 | `live` | `gemini.model.live` | `FLO_LIVE_MODEL` |
 | `guest_live` | `gemini.model.guest_live` | `FLO_GUEST_LIVE_MODEL` |
 | `search` (web + maps) | `gemini.model.search` | `FLO_SEARCH_MODEL` |
 | `image` | `gemini.model.image` | `FLO_IMAGE_MODEL` |
 | `tts` | `gemini.model.tts` | `FLO_TTS_MODEL` |
 
-The chat and guest rows write into whichever provider's pair `ai.provider` names, so flipping between OpenCode and Gemini never overwrites the other side's choice. Every other row is Gemini-only — voice, grounding, maps, images and TTS have no OpenCode equivalent — and is stored under its own `gemini.model.*` key. `PATCH /api/admin/provider` accepts `{"functions": {"live": "gemini-3.8-live", "tts": ""}}`; an empty string deletes the row back to the environment default, an unknown function id is 400 `invalid_setting`, and an id that is not in the live catalog is 400 `unknown_model`.
+The chat and guest rows are the only ones both providers can serve, so each carries its own provider pin: `function.provider.chat` and `function.provider.guest` hold `opencode` or `gemini`, and an absent row falls back to `ai.provider`. Pinning one row leaves the other alone — the household can run on OpenCode Go while guests stay on Gemini. `PATCH /api/admin/provider` accepts `{"functionProviders": {"guest": "gemini"}}`, and unpinning is the empty string. Pinning any other row is 400 `invalid_setting`: OpenCode Go serves no voice, grounding, image or speech model, so the drawer must not promise one.
+
+Each row writes into its own provider's pair, so flipping a pin or the global default never overwrites the other side's choice. Every other row is Gemini-only — voice, grounding, maps, images and TTS have no OpenCode equivalent — and is stored under its own `gemini.model.*` key. `PATCH /api/admin/provider` accepts `{"functions": {"live": "gemini-3.8-live", "tts": ""}}`; an empty string deletes the row back to the environment default, an unknown function id is 400 `invalid_setting`, and an id that is not in the live catalog is 400 `unknown_model`.
 
 The Gemini options come from `client.Models.List` (`internal/gemini/models.go`), cached for an hour per settings instance and exposed as `geminiModels: [{id, name}]`. A failed fetch leaves the list empty and reports `geminiCatalogError` with the upstream message, so the drawer can say why it is empty instead of silently showing nothing. Overrides are read per turn (`FunctionModel`), which is also how `search`/`maps`/`images` pick their model (`tools.WithModelFunc`) without rebuilding the tool registry.
 
