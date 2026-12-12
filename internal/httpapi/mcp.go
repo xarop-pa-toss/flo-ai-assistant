@@ -61,7 +61,9 @@ func NewMCPConnectHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 			return
 		case err != nil:
 			log.Printf("mcp: connect failed: %v", err)
-			writeAPIError(c, http.StatusBadGateway, "mcp_unreachable", "the music server did not accept the connection")
+			// The owner is the only caller and needs the cause, not a shrug:
+			// discovery, registration and redirect checks all fail here.
+			writeAPIError(c, http.StatusBadGateway, "mcp_unreachable", "the music server did not accept the connection: "+strings.TrimPrefix(err.Error(), "mcp: "))
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"authorizationUrl": url})
