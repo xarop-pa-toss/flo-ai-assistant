@@ -31,12 +31,15 @@ export interface SettingsPanelProps {
   onSessionExpired?: () => void;
 }
 
-type Section = "model" | "usage" | "music";
+type Section = "model" | "music";
+
+/** Failure scopes are finer than tabs: the spend table sits inside models. */
+type FailureScope = Section | "usage";
 
 interface PanelFailure {
   code?: string;
   message: string;
-  scope: Section;
+  scope: FailureScope;
 }
 
 const PROVIDERS: ProviderId[] = ["opencode", "gemini"];
@@ -296,7 +299,7 @@ export function SettingsPanel({
   }, [open, needsElevation, settingsToken]);
 
   useEffect(() => {
-    if (!open || needsElevation || section !== "usage") {
+    if (!open || needsElevation || section !== "model") {
       return;
     }
 
@@ -697,7 +700,7 @@ export function SettingsPanel({
     </label>
   );
 
-  const failureBlock = (scope: Section) =>
+  const failureBlock = (scope: FailureScope) =>
     failure && failure.scope === scope ? (
       <div className="space-y-1">
         <p className="font-mono text-xs text-neutral-900">
@@ -732,7 +735,7 @@ export function SettingsPanel({
         role="group"
         aria-label={pt.settings.sectionsAria}
       >
-        {(["model", "usage", "music"] as Section[]).map((value) => {
+        {(["model", "music"] as Section[]).map((value) => {
           const selected = value === section;
           return (
             <button
@@ -748,9 +751,7 @@ export function SettingsPanel({
             >
               {value === "model"
                 ? pt.settings.sectionModel
-                : value === "usage"
-                  ? pt.settings.sectionUsage
-                  : pt.settings.sectionMusic}
+                : pt.settings.sectionMusic}
             </button>
           );
         })}
@@ -1006,7 +1007,7 @@ export function SettingsPanel({
           </>
         )}
 
-        {!needsElevation && section === "usage" && (
+        {!needsElevation && section === "model" && (
           <>
             {(usageLoading || (!usage && !failure)) && (
               <p className="font-mono text-xs text-neutral-500">

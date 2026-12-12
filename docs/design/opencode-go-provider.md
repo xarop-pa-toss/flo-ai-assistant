@@ -121,7 +121,7 @@ Paths below were renamed from `/api/settings/*` to `/api/admin/*` with the admin
 
 ### 6. Frontend
 
-`Drawer` gains `"settings"`; top-bar `[ settings ]` button only for `role === "owner"`. `SettingsPanel.tsx` follows the `TelemetryPanel` shell (right drawer, monochrome, mono tables) with two internal sections: `[ modelo ]` and `[ utilização ]`.
+`Drawer` gains `"settings"`; top-bar `[ settings ]` button only for `role === "owner"`. `SettingsPanel.tsx` follows the `TelemetryPanel` shell (right drawer, monochrome, mono tables) with two tabs: `[ modelos ]` (provider, plan, per-audience and per-function models, key, fallback chain, and the spend gauges/table) and `[ música ]`.
 - Modelo: provider radio (OpenCode Go / Gemini), plan select, model select for household and guests with monthly allowance and context, key field (write-only), fallback list hint, "desbloquear" PIN step, stale/fallback banner.
 - Utilização: three gauges (5 h / semana / mês) with used-of-limit, spend table by day/model for 30 days, last refresh + refresh button.
 Strings go in `src/ui/strings.ts` (pt-PT), errors mapped like `extractChatError`.
