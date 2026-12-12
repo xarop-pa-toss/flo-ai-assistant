@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -197,4 +198,43 @@ func TestStaticRejectsSymlinkEscapingWebDir(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "TOP-SECRET-OUTSIDE") {
 		t.Fatalf("GET /escape.txt without index.html leaked outside symlink target")
 	}
+}
+
+// TestFrontendCallsOnlyRoutesThatExist guards the seam the settings drawer fell
+// through: the admin console moved /api/settings/* to /api/admin/*, the client
+// kept calling the old paths, and every panel showed "a carregar…" against a
+// 404. The paths live in exactly one frontend file, so the check is a scan of
+// its call sites against the router that actually serves them.
+func TestFrontendCallsOnlyRoutesThatExist(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "src", "api", "client.ts"))
+	if err != nil {
+		t.Fatalf("read src/api/client.ts: %v", err)
+	}
+
+	webDir := testutil.NewTempWebDir(t, map[string]string{"index.html": "<html></html>"})
+	router := httpapi.NewRouter(testutil.TestConfig(webDir))
+	registered := make(map[string]bool, len(router.Routes()))
+	for _, route := range router.Routes() {
+		registered[collapseRouteParams(route.Path)] = true
+	}
+
+	literal := regexp.MustCompile("[`\"](/api[^`\"]*)")
+	calls := literal.FindAllStringSubmatch(string(source), -1)
+	if len(calls) == 0 {
+		t.Fatal("no /api paths found in src/api/client.ts; the scan is broken")
+	}
+	for _, call := range calls {
+		path := collapseRouteParams(strings.SplitN(call[1], "?", 2)[0])
+		if !registered[path] {
+			t.Errorf("src/api/client.ts calls %q but no backend route registers it", path)
+		}
+	}
+}
+
+// collapseRouteParams turns a concrete id or a template hole into one
+// placeholder, so "/api/music/track/${id}" compares equal to the router's
+// "/api/music/track/:id".
+func collapseRouteParams(path string) string {
+	path = regexp.MustCompile(`\$\{[^}]*\}`).ReplaceAllString(path, ":")
+	return regexp.MustCompile(`:[A-Za-z_*][A-Za-z0-9_*]*`).ReplaceAllString(path, ":")
 }

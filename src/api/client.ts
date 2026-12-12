@@ -1285,7 +1285,7 @@ export async function disconnectMCP(): Promise<void> {
 
 /** Owner-only: unlock the settings surface for the elevation TTL. */
 export async function elevateSettings(pin: string): Promise<SettingsElevation> {
-  const payload = await settingsRequest("/api/settings/elevate", "POST", {
+  const payload = await settingsRequest("/api/admin/elevate", "POST", {
     pin,
   });
   const data = asRecord(payload);
@@ -1299,14 +1299,14 @@ export async function elevateSettings(pin: string): Promise<SettingsElevation> {
 }
 
 export async function fetchProviderSettings(): Promise<ProviderSettings> {
-  const payload = await settingsRequest("/api/settings/provider", "GET");
+  const payload = await settingsRequest("/api/admin/provider", "GET");
   return normalizeProviderSettings(payload, 200);
 }
 
 export async function saveProviderKey(
   key: string
 ): Promise<{ keyConfigured: boolean }> {
-  const payload = await settingsRequest("/api/settings/provider/key", "PUT", {
+  const payload = await settingsRequest("/api/admin/provider/key", "PUT", {
     key,
   });
   const data = asRecord(payload);
@@ -1323,7 +1323,7 @@ export async function updateProviderSettings(
   patch: ProviderSettingsPatch
 ): Promise<ProviderSettings> {
   const payload = await settingsRequest(
-    "/api/settings/provider",
+    "/api/admin/provider",
     "PATCH",
     patch as Record<string, unknown>
   );
@@ -1331,7 +1331,7 @@ export async function updateProviderSettings(
 }
 
 export async function fetchProviderUsage(): Promise<ProviderUsage> {
-  const payload = await settingsRequest("/api/settings/usage", "GET");
+  const payload = await settingsRequest("/api/admin/usage", "GET");
   return normalizeProviderUsage(payload, 200);
 }
 

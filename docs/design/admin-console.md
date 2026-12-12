@@ -262,6 +262,8 @@ Read/never-write rules:
 
 **Absorbed settings surface (operator decision 2026-12-10).** The five existing owner routes move under the admin prefix and keep their handlers: `POST /api/settings/elevate` → `POST /api/admin/elevate` (which additionally requires `is_admin`, the only behavioural change), `GET /api/settings/provider` → `GET /api/admin/provider`, `PUT /api/settings/provider/key` → `PUT /api/admin/provider/key`, `PATCH /api/settings/provider` → `PATCH /api/admin/provider`, `GET /api/settings/usage` → `GET /api/admin/usage`. `/api/settings/*` is removed rather than aliased: nothing outside `src/components/SettingsPanel.tsx` calls it, so an alias would only preserve a surface the operator just deleted. Elevation is one column and one TTL for both halves, so the provider tab and the settings tab share a single unlock.
 
+**Correction (2026-12-12).** The move shipped the backend half only: `src/api/client.ts` kept calling `/api/settings/*`, so the model, usage and music panels sat on "a carregar…" against a 404 until the client was repointed at `/api/admin/*`. The reason the miss was invisible is the same reason it was predicted: the drawer reaches the routes through one wrapper, not through literal `fetch` calls, so a grep of the panel found nothing. `TestFrontendCallsOnlyRoutesThatExist` (`internal/httpapi/routes_test.go`) now reads the client's path literals and fails if any of them is unregistered. Unrelated to the move: the music tab's "Define FLO_SOULBEET_MCP_URL" line is the unconfigured state, not an error.
+
 Shapes worth pinning for the new reads:
 
 ```json
