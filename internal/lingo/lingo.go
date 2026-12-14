@@ -109,8 +109,48 @@ func DetectWithEvidence(text string) (Lang, bool) {
 	if strings.TrimSpace(text) == "" {
 		return Default, false
 	}
+	portuguese, english, _, _ := scoreText(text)
+	return resolveLanguage(portuguese, english)
+}
 
-	var portuguese, english int
+// Confidence thresholds for callers that act on a detection (such as
+// reconnecting a Live voice session). A lone short token ("please", "play",
+// "Olá") scores below confidentScore, and a mixed turn must win by a clear
+// margin so a loanword or tie cannot flip the session.
+const (
+	confidentScore  = 5
+	confidentMargin = 3
+)
+
+// DetectConfident is Detect with a conservative evidence rule for decisions
+// that have a cost (reconnecting a Live session). It returns the detected
+// language and true only when the winning evidence clears confidentScore and
+// leads by confidentMargin; ambiguous, single-loanword, and tied turns report
+// false while leaving the detected language available to the caller.
+func DetectConfident(text string) (Lang, bool) {
+	if strings.TrimSpace(text) == "" {
+		return Default, false
+	}
+	portuguese, english, portugueseHits, englishHits := scoreText(text)
+	lang, evidenced := resolveLanguage(portuguese, english)
+	if !evidenced {
+		return lang, false
+	}
+	winning, losing, hits := portuguese, english, portugueseHits
+	if lang == EN {
+		winning, losing, hits = english, portuguese, englishHits
+	}
+	if winning < confidentScore || winning-losing < confidentMargin || hits < 2 {
+		return lang, false
+	}
+	return lang, true
+}
+
+// scoreText accumulates the Portuguese and English evidence weights for text
+// plus the number of matching word/phrase hits on each side. It is the single
+// scoring implementation behind Detect, DetectWithEvidence, and
+// DetectConfident.
+func scoreText(text string) (portuguese, english, portugueseHits, englishHits int) {
 	words := make([]string, 0, 16)
 	word := make([]byte, 0, 24)
 
@@ -122,9 +162,11 @@ func DetectWithEvidence(text string) (Lang, bool) {
 		words = append(words, w)
 		if _, ok := portugueseWords[w]; ok {
 			portuguese += wordWeight
+			portugueseHits++
 		}
 		if _, ok := englishWords[w]; ok {
 			english += wordWeight
+			englishHits++
 		}
 		word = word[:0]
 	}
@@ -146,16 +188,20 @@ func DetectWithEvidence(text string) (Lang, bool) {
 		for _, phrase := range englishPhrases {
 			if words[i] == phrase[0] && words[i+1] == phrase[1] {
 				english += phraseWeight
+				englishHits++
 			}
 		}
 	}
+	return portuguese, english, portugueseHits, englishHits
+}
 
-	// Tie-break rule: English must strictly outweigh Portuguese. A tie keeps
-	// Default (pt-PT) on every input length, so one ambiguous token can never
-	// flip the household language; an accent or a second Portuguese word
-	// settles a short turn in favour of pt-PT, and an unambiguous English
-	// household word ("play", "pause", "call") reaches EN on its own because
-	// it scores against zero Portuguese evidence.
+// resolveLanguage applies the tie-break rule: English must strictly outweigh
+// Portuguese. A tie keeps Default (pt-PT) on every input length, so one
+// ambiguous token can never flip the household language; an accent or a second
+// Portuguese word settles a short turn in favour of pt-PT, and an unambiguous
+// English household word ("play", "pause", "call") reaches EN on its own
+// because it scores against zero Portuguese evidence.
+func resolveLanguage(portuguese, english int) (Lang, bool) {
 	if english > portuguese {
 		return EN, true
 	}

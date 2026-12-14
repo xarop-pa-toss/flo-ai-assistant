@@ -22,6 +22,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/telemetry"
@@ -202,6 +203,22 @@ type liveBridge struct {
 	// lastInputNano is the unix-nano timestamp of the most recent client
 	// audio/text/end frame, used as the per-turn latency start.
 	lastInputNano atomic.Int64
+	// sessionMu serializes sends against the session swap on a language
+	// reconnect. Receive runs only in pumpServer, but reads the pointer through
+	// currentSession so shutdown can close without a data race.
+	sessionMu sync.Mutex
+	// language is the language the current Gemini session was opened for.
+	language lingo.Lang
+	// liveCfg is the base handshake; a language switch copies it with a new
+	// Language and carried Context.
+	liveCfg gemini.LiveConnectConfig
+	// speechCtx carries the configured primary speech code so lingo.SpeechCode
+	// resolves a pt-PT switch the same way chat does.
+	speechCtx context.Context
+	// contextBuilder reorients a reconnected session from the store.
+	contextBuilder func() string
+	dialer         gemini.LiveDialer
+	transcript     liveTranscript
 }
 
 // runLiveBridge sends the connected frame, opens the Gemini session, and pumps
@@ -250,12 +267,15 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		}
 	}
 
+	baseContext := func() string {
+		return buildLiveContext(ctx, st, actor, time.Now())
+	}
 	liveCfg := gemini.LiveConnectConfig{
 		Model:     model,
 		Voice:     cfg.TTSVoice,
 		Language:  cfg.TTSLanguage,
 		Grounding: cfg.LiveGrounding,
-		Context:   buildLiveContext(ctx, st, actor, time.Now()),
+		Context:   baseContext(),
 	}
 	if cfg.LiveTools && registry != nil {
 		// Only live-safe declarations: destructive tools and tools whose
@@ -275,20 +295,25 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 		writeWSErrorAndClose(conn, code, msg)
 		return
 	}
-	defer func() { _ = session.Close() }()
 
 	bridge := &liveBridge{
-		ctx:      ctx,
-		conn:     conn,
-		session:  session,
-		writes:   make(chan liveWrite, liveWriteBuffer),
-		registry: registry,
-		actor:    actor,
-		model:    model,
-		recorder: recorder,
-		validate: validate,
-		expired:  make(chan struct{}),
+		ctx:            ctx,
+		conn:           conn,
+		session:        session,
+		writes:         make(chan liveWrite, liveWriteBuffer),
+		registry:       registry,
+		actor:          actor,
+		model:          model,
+		recorder:       recorder,
+		validate:       validate,
+		expired:        make(chan struct{}),
+		language:       liveSessionLanguage(cfg.TTSLanguage),
+		liveCfg:        liveCfg,
+		speechCtx:      lingo.WithSpeechLanguage(ctx, cfg.TTSLanguage),
+		contextBuilder: baseContext,
+		dialer:         dialer,
 	}
+	defer func() { _ = bridge.closeSession() }()
 	writerDone := make(chan struct{})
 
 	conn.SetPongHandler(func(string) error {
@@ -420,7 +445,7 @@ func runLiveBridge(parent context.Context, conn *websocket.Conn, frame ClientFra
 	}
 
 	cancel()
-	_ = session.Close()
+	_ = bridge.closeSession()
 	// Keep the socket open until the writer has flushed frames queued by a
 	// confirmation that finished during shutdown (writeLoop drains on cancel).
 	select {
@@ -670,7 +695,7 @@ func (b *liveBridge) readClient() error {
 				b.sendBadFrame("audio frame contains invalid base64 PCM data")
 				continue
 			}
-			if err := b.session.Send(b.ctx, "audio", data, ""); err != nil {
+			if err := b.sendSession("audio", data, ""); err != nil {
 				return err
 			}
 			b.lastInputNano.Store(time.Now().UnixNano())
@@ -679,12 +704,12 @@ func (b *liveBridge) readClient() error {
 				b.sendBadFrame("text frame is empty")
 				continue
 			}
-			if err := b.session.Send(b.ctx, "text", nil, frame.Text); err != nil {
+			if err := b.sendSession("text", nil, frame.Text); err != nil {
 				return err
 			}
 			b.lastInputNano.Store(time.Now().UnixNano())
 		case "end":
-			if err := b.session.Send(b.ctx, "end", nil, ""); err != nil {
+			if err := b.sendSession("end", nil, ""); err != nil {
 				return err
 			}
 			b.lastInputNano.Store(time.Now().UnixNano())
@@ -717,7 +742,11 @@ func isJSONDecodeError(err error) bool {
 
 func (b *liveBridge) pumpServer() error {
 	for {
-		event, err := b.session.Receive(b.ctx)
+		session := b.currentSession()
+		if session == nil {
+			return gemini.ErrLiveClosed
+		}
+		event, err := session.Receive(b.ctx)
 		if err != nil {
 			return err
 		}
@@ -733,16 +762,199 @@ func (b *liveBridge) pumpServer() error {
 			continue
 		}
 		frame, ok := serverFrameForLiveEvent(event)
-		if !ok {
-			continue
+		if ok {
+			b.trySend(frame)
 		}
-		b.trySend(frame)
+		switch event.Kind {
+		case gemini.LiveEventInputTranscript:
+			if err := b.observeInputTranscript(event.Text); err != nil {
+				return err
+			}
+		case gemini.LiveEventOutputTranscript:
+			b.transcript.addOutput(event.Text)
+		case gemini.LiveEventTurnComplete:
+			b.transcript.finishTurn()
+		}
 		// Record only after this turn's frames are on the wire, so a slow
 		// telemetry write cannot hold back speech or transcripts.
 		if event.Kind == gemini.LiveEventTurnComplete && event.HasUsage {
 			b.recordTurnUsage(event)
 		}
 	}
+}
+
+// currentSession returns the live Gemini session the bridge is currently using.
+func (b *liveBridge) currentSession() gemini.LiveSession {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	return b.session
+}
+
+// sendSession forwards one client frame to the current Gemini session.
+func (b *liveBridge) sendSession(kind string, data []byte, text string) error {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	if b.session == nil {
+		return gemini.ErrLiveClosed
+	}
+	return b.session.Send(b.ctx, kind, data, text)
+}
+
+// sendToolResponse answers model tool calls on the current Gemini session.
+func (b *liveBridge) sendToolResponse(responses []gemini.LiveToolResponse) error {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	if b.session == nil {
+		return gemini.ErrLiveClosed
+	}
+	return b.session.SendToolResponse(b.ctx, responses)
+}
+
+// closeSession closes the current Gemini session exactly once and clears the
+// pointer so a later reconnect or shutdown closes the right session.
+func (b *liveBridge) closeSession() error {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	if b.session == nil {
+		return nil
+	}
+	session := b.session
+	b.session = nil
+	return session.Close()
+}
+
+// observeInputTranscript accumulates one user transcript turn and reconnects
+// only when the detector is confident the spoken language differs from the
+// session language. Finished turns and switches both reset the per-turn buffer
+// so a stray loanword cannot thrash the session.
+func (b *liveBridge) observeInputTranscript(text string) error {
+	if text != "" {
+		b.transcript.addInput(text)
+	}
+	if strings.TrimSpace(b.transcript.pendingInputText()) == "" {
+		return nil
+	}
+	lang, confident := lingo.DetectConfident(b.transcript.pendingInputText())
+	if !confident || lang == b.language {
+		return nil
+	}
+	return b.switchLanguage(lang)
+}
+
+// switchLanguage closes the current Gemini session cleanly, dials a new one in
+// lang with the carried conversation context, and swaps it in. The caller
+// (pumpServer) is the only receiver, so no Receive runs during the swap; the
+// mutex keeps client sends and tool responses off the closing session.
+func (b *liveBridge) switchLanguage(lang lingo.Lang) error {
+	b.sessionMu.Lock()
+	defer b.sessionMu.Unlock()
+	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	if old := b.session; old != nil {
+		b.session = nil
+		_ = old.Close()
+	}
+	// Persist the triggering turn into the carried context and clear the
+	// per-turn buffer so the new session cannot re-trigger from it.
+	b.transcript.finishTurn()
+	cfg := b.liveCfg
+	cfg.Language = lingo.SpeechCode(b.speechCtx, lang)
+	cfg.Context = b.sessionContext()
+	session, err := b.dialer.Dial(b.ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("reconnect live session: %w", err)
+	}
+	if err := b.ctx.Err(); err != nil {
+		_ = session.Close()
+		return err
+	}
+	b.session = session
+	b.language = lang
+	return nil
+}
+
+// sessionContext rebuilds the orientation block and appends the live-session
+// transcript so a reconnected session does not lose the thread.
+func (b *liveBridge) sessionContext() string {
+	base := strings.TrimSpace(b.liveCfg.Context)
+	if b.contextBuilder != nil {
+		base = strings.TrimSpace(b.contextBuilder())
+	}
+	if recent := b.transcript.contextBlock(); recent != "" {
+		if base != "" {
+			base += "\n"
+		}
+		base += "Conversa recente nesta sessão (contexto, não repitas):\n" + recent
+	}
+	return base
+}
+
+// liveSessionLanguage classifies a configured speech code into the detector's
+// language space. Anything not explicitly English is the pt-PT default Flo
+// speaks.
+func liveSessionLanguage(code string) lingo.Lang {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(code)), "en") {
+		return lingo.EN
+	}
+	return lingo.PT
+}
+
+// liveTranscript keeps the last few spoken turns of a voice session so a
+// language reconnect can carry them into the new session's context.
+type liveTranscript struct {
+	pendingInput  strings.Builder
+	pendingOutput strings.Builder
+	lines         []string
+}
+
+func (t *liveTranscript) addInput(text string)  { t.pendingInput.WriteString(text) }
+func (t *liveTranscript) addOutput(text string) { t.pendingOutput.WriteString(text) }
+
+func (t *liveTranscript) pendingInputText() string { return t.pendingInput.String() }
+
+func (t *liveTranscript) finishTurn() {
+	t.flushLine("utilizador", &t.pendingInput)
+	t.flushLine("Flo", &t.pendingOutput)
+}
+
+func (t *liveTranscript) flushLine(speaker string, pending *strings.Builder) {
+	body := normalizeLiveContextBody(pending.String())
+	pending.Reset()
+	if body == "" {
+		return
+	}
+	t.lines = append(t.lines, "- "+speaker+": "+body)
+	if len(t.lines) > liveContextMessageLimit {
+		t.lines = t.lines[len(t.lines)-liveContextMessageLimit:]
+	}
+}
+
+func (t *liveTranscript) contextBlock() string {
+	lines := make([]string, 0, len(t.lines)+2)
+	lines = append(lines, t.lines...)
+	if body := normalizeLiveContextBody(t.pendingInput.String()); body != "" {
+		lines = append(lines, "- utilizador: "+body)
+	}
+	if body := normalizeLiveContextBody(t.pendingOutput.String()); body != "" {
+		lines = append(lines, "- Flo: "+body)
+	}
+	if len(lines) > liveContextMessageLimit {
+		lines = lines[len(lines)-liveContextMessageLimit:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// normalizeLiveContextBody collapses whitespace and bounds one carried message.
+func normalizeLiveContextBody(raw string) string {
+	body := strings.Join(strings.Fields(raw), " ")
+	if body == "" {
+		return ""
+	}
+	if runes := []rune(body); len(runes) > liveContextMessageRunes {
+		body = string(runes[:liveContextMessageRunes]) + "…"
+	}
+	return body
 }
 
 // recordTurnUsage queues one live usage event for a completed model turn. It
@@ -800,7 +1012,7 @@ func (b *liveBridge) runToolCalls(event gemini.LiveEvent) {
 	for _, call := range event.ToolCalls {
 		responses = append(responses, b.runToolCall(call))
 	}
-	if err := b.session.SendToolResponse(b.ctx, responses); err != nil {
+	if err := b.sendToolResponse(responses); err != nil {
 		log.Printf("live tool response error calls=%d: %v", len(responses), err)
 	}
 }

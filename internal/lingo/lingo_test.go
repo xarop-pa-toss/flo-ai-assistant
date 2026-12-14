@@ -189,3 +189,36 @@ func TestDetectWithEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectConfident(t *testing.T) {
+	cases := []struct {
+		text          string
+		wantLang      Lang
+		wantConfident bool
+	}{
+		{"", Default, false},
+		{"Ok.", Default, false},
+		// A lone short token, even an unambiguous English command, is not
+		// enough to reconnect a Live session.
+		{"please", EN, false},
+		{"play", EN, false},
+		{"Olá", PT, false},
+		// Confident full turns in both directions.
+		{"Could you please add milk to my list?", EN, true},
+		{"good morning", EN, true},
+		{"play some jazz", EN, true},
+		{"Olá Flo, podes adicionar leite à minha lista hoje?", PT, true},
+		{"Quero que ponhas o leite na lista hoje.", PT, true},
+		// A loanword inside a Portuguese sentence stays Portuguese, and the
+		// detector does not report a confident switch away from PT.
+		{"Olá Flo, podes adicionar milk à minha lista hoje, please?", PT, true},
+		// Ties carry no confident winner even though Default is PT.
+		{"the para", Default, false},
+	}
+	for _, tc := range cases {
+		lang, confident := DetectConfident(tc.text)
+		if lang != tc.wantLang || confident != tc.wantConfident {
+			t.Errorf("DetectConfident(%q) = (%s, %t), want (%s, %t)", tc.text, lang, confident, tc.wantLang, tc.wantConfident)
+		}
+	}
+}
