@@ -33,8 +33,15 @@ services:
     ports:
       # Bind to the LXC IP so the separate Caddy LXC can reach it.
       - "${FLO_BIND_IP:-0.0.0.0}:3000:3000"
+    extra_hosts:
+      # The LXC's Proxmox resolver only knows public DNS; Caddy's *.home names
+      # live in AdGuard. Only the MCP host the container dials needs this.
+      - "music.home:10.10.10.10"
     volumes:
       - flo-data:/data
+      # Caddy's local CA appended to the system bundle (built on the host from
+      # flo-ai-assistant:local), so https://music.home/mcp verifies.
+      - /opt/flo/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
     healthcheck:
       test: ["CMD", "/app/flo", "-healthcheck"]
       interval: 30s
