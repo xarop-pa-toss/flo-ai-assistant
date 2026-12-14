@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { MusicSourceGroup } from "../api/client";
-import { MUSIC_LIBRARY_SECTION_ID, buildSections, flattenSources } from "./musicPanelSections";
+import {
+  MUSIC_LIBRARY_SECTION_ID,
+  buildSections,
+  filterStationSections,
+  flattenSources,
+  stationMatches,
+} from "./musicPanelSections";
 
 function groups(): MusicSourceGroup[] {
   return [
@@ -103,5 +109,37 @@ describe("flattenSources", () => {
 
   it("returns an empty list for no groups", () => {
     expect(flattenSources([])).toEqual([]);
+  });
+});
+
+describe("station search", () => {
+  it("keeps the sections untouched on a blank query", () => {
+    const sections = buildSections(groups(), null);
+    expect(filterStationSections(sections, "")).toBe(sections);
+    expect(filterStationSections(sections, "   ")).toBe(sections);
+  });
+
+  it("keeps only the matching category and opens it", () => {
+    const sections = buildSections(groups(), null);
+    const hits = filterStationSections(sections, "antena");
+    expect(hits.map((section) => section.id)).toEqual(["radio-pt"]);
+    expect(hits[0].sources.map((station) => station.label)).toEqual(["Antena 3"]);
+    expect(hits[0].expanded).toBe(true);
+  });
+
+  it("drops the library while searching and never returns empty categories", () => {
+    const sections = buildSections(groups(), null);
+    const hits = filterStationSections(sections, "zzz");
+    expect(hits).toEqual([]);
+    const groove = filterStationSections(sections, "groove");
+    expect(groove.map((section) => section.id)).toEqual(["somafm"]);
+  });
+
+  it("matches subsequences and ignores accents and case", () => {
+    expect(stationMatches({ id: "x", label: "Rádio Renascença" }, "renascenca")).toBe(true);
+    expect(stationMatches({ id: "x", label: "Groove Salad" }, "grvsld")).toBe(true);
+    expect(stationMatches({ id: "x", label: "Groove Salad" }, "grove sal")).toBe(true);
+    expect(stationMatches({ id: "x", label: "Groove Salad" }, "grove techno")).toBe(false);
+    expect(stationMatches({ id: "x", label: "Antena 3" }, "3")).toBe(true);
   });
 });

@@ -64,6 +64,72 @@ export function flattenSources(groups: MusicSourceGroup[]): MusicStation[] {
   return stations;
 }
 
+/** Case- and accent-insensitive form; "Renascença" and "renascenca" agree. */
+function fold(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let index = 0;
+  for (const char of haystack) {
+    if (char === needle[index]) {
+      index += 1;
+      if (index === needle.length) {
+        return true;
+      }
+    }
+  }
+  return index === needle.length;
+}
+
+/**
+ * Fuzzy match of one station against a query: every whitespace token must
+ * appear either as a substring or as a subsequence, so "renascenca" finds
+ * "Rádio Renascença" and "grvsld" finds "Groove Salad".
+ */
+export function stationMatches(station: MusicStation, query: string): boolean {
+  const tokens = fold(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return true;
+  }
+  const label = fold(station.label);
+  return tokens.every(
+    (token) => label.includes(token) || isSubsequence(token, label)
+  );
+}
+
+/**
+ * Filter the station sections by a query. A blank query returns the sections
+ * untouched; otherwise the library disappears (it holds no stations), each
+ * matching category keeps only its hits and opens, and categories with no hit
+ * are dropped so the drawer never shows an empty header.
+ */
+export function filterStationSections(
+  sections: MusicSection[],
+  query: string
+): MusicSection[] {
+  if (query.trim() === "") {
+    return sections;
+  }
+  const out: MusicSection[] = [];
+  for (const section of sections) {
+    if (section.id === MUSIC_LIBRARY_SECTION_ID) {
+      continue;
+    }
+    const sources = section.sources.filter((station) =>
+      stationMatches(station, query)
+    );
+    if (sources.length === 0) {
+      continue;
+    }
+    out.push({ ...section, sources, expanded: true });
+  }
+  return out;
+}
+
 /**
  * The drawer sections, always in the order the household reads them: RÁDIO PT,
  * SOMA FM, BIBLIOTECA. The station categories start collapsed unless they hold

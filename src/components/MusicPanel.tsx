@@ -13,6 +13,7 @@ import { formatBytes, isAudioUploadReady } from "../music/library";
 import {
   MUSIC_LIBRARY_SECTION_ID,
   buildSections,
+  filterStationSections,
   type MusicSection,
 } from "./musicPanelSections";
 import { fmt, pt } from "../ui/strings";
@@ -121,6 +122,7 @@ export function MusicPanel({
   );
   const [artistDraft, setArtistDraft] = useState("");
   const [albumDraft, setAlbumDraft] = useState("");
+  const [stationQuery, setStationQuery] = useState("");
   const libraryLoadRequested = useRef(false);
   const baseId = useId();
   const fileInputId = useId();
@@ -158,8 +160,12 @@ export function MusicPanel({
   const libraryEmpty =
     library !== null && library.artists.length === 0 && library.total === 0;
 
+  const searching = stationQuery.trim() !== "";
+  const visibleSections = filterStationSections(sections, stationQuery);
+  // A search opens every category that has a hit, regardless of earlier
+  // collapse clicks; the clicks come back when the box is cleared.
   const isExpanded = (section: MusicSection): boolean =>
-    overrides[section.id] ?? section.expanded;
+    searching ? section.expanded : (overrides[section.id] ?? section.expanded);
 
   const toggleSection = (section: MusicSection) => {
     const next = !isExpanded(section);
@@ -533,8 +539,36 @@ export function MusicPanel({
           )}
         </section>
 
+        {/* Station search: one box over both networks, fuzzy on the label. */}
+        <div className="flex items-center gap-2 border-b border-neutral-200">
+          <input
+            type="search"
+            value={stationQuery}
+            onChange={(event) => setStationQuery(event.target.value)}
+            placeholder={pt.music.searchStationsPlaceholder}
+            aria-label={pt.music.searchStationsAria}
+            className="min-h-[40px] w-full bg-transparent font-mono text-[11px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
+          />
+          {stationQuery !== "" && (
+            <button
+              type="button"
+              onClick={() => setStationQuery("")}
+              aria-label={pt.music.searchStationsClearAria}
+              className="min-h-[40px] shrink-0 font-mono text-[10px] text-neutral-500 hover:text-neutral-900 cursor-pointer"
+            >
+              {pt.music.searchStationsClear}
+            </button>
+          )}
+        </div>
+
+        {searching && visibleSections.length === 0 && !stationsLoading && (
+          <p className="font-mono text-[11px] text-neutral-500">
+            {pt.music.noStationMatches}
+          </p>
+        )}
+
         {/* Categories: two station networks and the library. */}
-        {sections.map((section) => {
+        {visibleSections.map((section) => {
           const expanded = isExpanded(section);
           const bodyId = `${baseId}-section-${section.id}`;
           const isLibrary = section.id === MUSIC_LIBRARY_SECTION_ID;

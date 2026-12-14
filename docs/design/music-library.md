@@ -43,6 +43,15 @@ answer must work the same when spoken as when typed.
 7. **Categories are collapsible, and remember where the sound is.** The section
    holding the currently playing source opens by default; the others start
    collapsed. The "a tocar" block stays open.
+8. **One search box filters both station networks (2026-12-14).** It replaces
+   the earlier "the chat is the search box" stance: 51 SomaFM channels plus the
+   Rádio PT list is past what a collapsible list can carry. Matching is fuzzy
+   on the station label only — case- and accent-folded, every whitespace token
+   either a substring or a subsequence ("renascenca", "grvsld"). While a query
+   is active the library section is hidden, categories with a hit open
+   regardless of earlier collapse clicks, and empty categories are dropped
+   instead of rendering an empty header. The pure matcher and filter live in
+   `src/components/musicPanelSections.ts` so they stay node-testable.
 
 ## Contract
 
@@ -90,4 +99,5 @@ answer must work the same when spoken as when typed.
 ## Non-goals
 
 - No tag parsing, no cover art, no transcoding, no playlists.
-- No search box in the drawer: the chat is the search box.
+- No search over the library tree, no station search by genre or country: the
+  drawer box searches station labels only.
