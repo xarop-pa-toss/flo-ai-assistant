@@ -30,14 +30,24 @@ export interface HubService {
 }
 
 export const HUB_SERVICES: readonly HubService[] = [
-  { host: "flo.home", name: "Flo", caption: "esta casa", tag: "assistente" },
+  { host: "flo.home", name: "Flo", caption: "o assistente da casa", tag: "assistente voz chat" },
   {
     host: "music.home",
     name: "Música",
     caption: "biblioteca e playlists",
     tag: "soulbeet navidrome",
   },
-  // { host: "docs.home", name: "Documentação", caption: "notas da casa", tag: "homelab" },
+  { host: "fotos.home", name: "Fotos", caption: "fotos e vídeos", tag: "immich photos" },
+  { host: "ha.home", name: "Home Assistant", caption: "automação da casa", tag: "homeassistant ha" },
+  { host: "navidrome.home", name: "Navidrome", caption: "biblioteca de música", tag: "música subsonic" },
+  { host: "soulseek.home", name: "Soulseek", caption: "partilha de música", tag: "slskd soulseek" },
+  { host: "gitea.home", name: "Gitea", caption: "repositórios git", tag: "git code" },
+  { host: "proxmox.home", name: "Proxmox", caption: "servidor e máquinas virtuais", tag: "apollo lxc" },
+  { host: "portainer.home", name: "Portainer", caption: "gestão de containers", tag: "docker" },
+  { host: "dockge.home", name: "Dockge", caption: "stacks de containers", tag: "docker compose" },
+  { host: "adguard.home", name: "AdGuard Home", caption: "DNS e filtragem de anúncios", tag: "adguard dns" },
+  { host: "kuma.home", name: "Uptime Kuma", caption: "monitorização dos serviços", tag: "uptime kuma" },
+  { host: "homelable.home", name: "Homelab", caption: "gestão da homelab", tag: "homelab mcp" },
 ];
 
 /** The URL an entry opens. Every link is absolute and opens in a new tab. */
