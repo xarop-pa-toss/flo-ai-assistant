@@ -67,8 +67,8 @@ export interface MusicPlayDetail {
   /** The member's stored level (0..1); absent for guests/older servers. */
   currentGain?: number;
   /**
-   * Configured stream id for a radio station; absent for library files, which
-   * is also what tells the strip whether a favourite star applies.
+   * Configured stream id for a radio station; absent for remote library tracks,
+   * which is also what tells the strip whether a favourite star applies.
    */
   source?: { id?: string; label?: string };
 }
@@ -76,11 +76,11 @@ export interface MusicPlayDetail {
 export interface UseMusicPlayerResult {
   status: MusicStatus;
   label: string;
-  /** Album artist of a library file; empty for a radio station. */
+  /** Album artist of a remote library track; empty for a radio station. */
   artist: string;
   /** What kind of thing is playing, or null while idle. */
   kind: "track" | "stream" | null;
-  /** Configured stream id of what plays, or null for a library file. */
+  /** Configured stream id of what plays, or null for a remote library track. */
   sourceId: string | null;
   /** Fraction 0..1, formatted as a percentage by the caller. */
   currentGain: number;
@@ -195,8 +195,8 @@ export function useMusicPlayer(
   const [label, setLabel] = useState("");
   const [artist, setArtist] = useState("");
   const [kind, setKind] = useState<"track" | "stream" | null>(null);
-  // Configured stream id of what is playing, or null for a library file: only
-  // stations can be favourited, and the star lives on the strip for that.
+  // Configured stream id of what is playing, or null for a remote library track:
+  // only stations can be favourited, and the star lives on the strip for that.
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [currentGain, setCurrentGain] = useState(DEFAULT_GAIN);
   const [defaultGain, setDefaultGain] = useState(DEFAULT_GAIN);

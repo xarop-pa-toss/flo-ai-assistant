@@ -10,8 +10,8 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 )
 
-// remoteTrackPathPrefix streams bytes from the household music server. Like
-// the local track route it must not be buffered or forced no-store.
+// remoteTrackPathPrefix streams bytes from the household music server. The
+// response middleware must not buffer it or force no-store.
 const remoteTrackPathPrefix = "/api/music/remote/"
 
 // remoteResponseHeaders are the upstream headers the browser needs to play and

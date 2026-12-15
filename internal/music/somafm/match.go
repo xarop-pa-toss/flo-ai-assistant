@@ -247,7 +247,7 @@ func tokenize(s string) []string {
 
 // Fold strips the Latin accents the household actually types and speaks,
 // lowercasing first so one replacer handles both cases. It is exported so the
-// music adapter can compare local track titles on the same folded alphabet.
+// music adapter can compare remote track titles on the same folded alphabet.
 func Fold(s string) string {
 	return accentFolder.Replace(strings.ToLower(s))
 }

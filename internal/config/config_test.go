@@ -258,9 +258,6 @@ func TestLoadMusicDefaults(t *testing.T) {
 	if cfg.TTSVoice != "Leda" {
 		t.Errorf("TTSVoice = %q, want Leda", cfg.TTSVoice)
 	}
-	if cfg.MusicDir != "./data/music" {
-		t.Errorf("MusicDir = %q, want ./data/music", cfg.MusicDir)
-	}
 	if cfg.MusicDefaultGain != 0.25 {
 		t.Errorf("MusicDefaultGain = %v, want 0.25", cfg.MusicDefaultGain)
 	}
@@ -290,7 +287,7 @@ func TestLoadMusicDefaults(t *testing.T) {
 	if len(cfg.MusicSources) != 0 {
 		t.Fatalf("MusicSources = %+v, want no static defaults", cfg.MusicSources)
 	}
-	if line := cfg.String(); !strings.Contains(line, "MusicDir:") || !strings.Contains(line, "MusicDefaultGain:0.25") {
+	if line := cfg.String(); !strings.Contains(line, "MusicDefaultGain:0.25") {
 		t.Errorf("String() = %q, want the music fields", line)
 	}
 }

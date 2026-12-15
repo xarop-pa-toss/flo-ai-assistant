@@ -1,18 +1,15 @@
 /**
  * Pure helpers for the drawer's category sections.
  *
- * The drawer shows three fixed categories in a fixed order — the two station
- * networks and the library — while the server owns the station list. Keeping
- * the grouping and the default expansion here means the panel only renders
- * decisions that a node test can pin, and an unexpected group from a newer
- * server still gets a section instead of being dropped.
+ * The drawer shows two fixed categories in a fixed order — the two station
+ * networks — while the server owns the station list. Keeping the grouping and
+ * the default expansion here means the panel only renders decisions that a
+ * node test can pin, and an unexpected group from a newer server still gets a
+ * section instead of being dropped.
  */
 
 import type { MusicSourceGroup, MusicStation } from "../api/client";
 import { pt } from "../ui/strings";
-
-/** The library is not a station group; the panel renders its own body. */
-export const MUSIC_LIBRARY_SECTION_ID = "library";
 
 const RADIO_PT_GROUP_ID = "radio-pt";
 const SOMAFM_GROUP_ID = "somafm";
@@ -21,7 +18,7 @@ const SOMAFM_GROUP_ID = "somafm";
 export interface MusicSection {
   id: string;
   label: string;
-  /** Playable stations; empty for the library section. */
+  /** Playable stations in this category. */
   sources: MusicStation[];
   /** Expansion at mount, before the member clicks the header. */
   expanded: boolean;
@@ -103,9 +100,9 @@ export function stationMatches(station: MusicStation, query: string): boolean {
 
 /**
  * Filter the station sections by a query. A blank query returns the sections
- * untouched; otherwise the library disappears (it holds no stations), each
- * matching category keeps only its hits and opens, and categories with no hit
- * are dropped so the drawer never shows an empty header.
+ * untouched; otherwise each matching category keeps only its hits and opens,
+ * and categories with no hit are dropped so the drawer never shows an empty
+ * header.
  */
 export function filterStationSections(
   sections: MusicSection[],
@@ -116,9 +113,6 @@ export function filterStationSections(
   }
   const out: MusicSection[] = [];
   for (const section of sections) {
-    if (section.id === MUSIC_LIBRARY_SECTION_ID) {
-      continue;
-    }
     const sources = section.sources.filter((station) =>
       stationMatches(station, query)
     );
@@ -132,10 +126,9 @@ export function filterStationSections(
 
 /**
  * The drawer sections, always in the order the household reads them: RÁDIO PT,
- * SOMA FM, BIBLIOTECA. The station categories start collapsed unless they hold
- * the source that is playing; the library starts open because it is where the
- * upload and delete controls live. Headings come from `pt`, not from the
- * server, so a renamed upstream label cannot fracture the interface.
+ * SOMA FM. The station categories start collapsed unless they hold the source
+ * that is playing. Headings come from `pt`, not from the server, so a renamed
+ * upstream label cannot fracture the interface.
  */
 export function buildSections(
   groups: MusicSourceGroup[],
@@ -143,11 +136,7 @@ export function buildSections(
 ): MusicSection[] {
   const radioSources = sourcesOf(groups, RADIO_PT_GROUP_ID);
   const somafmSources = sourcesOf(groups, SOMAFM_GROUP_ID);
-  const known = new Set([
-    RADIO_PT_GROUP_ID,
-    SOMAFM_GROUP_ID,
-    MUSIC_LIBRARY_SECTION_ID,
-  ]);
+  const known = new Set([RADIO_PT_GROUP_ID, SOMAFM_GROUP_ID]);
 
   const sections: MusicSection[] = [
     {
@@ -161,12 +150,6 @@ export function buildSections(
       label: pt.music.somafmHeading,
       sources: somafmSources,
       expanded: containsSource(somafmSources, playingSourceId),
-    },
-    {
-      id: MUSIC_LIBRARY_SECTION_ID,
-      label: pt.music.libraryHeading,
-      sources: [],
-      expanded: true,
     },
   ];
 

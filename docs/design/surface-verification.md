@@ -96,7 +96,7 @@ If 9.1 fails, stop: everything after it depends on a trusted secure context.
    `todo.add` result with a spoken summary and readable detail; no confirmation
    for a harmless write.
 5. **Music.** Ask Flo to play music, or use the music drawer. Expect the
-   library/stream to play in the browser, a 25 % default gain, and the
+   station or remote track to play in the browser, a 25 % default gain, and the
    "current X %, use 25 %?" prompt only when a stored gain is above the default.
    Confirm no stream URL appears in `/api/music/sources`.
 6. **Usage drawer.** `[ usage ]` opens, shows local aggregates, no external

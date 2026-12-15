@@ -74,7 +74,6 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 			GeminiAPIKey:     cfg.GeminiAPIKey,
 			SearchModel:      cfg.SearchModel,
 			ImageModel:       cfg.ImageModel,
-			MusicLibrary:     deps.MusicLibrary,
 			MusicSources:     cfg.MusicSources,
 			DefaultMusicGain: cfg.MusicDefaultGain,
 			DataKey:          cfg.DataKey,
@@ -137,11 +136,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.POST("/api/mcp/connect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPConnectHandler(cfg, deps))
 		r.POST("/api/mcp/disconnect", deps.Auth.RequireSession(), RequireOwner(), mcpElevate, NewMCPDisconnectHandler(deps))
 		r.POST("/api/music/gain", deps.Auth.RequireSession(), requireMusicMember(), NewMusicGainHandler(deps.Store))
-		r.GET("/api/music/track/:id", requireTrackSession(deps.Store), requireMusicMember(), NewMusicTrackHandler(deps.MusicLibrary, musiclib.TrackTokenKey(cfg.DataKey)))
 		r.GET("/api/music/remote/:id", requireTrackSession(deps.Store), requireMusicMember(), NewRemoteTrackHandler(deps.Navidrome, musiclib.TrackTokenKey(cfg.DataKey)))
-		r.GET("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), NewMusicLibraryHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
-		r.POST("/api/music/library", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryUploadHandler(deps.MusicLibrary, cfg.MusicUploadMaxBytes))
-		r.DELETE("/api/music/library/:id", deps.Auth.RequireSession(), requireMusicMember(), RequireOwner(), NewMusicLibraryDeleteHandler(deps.MusicLibrary))
 		r.GET("/api/music/favourites", deps.Auth.RequireSession(), requireMusicMember(), NewMusicFavouritesHandler(deps.Store, cfg.MusicSources))
 		r.POST("/api/music/favourites", deps.Auth.RequireSession(), requireMusicMember(), NewMusicFavouriteAddHandler(deps.Store, cfg.MusicSources))
 		r.DELETE("/api/music/favourites/:source", deps.Auth.RequireSession(), requireMusicMember(), NewMusicFavouriteRemoveHandler(deps.Store))

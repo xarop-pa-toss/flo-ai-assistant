@@ -45,8 +45,6 @@ const (
 	DefaultLiveTools = true
 	DataKeyLength    = 32
 
-	// DefaultMusicDir holds the operator's own audio files, served by Go.
-	DefaultMusicDir = "./data/music"
 	// DefaultNavidromeURL is Soulbeet's same-origin Subsonic proxy. Flo keeps
 	// credentials server-side and never exposes this URL to the browser.
 	DefaultNavidromeURL = "https://music.home/api/navidrome-proxy/rest"
@@ -54,8 +52,6 @@ const (
 	// a policy value, not a per-user preference: the UI applies it on the
 	// first music request unless the actor chooses their stored gain.
 	DefaultMusicGain = 0.25
-	// DefaultMusicUploadMB caps a browser upload, and 0 disables uploads.
-	DefaultMusicUploadMB = 200
 	// DefaultMusicAllowHTTP keeps stream sources https-only unless the
 	// operator explicitly opts into a plain-http station.
 	DefaultMusicAllowHTTP = false
@@ -144,10 +140,6 @@ type Config struct {
 	// (music, todo reads, calendar reads, maps). Destructive tools stay on the
 	// typed path, which has an approval surface.
 	LiveTools bool
-	MusicDir  string
-	// MusicUploadMaxBytes is the browser upload cap in bytes; 0 disables the
-	// owner upload endpoint.
-	MusicUploadMaxBytes int64
 	// MusicDefaultGain is the default playback gain in [0,1]; the percent
 	// shown to users is round(MusicDefaultGain*100).
 	MusicDefaultGain float64
@@ -223,8 +215,6 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	cfg.SearchModel = envOrDefault(lookup, "FLO_SEARCH_MODEL", DefaultSearchModel)
 	cfg.ImageModel = envOrDefault(lookup, "FLO_IMAGE_MODEL", DefaultImageModel)
 	cfg.GuestLiveModel = envOrDefault(lookup, "FLO_GUEST_LIVE_MODEL", DefaultGuestLiveModel)
-	cfg.MusicDir = envOrDefault(lookup, "FLO_MUSIC_DIR", DefaultMusicDir)
-	cfg.MusicUploadMaxBytes = int64(DefaultMusicUploadMB) << 20
 	cfg.MusicDefaultGain = DefaultMusicGain
 	cfg.MusicAllowHTTP = DefaultMusicAllowHTTP
 	cfg.MusicSomaFMEnabled = DefaultSomaFMEnabled
@@ -313,14 +303,6 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			d = MaxAdminElevationTTL
 		}
 		cfg.AdminElevationTTL = d
-	}
-
-	if rawUpload, ok := lookup("FLO_MUSIC_UPLOAD_MB"); ok && strings.TrimSpace(rawUpload) != "" {
-		mb, err := strconv.ParseInt(strings.TrimSpace(rawUpload), 10, 64)
-		if err != nil || mb < 0 {
-			return Config{}, errors.New("FLO_MUSIC_UPLOAD_MB must be a non-negative integer (0 disables uploads)")
-		}
-		cfg.MusicUploadMaxBytes = mb << 20
 	}
 
 	if rawGain, ok := lookup("FLO_DEFAULT_MUSIC_GAIN"); ok && strings.TrimSpace(rawGain) != "" {
@@ -513,8 +495,8 @@ func (c Config) String() string {
 		musicSourceIDs = append(musicSourceIDs, source.ID)
 	}
 	return fmt.Sprintf(
-		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDir:%q MusicDefaultGain:%g NavidromeURL:%q NavidromeUser:%q NavidromeConfigured:%t MusicSources:%v MusicAllowHTTP:%t HubServicesURL:%q MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
-		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDir, c.MusicDefaultGain, c.NavidromeURL, c.NavidromeUser, c.NavidromeEnabled(), musicSourceIDs, c.MusicAllowHTTP, c.HubServicesURL, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
+		"Config{Addr:%q DBPath:%q WebDir:%q AuthTTL:%s ChatModel:%q GuestModel:%q SearchModel:%q ImageModel:%q GuestLiveModel:%q TTSModel:%q LiveModel:%q LiveGrounding:%t LiveTools:%t TTSVoice:%q TTSLanguage:%q TTSEnabled:%t MusicDefaultGain:%g NavidromeURL:%q NavidromeUser:%q NavidromeConfigured:%t MusicSources:%v MusicAllowHTTP:%t HubServicesURL:%q MusicSomaFMEnabled:%t MusicSomaFMFormat:%q MusicSomaFMHost:%q MusicSomaFMFallbackHost:%q MusicSomaFMRefresh:%s SecureCookies:%t AllowedOrigins:%q TrustedProxies:%q AIProvider:%q OpenCodeBaseURL:%q OpenCodePlan:%q OpenCodeFallbackModel:%q AdminElevationTTL:%s SoulbeetMCPURL:%q OpenCodeAPIKey:%s GeminiAPIKey:%s DataKey:%s BootstrapOwnerPIN:%s BootstrapWifePIN:%s}",
+		c.Addr, c.DBPath, c.WebDir, c.AuthTTL, c.ChatModel, c.GuestModel, c.SearchModel, c.ImageModel, c.GuestLiveModel, c.TTSModel, c.LiveModel, c.LiveGrounding, c.LiveTools, c.TTSVoice, c.TTSLanguage, c.TTSEnabled, c.MusicDefaultGain, c.NavidromeURL, c.NavidromeUser, c.NavidromeEnabled(), musicSourceIDs, c.MusicAllowHTTP, c.HubServicesURL, c.MusicSomaFMEnabled, c.MusicSomaFMFormat, c.MusicSomaFMHost, c.MusicSomaFMFallbackHost, c.MusicSomaFMRefresh, c.SecureCookies, c.AllowedOrigins, c.TrustedProxies, c.AIProvider, c.OpenCodeBaseURL, c.OpenCodePlan, c.OpenCodeFallbackModel, c.AdminElevationTTL, c.SoulbeetMCPURL, openCodeKeyStatus, geminiStatus, dataKeyStatus, bootstrapStatus(c.BootstrapOwnerPIN), bootstrapStatus(c.BootstrapWifePIN),
 	)
 }
 

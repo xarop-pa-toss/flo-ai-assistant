@@ -232,11 +232,9 @@ All routes are concrete (the router has a real `/api/chat` route, so no `/api/*p
 | 20 | `POST /api/admin/devices/:deviceId/revoke` | — | 204 | as above |
 | 21 | `GET /api/admin/audit?limit=&before=` | — | `{rows:[…]}` | admin |
 | 22 | `POST /api/admin/confirm` | `{requestId,approve}` | `{result}` | admin+elevated |
-| 23 | `GET /api/admin/status` | — | `{build,startedAt,uptimeSeconds,db,retention,music,catalogue}` | admin |
+| 23 | `GET /api/admin/status` | — | `{build,startedAt,uptimeSeconds,db,retention,catalogue}` | admin |
 | 24 | `GET /api/admin/network` | — | `{remoteAddr,clientIP,trusted,trustedProxies,forwardedFor}` | admin |
-| 25 | `POST /api/admin/music/rescan` | — | `{tracks,skipped:[{path,reason}],scannedAt}` | admin+elevated |
-| 26 | `GET /api/admin/music/skipped` | — | `{files:[{path,reason}],scannedAt}` | admin |
-| 27 | `DELETE /api/admin/users/:id/history` | — | 202 → confirm | admin+elevated + confirm |
+| 25 | `DELETE /api/admin/users/:id/history` | — | 202 → confirm | admin+elevated + confirm |
 
 Shapes worth pinning:
 
@@ -274,7 +272,6 @@ Shapes worth pinning for the new reads:
 {"build":{"version":"…","commit":"…","builtAt":"…"},"startedAt":"…","uptimeSeconds":98123,
  "db":{"bytes":1048576,"walBytes":40960,"path":"/data/flo.db"},
  "retention":{"intervalSeconds":86400,"lastSweepAt":"…","nextSweepAt":"…","lastDeleted":3},
- "music":{"tracks":142,"skipped":2,"scannedAt":"…"},
  "catalogue":{"somafm":{"refreshedAt":"…","stale":false},"radio":{"refreshedAt":"…","stale":true}}}
 // GET /api/admin/network
 {"remoteAddr":"172.17.0.1:51234","clientIP":"192.168.10.5","trusted":true,
@@ -283,7 +280,7 @@ Shapes worth pinning for the new reads:
 
 `db` comes from `os.Stat` on `FLO_DB_PATH` and its `-wal` sibling, never from a query. `retention` reads the scheduler's last run and the configured interval (`main.go:376-392`) through a small shared holder, because the sweep lives in `cmd/flo` and the handler does not. `catalogue` reports the background refreshers' last success — the SomaFM snapshot refresher and the radio-browser cache — and `stale` is `refreshedAt` older than the refresh interval, which is the one piece of that block that can legitimately be `null` on a cold start. `network.clientIP` is `c.ClientIP()` and `trusted` is whether `remoteAddr` matched `FLO_TRUSTED_PROXIES`; the panel prints the answer, it never changes the configuration.
 
-`music/skipped` needs a small backend change: `music.Scan` (`internal/music/library.go:92`) drops non-audio files and unreadable entries with a log line only, so `Library` gains `skipped []Skipped{Path,Reason}` and `Index` republishes it atomically with the tracks. Reasons stay a closed set (`extension`, `unreadable`, `too_large`, `symlink`) so the panel can group them without parsing prose.
+The local-library diagnostics (`music` track counts and rescan) were retired with Flo's local library on 2026-12-14; Soulbeet/Navidrome owns the library.
 
 Route registration: a single `registerAdminRoutes(r *gin.Engine, deps RouterDeps)` called from `NewRouterWithDeps` next to the existing auth block, guarded by the same `deps.Auth != nil` check so a nil-auth router still answers 503 `auth_unavailable` instead of 404.
 
@@ -315,7 +312,6 @@ src/App.tsx
         ├── admin/UsagePanel.tsx         TelemetryPanel.tsx's gauges + CSV, reused
         ├── admin/StatusPanel.tsx        build, uptime, db/wal bytes, retention, catalogues
         └── admin/NetworkLine.tsx        clientIP, trusted, proxied-for — one mono line
-    src/components/admin/MusicAdmin.tsx  track count, skipped files with reasons, [ rescan ]
     src/components/ConfirmationSheet.tsx  ← reused unchanged for every destructive action
 ```
 
@@ -414,6 +410,6 @@ These settle the `OPERATOR DECISION` items in §1(a)–(f) and the provisioning 
 - **Entry point: drawer panel**, `type Drawer = "none" | "chat" | "usage" | "admin"`, `[ admin ]` in the top bar; no router and no `#/admin` route. Rationale: the repo has no router and the drawer is the documented single slot, so a real route would add a second navigation model to a one-screen appliance.
 - **Audit storage: a new `admin_audit` table**, surviving the 15-day retention sweep and user deletion, as in §3. Rationale: `tool_audit` is swept at 15 days and cascades on user delete, so it would lose the "who deleted whom" record exactly when it is needed.
 - **Per-user settings: per-user artifacts only** — credentials, recognition templates, PIN/admin PIN, display name, role, sessions/devices, and the existing per-user PIN budget. No per-user model/TTS table for v1. Rationale: model and TTS selection are role-based in one place each, and a third precedence axis would turn every read site into a 3-level lookup.
-- **First-build extras (2026-12-10): status block, trusted-proxy readout, music rescan with skip reasons, per-user history purge.** Each answers a question the household has already hit: how big the database has grown, why a PIN prompt locked out the whole household (a trusted-proxy mismatch), why an uploaded song is missing, and how to remove one member's history before the 15-day sweep. They are read-only or confirmed-destructive, so they add three admin reads, one elevated rescan and one confirmed purge — not a new surface.
+- **First-build extras (2026-12-10): status block, trusted-proxy readout, per-user history purge.** Each answers a question the household has already hit: how big the database has grown, why a PIN prompt locked out the whole household (a trusted-proxy mismatch), and how to remove one member's history before the 15-day sweep. They are read-only or confirmed-destructive, so they add admin reads and one confirmed purge — not a new surface. The music rescan with skip reasons was removed when Flo retired its local library on 2026-12-14.
 - **`[ definições ]` is absorbed into the admin panel (2026-12-10).** The five `/api/settings/*` routes move under `/api/admin/*` and the drawer type loses `"settings"`. One elevation, one settings home, no second place where `FLO_CHAT_MODEL` can be written.
 - **Credential CRUD scope: ship write-only provisioning in v1** — provider names listable, secrets settable/clearable, never readable — with an explicit UI caption that no adapter consumes stored credentials yet. Rationale: provisioning is useful immediately, while making `Resolver` the adapters' source is a separate phase (§9).

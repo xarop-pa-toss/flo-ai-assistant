@@ -105,8 +105,6 @@ In AI Studio, `GEMINI_API_KEY` and `APP_URL` are injected automatically from Sec
 | `FLO_TTS_VOICE` | No | Prebuilt TTS voice name, default `Leda` |
 | `FLO_TTS_ENABLED` | No | Disable natural TTS without removing typed functionality, default `true` |
 | `FLO_RETENTION_INTERVAL` | No | How often the 15-day retention sweep runs, default `24h` (Go duration); `0` disables the ticker and the startup run, a negative or unparseable value fails startup |
-| `FLO_MUSIC_DIR` | No | Directory scanned at startup for playable audio (`.mp3 .m4a .aac .ogg .oga .flac .wav`, recursive, max 5,000 tracks / 200 MB each), default `./data/music`; a missing directory is an empty library, not an error |
-| `FLO_MUSIC_UPLOAD_MB` | No | Largest file the owner may upload from the browser panel, default `200`; `0` disables uploads |
 | `FLO_DEFAULT_MUSIC_GAIN` | No | Default playback gain in [0,1] (percent shown is `round(gain*100)`), default `0.25`; out of range fails startup |
 | `FLO_MUSIC_SOURCES` | No | JSON array of `{"id","label","url"}` radio streams, default TSF + Rádio Comercial; ids match `^[a-z0-9-]{1,32}$` and are unique, labels are 1-60 characters, URLs must be `https` unless `FLO_MUSIC_ALLOW_HTTP=true` |
 | `FLO_MUSIC_ALLOW_HTTP` | No | Allow `http://` stream sources for a LAN station, default `false` |
@@ -135,19 +133,12 @@ Owners get a settings panel (the `[ definições ]` button, after re-entering th
 
 ## Music
 
-Flo plays two things: your own audio files on the LXC, and radio streams. Both are
-resolved server-side and played by the browser — the Go backend only serves bytes
-(`http.ServeContent`, so Range and `If-Modified-Since` work) and never decodes or
-proxies audio.
+Flo plays configured radio streams (Rádio PT, Soma FM) and the household library
+hosted in Soulbeet/Navidrome. Flo no longer owns a local filesystem library —
+Soulbeet/Navidrome is the library. Streams play directly in the browser; remote
+tracks stream through Flo's signed `/api/music/remote/{id}` proxy with Range
+support (`http.ServeContent`), and the Go backend never decodes audio.
 
-- **Library.** `FLO_MUSIC_DIR` (default `./data/music`) is scanned once at startup,
-  recursively, skipping symlinks, files over 200 MB, and anything past 5,000 tracks.
-  Track ids are `sha256(relative path)[:16]`, so they survive restarts; `GET
-  /api/music/track/{id}` serves them to signed-in members only.
-- **Panel.** Members list the library and their favourites from the UI; the
-  owner can upload a file (up to `FLO_MUSIC_UPLOAD_MB`, default 200 MB, `0`
-  disables) or delete one, and the index reloads so `music.play` sees the
-  change on the next turn.
 - **Streams.** `FLO_MUSIC_SOURCES` is a JSON array of `{"id","label","url"}`; the
   default is TSF and Rádio Comercial. `GET /api/music/sources` returns ids and
   labels only — URLs never reach the browser until the model asks to play one.
@@ -162,19 +153,19 @@ proxies audio.
   `FLO_MUSIC_SOMAFM_HOST` and `FLO_MUSIC_SOMAFM_FALLBACK_HOST` default to
   `ice5`/`ice6.somafm.com`. SomaFM rejects non-browser clients, so Flo sends a
   browser User-Agent for both the catalogue and the audio stream.
-- **Matching.** `music.play {"query":"soul ou jazz"}` searches the local library,
-  your configured streams, and the SomaFM catalogue together, using curated tags
-  and moods distilled from each channel's description; the result carries up to
-  three `alternatives` so Flo can mention them. `music.find` lists up to six
-  matching stations without playing anything.
+- **Matching.** `music.play {"query":"soul ou jazz"}` searches the configured
+  streams and the SomaFM catalogue, using curated tags and moods distilled from
+  each channel's description; the result carries up to three `alternatives` so
+  Flo can mention them. `music.find` lists up to six matching stations without
+  playing anything.
 - **Favourites.** Members can save stations with `music.favourite`, list them with
   `music.favourites`, remove them with `music.unfavourite`, and play a random one
   with `music.play {"favourites":true}`. Favourites are per-user rows in SQLite
   and guests are denied.
 - **Now playing.** `music.now_playing {"source":"somafm-groovesalad"}` reports the
   current track and the last five from SomaFM's public song feed (60 s cache).
-  Local tracks and other radio streams return `unsupported` with an honest answer
-  instead of guessing.
+  Only SomaFM has a song feed; other configured radio streams return
+  `unsupported` with an honest answer instead of guessing.
 - **Gain.** The server owns the level per member: `user_music_gain` stores one
   percent per user, `music.play` returns both `defaultGain` (the
   `FLO_DEFAULT_MUSIC_GAIN` fallback, 25%) and `currentGain` (the member's stored
@@ -231,9 +222,8 @@ expiry without exposing tokens; `POST /api/mcp/connect` and
 single-use state identifies the actor. When MCP is not configured,
 every route answers `503 mcp_unavailable`.
 
-Under Docker, `/data` is one named volume, so the library lives at `/data/music`;
-set `FLO_MUSIC_DIR=/data/music` and copy files into that volume instead of adding a
-second mount.
+Under Docker, `/data` is one named volume for SQLite and the station caches; there
+is no local music directory to mount because Soulbeet/Navidrome holds the library.
 
 ## Chat wire contract
 

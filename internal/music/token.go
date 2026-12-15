@@ -43,7 +43,7 @@ func TrackTokenKey(dataKey []byte) []byte {
 	return mac.Sum(nil)
 }
 
-// SignTrackToken returns the query token for one local track and one actor.
+// SignTrackToken returns the query token for one remote track and one actor.
 // The payload binds the track, user, and device so a copied URL cannot be
 // replayed on another track, by another member, or from another device.
 func SignTrackToken(key []byte, trackID, userID, deviceID string, expiry time.Time) (string, error) {

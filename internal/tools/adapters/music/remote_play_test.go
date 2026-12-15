@@ -25,9 +25,9 @@ const remoteSearchBody = `{"subsonic-response":{"status":"ok","version":"1.16.1"
 	"song":[{"id":"song-1","title":"Once in a Lifetime","artist":"Talking Heads","album":"Remain in Light","duration":265}]
 }}}`
 
-// remotePlayFixture registers the music tools with an empty local library and a
-// fake household server whose search3 answers one song. hits counts upstream
-// search calls so a guest can be proven never to reach the server.
+// remotePlayFixture registers the music tools with a fake household server
+// whose search3 answers one song. hits counts upstream search calls so a guest
+// can be proven never to reach the server.
 func remotePlayFixture(t *testing.T, body string, hits *int32) *tools.Registry {
 	t.Helper()
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "remote.sqlite"))
@@ -62,7 +62,6 @@ func remotePlayFixture(t *testing.T, body string, hits *int32) *tools.Registry {
 	}
 	r := tools.NewRegistry()
 	music.Register(r, music.Config{
-		Library:     musiclib.NewIndex(t.TempDir()),
 		Sources:     testSources,
 		DefaultGain: config.DefaultMusicGain,
 		Store:       repo,

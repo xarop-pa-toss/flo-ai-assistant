@@ -9,13 +9,14 @@ uncommitted Phase 11 admin work lands, because both touch `internal/store` and
 
 ## Why
 
-Flo's music path only plays its own folder (`FLO_MUSIC_DIR`) and SomaFM. The
+Before 2026-12-14 Flo's music path played its own folder and SomaFM. The
 household now runs **Soulbeet** (Navidrome + beets) at `https://music.home`, and
 its remote MCP at `https://music.home/mcp` exposes the library, downloads,
 playlists and ratings. Phase 12 left one decision open — "whether Flo keeps
-scanning that folder or learns to speak a Subsonic-style API". This phase settles
-it: Flo keeps its local library and adds Soulbeet as a remote source, with MCP
-for curation and Subsonic for audio.
+scanning that folder or learns to speak a Subsonic-style API". The operator
+settled it on 2026-12-14 by retiring Flo's local library: Soulbeet/Navidrome owns
+the library, with MCP for curation and Subsonic for audio, while Flo keeps the
+configured radio stations (Rádio PT, Soma FM), gain and favourites.
 
 ## What Soulbeet exposes (verified 2026-12-10)
 

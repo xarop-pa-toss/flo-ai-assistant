@@ -18,10 +18,9 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/gemini"
-	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/httpapi"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/hub"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
-	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
@@ -189,8 +188,6 @@ func main() {
 		log.Printf("radioplaylist: serving %d Portuguese stations as radio-pt-* sources (refresh %s)", radio.Len(), cfg.MusicRadioPTRefresh)
 	}
 
-	library := musiclib.NewIndex(cfg.MusicDir)
-
 	// The hub list is the same shape: the published hostnames are cached next
 	// to the database and refreshed in the background. An unreachable exporter
 	// leaves the frontend's hand-written list in charge.
@@ -224,7 +221,6 @@ func main() {
 		GeminiAPIKey:     cfg.GeminiAPIKey,
 		SearchModel:      cfg.SearchModel,
 		ImageModel:       cfg.ImageModel,
-		MusicLibrary:     library,
 		MusicSources:     cfg.MusicSources,
 		MusicCatalogue:   catalogue,
 		DefaultMusicGain: cfg.MusicDefaultGain,
@@ -237,7 +233,6 @@ func main() {
 		Store:            repo,
 		Tools:            registry,
 		Telemetry:        recorder,
-		MusicLibrary:     library,
 		MusicRadio:       radio,
 		ProviderSettings: provider.NewSettings(repo, cfg.DataKey, cfg),
 		Soulbeet:         soulbeet,

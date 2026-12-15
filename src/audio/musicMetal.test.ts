@@ -20,7 +20,7 @@ describe("isMetalSource", () => {
     expect(isMetalSource("somafm-rock", "Rock")).toBe(false);
     expect(isMetalSource(null, null)).toBe(false);
     expect(isMetalSource(undefined, undefined)).toBe(false);
-    // A library track has no station id: its caption is the track title.
+    // A remote library track has no station id: its caption is the track title.
     expect(isMetalSource(null, "Chocolate Starfish")).toBe(false);
   });
 

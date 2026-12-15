@@ -1,8 +1,8 @@
 /**
- * Whether the library track now playing is The Prodigy, which is the only thing
+ * Whether the remote library track now playing is The Prodigy, the only thing
  * that swaps Flo's face for the shaved-head, green-mohawk variant.
  *
- * Library tracks carry the artist tag, so this reads the artist and not the
+ * Remote library tracks carry the artist tag, so this reads the artist and not the
  * station id: a stream that happens to be playing Prodigy is not "my music
  * library", and the easter egg belongs to the library.
  */

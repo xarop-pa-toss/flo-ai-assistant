@@ -193,7 +193,7 @@ export interface AvatarStageProps {
   headbang?: boolean;
   /**
    * Swaps in the shaved-head, green-mohawk, black-eyeshadow likeness used while
-   * a Prodigy track plays from the library. The animation cadence is unchanged;
+   * a Prodigy track plays from the remote library. The animation cadence is unchanged;
    * only the drawing changes.
    */
   prodigy?: boolean;

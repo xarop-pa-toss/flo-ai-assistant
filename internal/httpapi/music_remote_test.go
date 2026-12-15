@@ -14,8 +14,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/testutil"
 )
 
-// newRemoteMusicTestEnv points the router at a fake Subsonic server and returns
-// the router plus the signed remote track id the music.play tool would mint.
+// newRemoteMusicTestEnv points the router at a fake Subsonic server.
 func newRemoteMusicTestEnv(t *testing.T, upstream http.Handler) *authTestEnv {
 	t.Helper()
 	env := newAuthTestEnv(t)
@@ -25,12 +24,10 @@ func newRemoteMusicTestEnv(t *testing.T, upstream http.Handler) *authTestEnv {
 	if err != nil {
 		t.Fatalf("navidrome client: %v", err)
 	}
-	library := musiclib.NewIndex(t.TempDir())
 	env.router = httpapi.NewRouterWithDeps(env.cfg, httpapi.RouterDeps{
 		Store:         env.store,
 		Conversations: env.conv,
 		ChatClient:    &testutil.FakeChatClient{Reply: "ok"},
-		MusicLibrary:  library,
 		Navidrome:     client,
 	})
 	return env
@@ -103,9 +100,9 @@ func TestRemoteTrackRejectsBadProof(t *testing.T) {
 	}
 }
 
-func TestRemoteTrackRefusesLocalIDs(t *testing.T) {
+func TestRemoteTrackRefusesUnknownIDs(t *testing.T) {
 	env := newRemoteMusicTestEnv(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("a local id reached the upstream")
+		t.Fatalf("a mismatched id reached the upstream")
 	}))
 	cookie, _ := env.login("u_owner", "4821", "owner-device", "dialogue")
 	token := trackToken(t, env, "deadbeef", "u_owner", "owner-device", time.Now().Add(musiclib.TrackTokenTTL))

@@ -3,14 +3,12 @@ package music_test
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
-	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
@@ -119,8 +117,8 @@ func TestSomaFMPlayNearTieOffersAlternatives(t *testing.T) {
 	}
 }
 
-func TestSomaFMMatchBeatsWeakLocalMatch(t *testing.T) {
-	// "drone zone" has no local track; the catalogue must answer it.
+func TestSomaFMMatchBeatsWeakRemoteMatch(t *testing.T) {
+	// "drone zone" has no remote track; the catalogue must answer it.
 	_, r, _ := somafmFixture(t)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 	_, detail := invokeTool(t, r, context.Background(), music.ToolPlay, `{"query":"drone zone"}`, owner)
@@ -281,75 +279,6 @@ func assertSourceObject(t *testing.T, detail map[string]any, id, label string) {
 	}
 	if source["id"] != id || source["label"] != label {
 		t.Fatalf("detail.source = %v, want {id:%q label:%q}", source, id, label)
-	}
-}
-
-// TestSomaFMGuestNeverSeesLocalTracks is the private-library guard: a guest
-// may only ever be offered streams, because local filenames belong to members.
-func TestSomaFMGuestNeverSeesLocalTracks(t *testing.T) {
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "guest.sqlite"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	repo := store.New(db)
-
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Soul - Private.mp3"), []byte("bytes"), 0o644); err != nil {
-		t.Fatalf("write track: %v", err)
-	}
-	catalogue := somafm.New(somafm.Config{Enabled: true})
-	r := tools.NewRegistry()
-	music.Register(r, music.Config{
-		Library:     musiclib.NewIndex(dir),
-		Sources:     testSources,
-		Catalogue:   catalogue,
-		DefaultGain: config.DefaultMusicGain,
-		Store:       repo,
-		DataKey:     playDataKey,
-	})
-	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
-	ctx := context.Background()
-
-	// The member does get their own file, which proves the query would match it.
-	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-	ownerResult, ownerDetail := invokeTool(t, r, ctx, music.ToolPlay, `{"query":"soul"}`, owner)
-	if ownerResult.Error != nil {
-		t.Fatalf("owner play: %+v", ownerResult.Error)
-	}
-	if ownerDetail["kind"] != "track" {
-		t.Fatalf("owner play = %v, want the local track to prove the fixture matches", ownerDetail)
-	}
-
-	result, detail := invokeTool(t, r, ctx, music.ToolFind, `{"query":"soul"}`, guest)
-	if result.Error != nil {
-		t.Fatalf("guest find: %+v", result.Error)
-	}
-	results, _ := detail["results"].([]any)
-	if len(results) == 0 {
-		t.Fatalf("guest results = %v, want stream stations", detail["results"])
-	}
-	for _, item := range results {
-		row, _ := item.(map[string]any)
-		id, _ := row["id"].(string)
-		if !strings.HasPrefix(id, "somafm-") {
-			t.Fatalf("guest result = %v, want only somafm-* stations", row)
-		}
-		if strings.Contains(row["label"].(string), "Private") {
-			t.Fatalf("guest result leaked a local filename: %v", row)
-		}
-	}
-
-	// Playing the same query must resolve to a stream, never to the file.
-	playResult, playDetail := invokeTool(t, r, ctx, music.ToolPlay, `{"query":"soul"}`, guest)
-	if playResult.Error != nil {
-		t.Fatalf("guest play: %+v", playResult.Error)
-	}
-	if playDetail["kind"] != "stream" {
-		t.Fatalf("guest play = %v, want a stream", playDetail)
-	}
-	if url, _ := playDetail["url"].(string); strings.HasPrefix(url, "/api/music/track/") {
-		t.Fatalf("guest play url = %q, want a stream URL", url)
 	}
 }
 

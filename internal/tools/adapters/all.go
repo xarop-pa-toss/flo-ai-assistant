@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
-	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/provider"
@@ -25,22 +24,20 @@ const fallbackModel = "gemini-3.5-flash-lite"
 
 // Config is the subset of server configuration the adapters need.
 type Config struct {
-	GeminiAPIKey string
-	SearchModel  string
-	ImageModel   string
-	// MusicLibrary is the mutable local library index; nil yields an empty one.
-	MusicLibrary     *music.Index
+	GeminiAPIKey     string
+	SearchModel      string
+	ImageModel       string
 	MusicSources     []config.MusicSource
 	MusicCatalogue   *somafm.Catalogue
 	DefaultMusicGain float64
-	// DataKey derives the signed token on local track playback URLs. It is the
+	// DataKey derives the signed token on remote track playback URLs. It is the
 	// deployment data key, never a separate secret.
 	DataKey []byte
 	// Soulbeet calls the household music server over MCP. Nil leaves the
 	// Soulbeet tools unregistered.
 	Soulbeet soulbeet.Caller
-	// Navidrome streams the remote library and answers music.play searches
-	// when no MCP grant is usable. Nil keeps playback local.
+	// Navidrome streams the household library and answers music.play searches
+	// when no MCP grant is usable. Nil leaves remote playback unavailable.
 	Navidrome *navidrome.Client
 	// FunctionModel resolves the operator's per-function model choice at call
 	// time. Nil keeps the constructor models.
@@ -68,7 +65,6 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 	todo.Register(r, st)
 	calendar.Register(r, st)
 	musicadapter.Register(r, musicadapter.Config{
-		Library:     cfg.MusicLibrary,
 		Sources:     cfg.MusicSources,
 		Catalogue:   cfg.MusicCatalogue,
 		DefaultGain: cfg.DefaultMusicGain,

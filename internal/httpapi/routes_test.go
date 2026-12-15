@@ -232,8 +232,8 @@ func TestFrontendCallsOnlyRoutesThatExist(t *testing.T) {
 }
 
 // collapseRouteParams turns a concrete id or a template hole into one
-// placeholder, so "/api/music/track/${id}" compares equal to the router's
-// "/api/music/track/:id".
+// placeholder, so "/api/music/remote/${id}" compares equal to the router's
+// "/api/music/remote/:id".
 func collapseRouteParams(path string) string {
 	path = regexp.MustCompile(`\$\{[^}]*\}`).ReplaceAllString(path, ":")
 	return regexp.MustCompile(`:[A-Za-z_*][A-Za-z0-9_*]*`).ReplaceAllString(path, ":")

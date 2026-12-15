@@ -9,7 +9,6 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
-	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/adaptutil"
@@ -26,7 +25,6 @@ type NowPlayingInput struct {
 // that the source cannot be inspected.
 type NowPlaying struct {
 	Catalogue *somafm.Catalogue
-	Library   *musiclib.Index
 	Sources   []config.MusicSource
 }
 
@@ -45,7 +43,7 @@ type nowPlayingDetail struct {
 	Unsupported bool       `json:"unsupported,omitempty"`
 }
 
-func (t *NowPlaying) Run(ctx context.Context, in NowPlayingInput, actor auth.AuthSession) (tools.ToolResult, error) {
+func (t *NowPlaying) Run(ctx context.Context, in NowPlayingInput, _ auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
 	sourceID := strings.TrimSpace(in.Source)
 	if sourceID == "" {
@@ -57,14 +55,6 @@ func (t *NowPlaying) Run(ctx context.Context, in NowPlayingInput, actor auth.Aut
 	}
 
 	if !strings.HasPrefix(strings.ToLower(sourceID), "somafm-") {
-		// The local library is member-only: a guest must not confirm that a
-		// file exists, even through an unsupported-source answer.
-		lib := t.Library.Snapshot()
-		if actor.Role != auth.RoleGuest {
-			if track, ok := lib.Resolve(sourceID); ok {
-				return t.unsupported(lang, sourceID, track.Title)
-			}
-		}
 		if label, ok := t.knownStream(sourceID); ok {
 			return t.unsupported(lang, sourceID, label)
 		}

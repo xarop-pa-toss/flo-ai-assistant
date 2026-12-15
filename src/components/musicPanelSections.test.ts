@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MusicSourceGroup } from "../api/client";
 import {
-  MUSIC_LIBRARY_SECTION_ID,
   buildSections,
   filterStationSections,
   flattenSources,
@@ -23,7 +22,6 @@ function groups(): MusicSourceGroup[] {
       label: "SOMA FM",
       sources: [{ id: "somafm-groovesalad", label: "Groove Salad" }],
     },
-    { id: "library", label: "BIBLIOTECA", sources: [] },
   ];
 }
 
@@ -33,12 +31,10 @@ describe("buildSections", () => {
     expect(sections.map((section) => section.id)).toEqual([
       "radio-pt",
       "somafm",
-      MUSIC_LIBRARY_SECTION_ID,
     ]);
     expect(sections.map((section) => section.label)).toEqual([
       "RÁDIO PT",
       "SOMA FM",
-      "BIBLIOTECA",
     ]);
   });
 
@@ -61,17 +57,9 @@ describe("buildSections", () => {
   });
 
   it("collapses both when the playing id belongs to no group", () => {
-    const sections = buildSections(groups(), "biblioteca-123");
+    const sections = buildSections(groups(), "remote-123");
     expect(sections[0].expanded).toBe(false);
     expect(sections[1].expanded).toBe(false);
-  });
-
-  it("keeps the library open and without stations", () => {
-    const library = buildSections(groups(), null).find(
-      (section) => section.id === MUSIC_LIBRARY_SECTION_ID
-    );
-    expect(library?.expanded).toBe(true);
-    expect(library?.sources).toEqual([]);
   });
 
   it("keeps an unexpected server group as its own section", () => {
@@ -79,13 +67,13 @@ describe("buildSections", () => {
       [...groups(), { id: "outra", label: "OUTRA", sources: [] }],
       null
     );
-    expect(sections).toHaveLength(4);
-    expect(sections[3]).toMatchObject({ id: "outra", label: "OUTRA" });
+    expect(sections).toHaveLength(3);
+    expect(sections[2]).toMatchObject({ id: "outra", label: "OUTRA" });
   });
 
   it("tolerates a server that sent no groups at all", () => {
     const sections = buildSections([], null);
-    expect(sections).toHaveLength(3);
+    expect(sections).toHaveLength(2);
     expect(sections[0].sources).toEqual([]);
   });
 });
@@ -127,7 +115,7 @@ describe("station search", () => {
     expect(hits[0].expanded).toBe(true);
   });
 
-  it("drops the library while searching and never returns empty categories", () => {
+  it("never returns empty categories while searching", () => {
     const sections = buildSections(groups(), null);
     const hits = filterStationSections(sections, "zzz");
     expect(hits).toEqual([]);

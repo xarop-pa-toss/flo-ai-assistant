@@ -20,7 +20,6 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/llm"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
-	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/opencode"
@@ -71,10 +70,6 @@ type RouterDeps struct {
 	ProviderSettings *provider.Settings
 	// AdminNow injects the admin console clock in tests. Nil means time.Now.
 	AdminNow func() time.Time
-	// MusicLibrary is the mutable local audio library. It is injected by
-	// cmd/flo; a nil library makes track requests 404 and music.play fall back
-	// to streams.
-	MusicLibrary *music.Index
 	// MusicRadio is the live Portuguese station catalogue. A nil value simply
 	// omits radio-pt-* sources from /api/music/sources.
 	MusicRadio *radioplaylist.Catalogue

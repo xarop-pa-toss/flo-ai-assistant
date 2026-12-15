@@ -146,7 +146,7 @@ flo-ai-assistant/
 │  │  ├─ confirmation.go
 │  │  └─ adapters/{search,maps,music,todo,calendar,images}/
 │  ├─ telemetry/                # NEW Phase 8: local events + retention sweep
-│  ├─ music/                    # NEW Phase 12: local library scan + Range serving
+│  ├─ music/                    # Phase 12/16: track tokens, remote proxy helpers, stations
 │  └─ testutil/                 # NEW Phase 2: fixtures, fakes, test servers
 ├─ dist/                        # Vite output (gitignored)
 ├─ docs/design/                 # requirements.md, architecture.md, DESIGN.md
@@ -170,7 +170,7 @@ flo-ai-assistant/
 | `internal/conversation` | 15-day window, message ordering, resume rules | Model selection |
 | `internal/tools` | Tool registry, per-user credential resolver, confirmation gate | Storing plaintext credentials |
 | `internal/telemetry` | Local usage events, cost view, retention sweep | Sending data off-box |
-| `internal/music` | Library scan, track ids, search ranking, byte serving | Decoding audio, playback, authorization |
+| `internal/music` | Track ids, signed stream tokens, remote proxy helpers, search ranking | Local file library, decoding audio, playback, authorization |
 
 ### 4.3 Frontend extraction order
 
@@ -315,16 +315,17 @@ string is not a valid wire shape. `music.find`/`music.now_playing` answer
 somafm.com in that state.
 
 `music.play` resolution order: `favourites:true` (members only) plays a random saved
-station; otherwise a `source` id (case-insensitive) wins and returns the configured
-stream; otherwise a `query` of 2–200 runes searches the local library, the
-configured radio streams, and the SomaFM catalogue together and returns the best
-match (track as `/api/music/track/{id}?t=<signed token>`, or a stream) plus up to
-three `alternatives`, skipped when the leader wins by 12+ points; otherwise the
-single configured stream is used, and with several streams the tool returns
-`bad_input` listing the valid ids and asks which one to play. A guest searches only
-streams: local filenames never appear in a guest's results or alternatives.
+station; a `song_id` from a Soulbeet lookup plays that remote song; otherwise a
+`source` id (case-insensitive) wins and returns the configured stream or the
+remote library; otherwise a `query` of 2–200 runes searches the configured radio
+streams and the SomaFM catalogue together and returns the best match (a stream)
+plus up to three `alternatives`, skipped when the leader wins by 12+ points;
+otherwise the single configured stream is used, and with several streams the tool
+returns `bad_input` listing the valid ids and asks which one to play. A guest
+searches only streams: private remote library titles never appear in a guest's
+results or alternatives.
 
-Local track URLs are played by the browser through `audio.src`, which cannot send
+Remote track URLs are played by the browser through `audio.src`, which cannot send
 `X-Flo-Device`, so `music.play` signs the URL instead: the token is
 `base64url`-encoded fields `version.trackId.userId.deviceId.expiry` plus an
 HMAC-SHA256 signature, valid for 5 minutes. The key is derived from `FLO_DATA_KEY`
@@ -340,7 +341,7 @@ curated from each description (`internal/music/somafm/tags.go`); matching folds
 accents, removes stopwords, expands a small synonym table, and scores tag hits
 (highest) over title, genre, and description, with a stable score → title-hit → id
 tie-break. `music.now_playing` reads SomaFM's public song feed server-side (60 s
-cache) and returns `unsupported` for local tracks and other streams rather than
+cache) and returns `unsupported` for other configured radio streams rather than
 guessing. Favourites live in `user_music_favourites` with FK cascade; guests are
 denied by the registry policy.
 

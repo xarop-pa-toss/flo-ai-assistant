@@ -4,17 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
-	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/tools/adapters/music"
@@ -29,9 +25,8 @@ var testSources = []config.MusicSource{
 	{ID: "comercial", Label: "Rádio Comercial", URL: "https://stream-icy.bauermedia.pt/comercial.aac"},
 }
 
-// playFixture builds a registry whose library contains one nested
-// artists/Amália/Com Que Voz/Fado track.
-func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64) (*store.Store, *tools.Registry, musiclib.Track) {
+// playFixture builds a registry with the given station sources and gain.
+func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64) (*store.Store, *tools.Registry) {
 	t.Helper()
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "play.sqlite"))
 	if err != nil {
@@ -45,23 +40,12 @@ func playFixture(t *testing.T, sources []config.MusicSource, defaultGain float64
 		t.Fatalf("create user: %v", err)
 	}
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "artists", "Amália", "Com Que Voz", "Fado.mp3")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir track: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("bytes"), 0o644); err != nil {
-		t.Fatalf("write track: %v", err)
-	}
-	library := musiclib.NewIndex(dir)
-	track := library.Snapshot().Tracks()[0]
-
 	r := tools.NewRegistry()
 	music.Register(r, music.Config{
-		Library: library, Sources: sources, DefaultGain: defaultGain,
+		Sources: sources, DefaultGain: defaultGain,
 		Store: repo, DataKey: playDataKey,
 	})
-	return repo, r, track
+	return repo, r
 }
 
 type playDetail struct {
@@ -90,7 +74,7 @@ func invokePlay(t *testing.T, r *tools.Registry, ctx context.Context, input stri
 }
 
 func TestPlayStreamBySourceID(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	// Case-insensitive source matching.
@@ -107,66 +91,8 @@ func TestPlayStreamBySourceID(t *testing.T) {
 	}
 }
 
-func TestPlayTrackByQuery(t *testing.T) {
-	_, r, track := playFixture(t, testSources, config.DefaultMusicGain)
-	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-
-	result, detail := invokePlay(t, r, context.Background(), `{"query":"fado"}`, owner)
-	if result.Error != nil {
-		t.Fatalf("unexpected error: %+v", result.Error)
-	}
-	if want := "A tocar Fado — Amália."; result.Spoken != want {
-		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
-	}
-	if detail.Kind != "track" || !strings.HasPrefix(detail.URL, "/api/music/track/"+track.ID+"?t=") {
-		t.Fatalf("detail = %+v, want a track under /api/music/track/%s?t=", detail, track.ID)
-	}
-	// The URL is played by the browser through audio.src, so it must carry a
-	// signed token that proves the actor's device binding.
-	parsed, err := url.Parse(detail.URL)
-	if err != nil {
-		t.Fatalf("parse track url %q: %v", detail.URL, err)
-	}
-	if err := musiclib.VerifyTrackToken(musiclib.TrackTokenKey(playDataKey), parsed.Query().Get("t"), track.ID, "u_owner", "dev_owner", time.Now()); err != nil {
-		t.Fatalf("track token does not verify: %v", err)
-	}
-	if detail.Title != "Fado" || detail.Artist != "Amália" || detail.Label != "Fado — Amália" {
-		t.Fatalf("detail = %+v, want Fado — Amália", detail)
-	}
-}
-
-func TestPlayFlatTrackUsesSemArtista(t *testing.T) {
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "play.sqlite"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	repo := store.New(db)
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "Silêncio.mp3"), []byte("bytes"), 0o644); err != nil {
-		t.Fatalf("write track: %v", err)
-	}
-	r := tools.NewRegistry()
-	music.Register(r, music.Config{
-		Library: musiclib.NewIndex(dir), Sources: testSources, DefaultGain: 0.25,
-		Store: repo, DataKey: playDataKey,
-	})
-	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
-
-	result, detail := invokePlay(t, r, context.Background(), `{"query":"silencio"}`, owner)
-	if result.Error != nil {
-		t.Fatalf("unexpected error: %+v", result.Error)
-	}
-	if want := "A tocar Silêncio — Sem artista."; result.Spoken != want {
-		t.Fatalf("spoken = %q, want %q", result.Spoken, want)
-	}
-	if detail.Artist != musiclib.UnknownArtist || detail.Label != "Silêncio — Sem artista" {
-		t.Fatalf("detail = %+v, want the Sem artista fallback", detail)
-	}
-}
-
 func TestPlaySingleSourceIsTheDefault(t *testing.T) {
-	_, r, _ := playFixture(t, testSources[:1], config.DefaultMusicGain)
+	_, r := playFixture(t, testSources[:1], config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, detail := invokePlay(t, r, context.Background(), `{}`, owner)
@@ -179,7 +105,7 @@ func TestPlaySingleSourceIsTheDefault(t *testing.T) {
 }
 
 func TestPlayAmbiguousSourcesAskForOne(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, _ := invokePlay(t, r, context.Background(), `{}`, owner)
@@ -194,7 +120,7 @@ func TestPlayAmbiguousSourcesAskForOne(t *testing.T) {
 }
 
 func TestPlayUnknownSourceNamesValidIDs(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, _ := invokePlay(t, r, context.Background(), `{"source":"antena3"}`, owner)
@@ -207,7 +133,7 @@ func TestPlayUnknownSourceNamesValidIDs(t *testing.T) {
 }
 
 func TestPlayUnknownQueryIsNotFound(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, _ := invokePlay(t, r, context.Background(), `{"query":"zzz"}`, owner)
@@ -217,7 +143,7 @@ func TestPlayUnknownQueryIsNotFound(t *testing.T) {
 }
 
 func TestPlayShortQueryIsBadInput(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, _ := invokePlay(t, r, context.Background(), `{"query":"a"}`, owner)
@@ -229,7 +155,7 @@ func TestPlayShortQueryIsBadInput(t *testing.T) {
 // TestPlayDetailPublishesCurrentAndDefaultGain is the wire-shape guard: the
 // server owns the current level, and defaultGain stays for a fresh playback.
 func TestPlayDetailPublishesCurrentAndDefaultGain(t *testing.T) {
-	repo, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	repo, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 	if err := repo.SetMusicGain(context.Background(), "u_owner", 42); err != nil {
 		t.Fatalf("set stored gain: %v", err)
@@ -258,7 +184,7 @@ func TestPlayDetailPublishesCurrentAndDefaultGain(t *testing.T) {
 }
 
 func TestPlayGuestGetsDefaultGain(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	guest := auth.AuthSession{Role: auth.RoleGuest, DeviceID: "dev_guest"}
 
 	_, detail := invokePlay(t, r, context.Background(), `{"source":"comercial"}`, guest)
@@ -268,7 +194,7 @@ func TestPlayGuestGetsDefaultGain(t *testing.T) {
 }
 
 func TestPlaySpokenLinesAreBilingual(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 	enCtx := lingo.WithLang(context.Background(), lingo.EN)
 
@@ -276,14 +202,14 @@ func TestPlaySpokenLinesAreBilingual(t *testing.T) {
 	if want := "Playing TSF."; en.Spoken != want {
 		t.Fatalf("en spoken = %q, want %q", en.Spoken, want)
 	}
-	pt, _ := invokePlay(t, r, context.Background(), `{"query":"fado"}`, owner)
-	if want := "A tocar Fado — Amália."; pt.Spoken != want {
+	pt, _ := invokePlay(t, r, context.Background(), `{"query":"comercial"}`, owner)
+	if want := "A tocar Rádio Comercial."; pt.Spoken != want {
 		t.Fatalf("pt spoken = %q, want %q", pt.Spoken, want)
 	}
 }
 
 func TestStopIsBilingualAndHarmless(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 
 	result, err := r.Invoke(context.Background(), music.ToolStop, json.RawMessage(`{}`), owner)
@@ -310,7 +236,7 @@ func TestStopIsBilingualAndHarmless(t *testing.T) {
 }
 
 func TestPlayIsNotConfirmationGated(t *testing.T) {
-	_, r, _ := playFixture(t, testSources, config.DefaultMusicGain)
+	_, r := playFixture(t, testSources, config.DefaultMusicGain)
 	owner := auth.AuthSession{UserID: "u_owner", Role: auth.RoleOwner, DeviceID: "dev_owner"}
 	result, _ := invokePlay(t, r, context.Background(), `{"source":"tsf"}`, owner)
 	if result.Confirmation != nil {

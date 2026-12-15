@@ -595,35 +595,6 @@ export async function setMusicGain(gain: number): Promise<number> {
   return Math.min(1, Math.max(0, stored));
 }
 
-/** One audio file in the member's library, as the server reports it. */
-export interface MusicTrackRow {
-  id: string;
-  title: string;
-  artist: string;
-  album: string;
-  sizeBytes: number;
-}
-
-/** One album row inside the library tree; `name` is empty for untagged files. */
-export interface MusicAlbum {
-  name: string;
-  tracks: MusicTrackRow[];
-}
-
-/** One artist row inside the library tree; `name` is empty for untagged files. */
-export interface MusicArtist {
-  name: string;
-  albums: MusicAlbum[];
-}
-
-/** One page of the library plus the limits the panel needs to render itself. */
-export interface MusicLibraryPage {
-  artists: MusicArtist[];
-  total: number;
-  uploadMaxBytes: number;
-  canManage: boolean;
-}
-
 /** A saved station/stream, keyed by its source id. */
 export interface MusicFavourite {
   source: string;
@@ -636,7 +607,7 @@ export interface MusicStation {
   label: string;
 }
 
-/** A labelled band of stations (a radio network, SOMA FM, the library). */
+/** A labelled band of stations (a radio network or SOMA FM). */
 export interface MusicSourceGroup {
   id: string;
   label: string;
@@ -654,73 +625,6 @@ function throwMusicError(payload: unknown, status: number): never {
     throw new SessionExpiredError(error.code, error.message, status);
   }
   throw error;
-}
-
-function normalizeMusicTrack(value: unknown): MusicTrackRow | null {
-  const record = asRecord(value);
-  const id = asNonEmptyString(record?.id);
-  if (!id) {
-    return null;
-  }
-  return {
-    id,
-    title: asNonEmptyString(record?.title) ?? id,
-    artist: asNonEmptyString(record?.artist) ?? "",
-    album: asNonEmptyString(record?.album) ?? "",
-    sizeBytes: asFiniteNumber(record?.sizeBytes),
-  };
-}
-
-function normalizeMusicAlbum(value: unknown): MusicAlbum | null {
-  const record = asRecord(value);
-  if (!record || !Array.isArray(record.tracks)) {
-    return null;
-  }
-  return {
-    name: asNonEmptyString(record.name) ?? "",
-    tracks: normalizeMusicTracks(record.tracks),
-  };
-}
-
-function normalizeMusicArtist(value: unknown): MusicArtist | null {
-  const record = asRecord(value);
-  if (!record || !Array.isArray(record.albums)) {
-    return null;
-  }
-  const albums: MusicAlbum[] = [];
-  for (const item of record.albums) {
-    const album = normalizeMusicAlbum(item);
-    if (album) {
-      albums.push(album);
-    }
-  }
-  return {
-    name: asNonEmptyString(record.name) ?? "",
-    albums,
-  };
-}
-
-/**
- * Fold a flat track list into the artist → album tree. Used only as a
- * fallback for an older server that still answers `{tracks: [...]}`: the panel
- * then gets the same shape instead of a blank library.
- */
-function groupTracksIntoArtists(tracks: MusicTrackRow[]): MusicArtist[] {
-  const artists: MusicArtist[] = [];
-  for (const track of tracks) {
-    let artist = artists.find((entry) => entry.name === track.artist);
-    if (!artist) {
-      artist = { name: track.artist, albums: [] };
-      artists.push(artist);
-    }
-    let album = artist.albums.find((entry) => entry.name === track.album);
-    if (!album) {
-      album = { name: track.album, tracks: [] };
-      artist.albums.push(album);
-    }
-    album.tracks.push(track);
-  }
-  return artists;
 }
 
 function normalizeMusicStations(value: unknown): MusicStation[] {
@@ -769,130 +673,6 @@ function normalizeMusicFavourite(value: unknown): MusicFavourite | null {
     source,
     label: asNonEmptyString(record?.label) ?? source,
   };
-}
-
-function normalizeMusicTracks(value: unknown): MusicTrackRow[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const rows: MusicTrackRow[] = [];
-  for (const item of value) {
-    const row = normalizeMusicTrack(item);
-    if (row) {
-      rows.push(row);
-    }
-  }
-  return rows;
-}
-
-/** The member's audio library. Guests get 403 `guest_forbidden`. */
-export async function listMusicLibrary(): Promise<MusicLibraryPage> {
-  const response = await fetch("/api/music/library", {
-    method: "GET",
-    headers: { "X-Flo-Device": getDeviceId() },
-    credentials: "same-origin",
-  });
-
-  const payload = await parseJsonSafely(response);
-
-  if (!response.ok) {
-    throwMusicError(payload, response.status);
-  }
-
-  const data = asRecord(payload);
-  const hasArtists = Array.isArray(data?.artists);
-  const legacyTracks = data?.tracks;
-  if (!data || (!hasArtists && !Array.isArray(legacyTracks))) {
-    throw new ChatApiError(pt.errors.invalidToolResponse, {
-      status: response.status,
-      code: "invalid_response",
-    });
-  }
-
-  const artists: MusicArtist[] = [];
-  if (Array.isArray(data.artists)) {
-    for (const item of data.artists) {
-      const artist = normalizeMusicArtist(item);
-      if (artist) {
-        artists.push(artist);
-      }
-    }
-  } else {
-    artists.push(...groupTracksIntoArtists(normalizeMusicTracks(legacyTracks)));
-  }
-
-  return {
-    artists,
-    total: asFiniteNumber(data.total),
-    uploadMaxBytes: asFiniteNumber(data.uploadMaxBytes),
-    canManage: asBoolean(data.canManage),
-  };
-}
-
-export interface MusicUploadOptions {
-  artist?: string;
-  album?: string;
-}
-
-/**
- * Upload one audio file. The browser sets the multipart boundary, so no
- * `Content-Type` header is written here; the device header keeps the session
- * binding the same as every other member call. Blank artist/album fields are
- * not sent at all, so the server keeps its own metadata for them.
- */
-export async function uploadMusicTrack(
-  file: File,
-  options?: MusicUploadOptions
-): Promise<MusicTrackRow> {
-  const body = new FormData();
-  body.append("file", file);
-  const artist = options?.artist?.trim();
-  const album = options?.album?.trim();
-  if (artist) {
-    body.append("artist", artist);
-  }
-  if (album) {
-    body.append("album", album);
-  }
-
-  const response = await fetch("/api/music/library", {
-    method: "POST",
-    headers: { "X-Flo-Device": getDeviceId() },
-    body,
-    credentials: "same-origin",
-  });
-
-  const payload = await parseJsonSafely(response);
-
-  if (!response.ok) {
-    throwMusicError(payload, response.status);
-  }
-
-  const track = normalizeMusicTrack(asRecord(payload)?.track);
-  if (!track) {
-    throw new ChatApiError(pt.errors.invalidToolResponse, {
-      status: response.status,
-      code: "invalid_response",
-    });
-  }
-  return track;
-}
-
-/** Remove one owned track; 204 carries no body. */
-export async function deleteMusicTrack(id: string): Promise<void> {
-  const response = await fetch(
-    `/api/music/library/${encodeURIComponent(id)}`,
-    {
-      method: "DELETE",
-      headers: { "X-Flo-Device": getDeviceId() },
-      credentials: "same-origin",
-    }
-  );
-
-  if (!response.ok) {
-    const payload = await parseJsonSafely(response);
-    throwMusicError(payload, response.status);
-  }
 }
 
 /**

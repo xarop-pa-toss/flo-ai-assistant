@@ -119,6 +119,45 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]Song, e
 	return envelope.Response.SearchResult3.Songs, nil
 }
 
+// ErrNotFound says the server answered the request but has no such song. It
+// lets callers tell "unknown id" apart from "server unreachable".
+var ErrNotFound = errors.New("navidrome: not found")
+
+// GetSong returns one song by its Subsonic id, so a track a search tool
+// already identified can be played without searching for it again.
+func (c *Client) GetSong(ctx context.Context, id string) (Song, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Song{}, errors.New("navidrome: the song id is empty")
+	}
+	values := c.authValues()
+	values.Set("id", id)
+	body, err := c.get(ctx, "/getSong", values, "")
+	if err != nil {
+		return Song{}, err
+	}
+	var envelope struct {
+		Response struct {
+			Status string `json:"status"`
+			Error  *code  `json:"error"`
+			Song   *Song  `json:"song"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return Song{}, fmt.Errorf("navidrome: undecodable song response: %w", err)
+	}
+	if failure := envelope.Response.Error; failure != nil && failure.Code == 70 {
+		return Song{}, fmt.Errorf("%w: song %q", ErrNotFound, id)
+	}
+	if err := envelopeError(envelope.Response.Status, envelope.Response.Error); err != nil {
+		return Song{}, err
+	}
+	if envelope.Response.Song == nil {
+		return Song{}, fmt.Errorf("%w: song %q", ErrNotFound, id)
+	}
+	return *envelope.Response.Song, nil
+}
+
 // Stream opens the upstream byte stream for one song, forwarding the Range
 // header. The caller owns the body and must close it.
 func (c *Client) Stream(ctx context.Context, id, rangeHeader string) (*http.Response, error) {

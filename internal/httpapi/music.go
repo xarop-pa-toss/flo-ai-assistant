@@ -9,20 +9,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
-	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/radioplaylist"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
 )
 
-// musicTrackPathPrefix is the only API path that streams bytes; the response
+// isMusicTrackPath reports whether p addresses a streamed track; the response
 // middleware must not buffer it or force no-store on it.
-const musicTrackPathPrefix = "/api/music/track/"
-
-// isMusicTrackPath reports whether p addresses a streamed track, local or
-// remote.
 func isMusicTrackPath(p string) bool {
 	lower := strings.ToLower(p)
-	return strings.HasPrefix(lower, musicTrackPathPrefix) || strings.HasPrefix(lower, remoteTrackPathPrefix)
+	return strings.HasPrefix(lower, remoteTrackPathPrefix)
 }
 
 // requireMusicMember rejects guests from the member-only music endpoints.
@@ -31,7 +26,7 @@ func requireMusicMember() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		sess, ok := SessionFrom(c)
 		if !ok || sess.Role == auth.RoleGuest {
-			writeAPIError(c, http.StatusForbidden, "guest_forbidden", "guests cannot read the music library")
+			writeAPIError(c, http.StatusForbidden, "guest_forbidden", "guests cannot use the music endpoints")
 			return
 		}
 		c.Next()
@@ -55,9 +50,9 @@ type musicSourceGroup struct {
 
 // NewMusicSourcesHandler serves GET /api/music/sources. Configured streams and
 // the live Portuguese catalogue form the RÁDIO PT group, SomaFM gets its own,
-// and the local library group stays empty because tracks are served by the
-// library endpoint. Live catalogue sources win over the startup copy so a
-// background refresh appears without a restart.
+// while the household library is reported separately through the remote field.
+// Live catalogue sources win over the startup copy so a background refresh
+// appears without a restart.
 func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.Catalogue, remote bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		merged := make([]config.MusicSource, 0, len(sources)+radio.Len())
@@ -98,7 +93,6 @@ func NewMusicSourcesHandler(sources []config.MusicSource, radio *radioplaylist.C
 			"groups": []musicSourceGroup{
 				{ID: "radio-pt", Label: "RÁDIO PT", Sources: radioPT},
 				{ID: "somafm", Label: "SOMA FM", Sources: somaFM},
-				{ID: "library", Label: "BIBLIOTECA", Sources: []musicSourceView{}},
 			},
 		})
 	}
@@ -157,33 +151,5 @@ func requireTrackSession(st *store.Store) gin.HandlerFunc {
 		}
 		c.Set(authSessionContextKey, sess)
 		c.Next()
-	}
-}
-
-// NewMusicTrackHandler serves GET /api/music/track/:id with Range support. It
-// requires the signed token minted by music.play: the token binds the track,
-// user, and device and expires after musiclib.TrackTokenTTL.
-func NewMusicTrackHandler(library *musiclib.Index, tokenKey []byte) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		sess, ok := SessionFrom(c)
-		if !ok {
-			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
-			return
-		}
-		trackID := c.Param("id")
-		if err := musiclib.VerifyTrackToken(tokenKey, c.Query("t"), trackID, sess.UserID, sess.DeviceID, time.Now()); err != nil {
-			writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
-			return
-		}
-		snapshot := library.Snapshot()
-		track, ok := snapshot.Resolve(trackID)
-		if !ok {
-			writeAPIError(c, http.StatusNotFound, "not_found", "track not found")
-			return
-		}
-		// Private: one household's copy must not land in a shared cache.
-		c.Header("Cache-Control", "private, max-age=60")
-		c.Header("Accept-Ranges", "bytes")
-		snapshot.Serve(c.Writer, c.Request, track)
 	}
 }

@@ -8,6 +8,23 @@
  * shape the audio element needs.
  */
 
+/**
+ * Add a favourite when its source is absent, remove it when present. The
+ * returned list is new so React sees the change; `fav` is the source of truth
+ * for the label, because the server's label may have been refreshed.
+ */
+export function toggleFavourite(
+  favourites: MusicFavourite[],
+  fav: MusicFavourite
+): MusicFavourite[] {
+  const present = favourites.some((item) => item.source === fav.source);
+  return present
+    ? favourites.filter((item) => item.source !== fav.source)
+    : [...favourites, fav];
+}
+
+import type { MusicFavourite } from "../api/client";
+
 export interface MusicListItem {
   id: string;
   label: string;
