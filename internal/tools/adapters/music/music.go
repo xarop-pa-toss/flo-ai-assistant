@@ -4,6 +4,7 @@ package music
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -16,6 +17,7 @@ import (
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/auth"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/config"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/lingo"
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/mcp"
 	musiclib "github.com/xarop-pa-toss/flo-ai-assistant/internal/music"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/navidrome"
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/somafm"
@@ -43,6 +45,9 @@ const (
 	remoteSearchLimit = 8
 	// remoteChoiceLimit caps how many remote titles are read out at once.
 	remoteChoiceLimit = 3
+	// soulbeetSearchTimeout allows the linked music server to answer a library
+	// lookup, including slow searches, without hanging the turn forever.
+	soulbeetSearchTimeout = 30 * time.Second
 )
 
 // sourceRef is the wire shape every music detail uses for a station: the
@@ -147,6 +152,16 @@ type PlayInput struct {
 	Favourites bool `json:"favourites"`
 }
 
+// SoulbeetCaller is the linked music-server MCP subset used for library
+// searches. A nil caller or an unlinked grant falls back to Navidrome.
+type SoulbeetCaller interface {
+	Call(ctx context.Context, userID, tool string, args map[string]any) (json.RawMessage, error)
+}
+
+// errSoulbeetUnusable means no linked grant can search, so Navidrome is the
+// next best catalogue. Other Soulbeet failures are reported as tool errors.
+var errSoulbeetUnusable = errors.New("soulbeet grant unusable")
+
 // Play resolves one stream or remote track for the browser to play. It is a
 // read: nothing is written, so it never needs confirmation.
 type Play struct {
@@ -160,6 +175,9 @@ type Play struct {
 	// Remote searches the household music server. It is consulted only for the
 	// owner, whose account it uses.
 	Remote *navidrome.Client
+	// Soulbeet searches the linked household library first when its grant is
+	// usable, matching the MCP tools the model sees.
+	Soulbeet SoulbeetCaller
 }
 
 func (*Play) Name() string { return ToolPlay }
@@ -376,20 +394,42 @@ func (t *Play) playRemoteSource(ctx context.Context, lang lingo.Lang, query stri
 		lingo.T(lang, "A biblioteca de casa não tem essa música.", "The household library doesn't have that track."))
 }
 
-// playRemote searches the household music server. Only the owner's account is
-// used, so a guest query never reaches it. The second return value says whether a result was produced; an
-// unreachable server is reported instead of pretending the track is missing.
+// playRemote searches the linked Soulbeet catalogue first and falls back to
+// the household server's search3 only when no MCP grant is usable. Only the
+// owner's account is used, so a guest query never reaches either server. The
+// second return value says whether a result was produced; an unreachable
+// server is reported instead of pretending the track is missing.
 func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, query string, actor auth.AuthSession, def, current float64) (tools.ToolResult, bool) {
 	if t.Remote == nil || actor.Role != auth.RoleOwner {
 		return tools.ToolResult{}, false
 	}
+	var songs []navidrome.Song
+	if t.Soulbeet != nil {
+		found, err := t.searchSoulbeet(ctx, query, actor)
+		switch {
+		case err == nil:
+			// A usable grant owns the search: no fallback when it finds
+			// nothing, so a linked catalogue is not silently bypassed.
+			return t.finishRemoteSearch(lang, found, actor, def, current)
+		case errors.Is(err, errSoulbeetUnusable):
+			// No usable grant: the owner's Navidrome account still answers.
+		default:
+			return adaptutil.Error(ToolPlay, "remote_error", "the household music server did not answer",
+				lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now.")), true
+		}
+	}
 	searchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	songs, err := t.Remote.Search(searchCtx, query, remoteSearchLimit)
+	var err error
+	songs, err = t.Remote.Search(searchCtx, query, remoteSearchLimit)
 	if err != nil {
 		return adaptutil.Error(ToolPlay, "remote_error", "the household music server did not answer",
 			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now.")), true
 	}
+	return t.finishRemoteSearch(lang, songs, actor, def, current)
+}
+
+func (t *Play) finishRemoteSearch(lang lingo.Lang, songs []navidrome.Song, actor auth.AuthSession, def, current float64) (tools.ToolResult, bool) {
 	if len(songs) == 0 {
 		return tools.ToolResult{}, false
 	}
@@ -397,6 +437,123 @@ func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, query string, ac
 		return needsChoice(lang, "track", options), true
 	}
 	return t.remoteTrackResult(lang, songs[0], actor, def, current), true
+}
+
+// searchSoulbeet resolves free-text playback against the linked music server.
+// The server returns full catalogue documents, so only the fields playback
+// needs are read here.
+func (t *Play) searchSoulbeet(ctx context.Context, query string, actor auth.AuthSession) ([]navidrome.Song, error) {
+	searchCtx, cancel := context.WithTimeout(ctx, soulbeetSearchTimeout)
+	defer cancel()
+	raw, err := t.Soulbeet.Call(searchCtx, actor.UserID, "search_library", map[string]any{
+		"query": query,
+		"kind":  "songs",
+		"limit": remoteSearchLimit,
+	})
+	if err != nil {
+		if errors.Is(err, mcp.ErrNotConnected) || errors.Is(err, mcp.ErrDisabled) || errors.Is(err, mcp.ErrUnusable) {
+			return nil, errSoulbeetUnusable
+		}
+		return nil, err
+	}
+	return parseSoulbeetSongs(raw)
+}
+
+// parseSoulbeetSongs accepts the common search envelope spellings so a server
+// version change does not silently break playback. A document that explicitly
+// reports ok:false is an error, not an empty library.
+func parseSoulbeetSongs(raw json.RawMessage) ([]navidrome.Song, error) {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("soulbeet search returned an unreadable document: %w", err)
+	}
+	if ok, present := doc["ok"].(bool); present && !ok {
+		return nil, errors.New("soulbeet search failed")
+	}
+	var items []any
+	for _, key := range []string{"songs", "items", "results", "tracks"} {
+		if arr, ok := doc[key].([]any); ok {
+			items = arr
+			break
+		}
+	}
+	songs := make([]navidrome.Song, 0, len(items))
+	collectSoulbeetSongs(&songs, items, remoteSearchLimit)
+	return songs, nil
+}
+
+func collectSoulbeetSongs(out *[]navidrome.Song, items []any, limit int) {
+	for _, item := range items {
+		if len(*out) >= limit {
+			return
+		}
+		object, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if matches, ok := object["matches"].([]any); ok {
+			collectSoulbeetSongs(out, matches, limit)
+			continue
+		}
+		if nested, ok := object["song"].(map[string]any); ok {
+			merged := make(map[string]any, len(nested)+len(object))
+			for key, value := range nested {
+				merged[key] = value
+			}
+			for key, value := range object {
+				if key != "song" {
+					merged[key] = value
+				}
+			}
+			object = merged
+		}
+		id := soulbeetScalar(object, "song_id", "id", "track_id", "navidrome_id", "subsonic_id")
+		title := soulbeetScalar(object, "title", "name", "track")
+		if id == "" || title == "" {
+			continue
+		}
+		song := navidrome.Song{
+			ID:     id,
+			Title:  title,
+			Artist: soulbeetScalar(object, "artist", "artist_name", "album_artist", "creator"),
+			Album:  soulbeetScalar(object, "album", "album_name"),
+		}
+		if duration, ok := soulbeetNumber(object, "duration", "duration_s", "seconds"); ok && duration > 0 {
+			song.Duration = int(duration)
+		}
+		*out = append(*out, song)
+	}
+}
+
+func soulbeetScalar(object map[string]any, keys ...string) string {
+	for _, key := range keys {
+		value, ok := object[key]
+		if !ok {
+			continue
+		}
+		switch typed := value.(type) {
+		case string:
+			if trimmed := strings.TrimSpace(typed); trimmed != "" {
+				return trimmed
+			}
+		case float64:
+			return strconv.FormatFloat(typed, 'f', -1, 64)
+		case map[string]any:
+			if name, ok := typed["name"].(string); ok && strings.TrimSpace(name) != "" {
+				return strings.TrimSpace(name)
+			}
+		}
+	}
+	return ""
+}
+
+func soulbeetNumber(object map[string]any, keys ...string) (float64, bool) {
+	for _, key := range keys {
+		if value, ok := object[key].(float64); ok {
+			return value, true
+		}
+	}
+	return 0, false
 }
 
 // remoteChoiceLabels names the distinct remote titles so Flo asks instead of
@@ -565,6 +722,8 @@ type Config struct {
 	DataKey     []byte
 	// Remote is the household music server. Nil leaves remote playback unavailable.
 	Remote *navidrome.Client
+	// Soulbeet searches the linked household library when its grant is usable.
+	Soulbeet SoulbeetCaller
 }
 
 // Register adds the music tools to the registry.
@@ -585,18 +744,18 @@ func Register(r *tools.Registry, cfg Config) {
 			},
 		},
 	})
-	play := &Play{Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Remote: cfg.Remote}
+	play := &Play{Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Remote: cfg.Remote, Soulbeet: cfg.Soulbeet}
 	tools.Register(r, play, tools.Spec{
 		Name:         ToolPlay,
-		Description:  "Play a station by source id, a household library song by song_id, or the best match for a mood/genre query. Also plays a random favourite when favourites is true.",
+		Description:  "Play music now. For a song, artist, genre or mood request, call this directly with query: it searches the household library first when available, then configured stations. Use song_id only when a song id was already returned, or an exact station source id when asked for that station. Set favourites for a random saved station. Never call soulbeet.search first just to play a free-text request.",
 		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"source":     map[string]any{"type": "string", "description": "Configured stream id, for example tsf, comercial, or somafm-groovesalad."},
-				"query":      map[string]any{"type": "string", "description": "Song title, artist, station name, genre, or mood."},
+				"query":      map[string]any{"type": "string", "description": "Song title, artist, station name, genre, or mood. Searches the household library and stations directly."},
 				"favourites": map[string]any{"type": "boolean", "description": "Play a random station the signed-in member saved; members only."},
-				"song_id":    map[string]any{"type": "string", "description": "Exact song id from a household library lookup (soulbeet.find, soulbeet.search); plays that song without searching."},
+				"song_id":    map[string]any{"type": "string", "description": "Exact song id from a household library lookup; plays that song without searching."},
 			},
 		},
 	})

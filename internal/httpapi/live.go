@@ -498,13 +498,13 @@ func (b *liveBridge) writeFrame(write liveWrite) bool {
 }
 
 // isControlFrame reports frames whose loss would strand the UI (turn_complete,
-// interrupted) or hide a failure (error). These must not be dropped under
+// interrupted, tool_result) or hide a failure (error). These must not be dropped under
 // backpressure; audio and transcripts may be. "confirmation" is listed because
 // it is reserved (see ServerFrame) and must never be dropped if a future live
 // tool-call path starts emitting it.
 func isControlFrame(kind string) bool {
 	switch kind {
-	case "interrupted", "turn_complete", "error", "connected", "confirmation", "confirmation_cancelled":
+	case "interrupted", "turn_complete", "error", "connected", "confirmation", "confirmation_cancelled", "tool_result":
 		return true
 	default:
 		return false
@@ -1047,6 +1047,33 @@ func (b *liveBridge) runToolCall(call gemini.LiveFunctionCall) gemini.LiveToolRe
 	}
 	resp.Response = body
 
+	frame := ServerFrame{
+		Type:      "tool_result",
+		RequestID: result.RequestID,
+		Tool:      call.Name,
+		Text:      result.Spoken,
+		Detail:    result.Detail,
+	}
+	if frame.RequestID == "" {
+		frame.RequestID = newRequestID()
+	}
+	if err != nil {
+		frame.Code = "tool_error"
+		frame.Message = err.Error()
+	} else if result.Error != nil {
+		frame.Code = result.Error.Code
+		frame.Message = result.Error.Message
+	}
+	if !strings.HasPrefix(call.Name, "music.") && len(frame.Detail) > liveToolDetailLimit {
+		// The live UI only consumes music details (the stream URL, gain,
+		// favourites). Keep oversized non-music payloads off the socket.
+		frame.Detail = nil
+	}
+	// The browser needs music.play's signed stream URL: a voice turn that only
+	// tells the model about it leaves the player silent. Live-safe tools are
+	// not destructive, so there is no approval surface involved.
+	b.trySend(frame)
+
 	if b.recorder != nil {
 		code := ""
 		if result.Error != nil {
@@ -1068,8 +1095,8 @@ func (b *liveBridge) runToolCall(call gemini.LiveFunctionCall) gemini.LiveToolRe
 }
 
 // liveToolDetailLimit bounds how much tool detail is forwarded to the model.
-// It protects the audio turn's token budget; the UI gets the full payload on
-// the typed path.
+// It protects the audio turn's token budget; the browser still receives
+// music results through a separate tool_result frame.
 const liveToolDetailLimit = 2048
 
 // liveActorID is the authenticated identity the bridge may log or act on. It

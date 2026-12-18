@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -39,27 +40,29 @@ type ClientFrame struct {
 // ServerFrame is the canonical WebSocket frame sent from Go /live to the PWA.
 //
 // Frame types: connected, audio, input_transcript, output_transcript,
-// interrupted, turn_complete, error, and confirmation_cancelled (an
-// acknowledgement for a cancelled action, never a prompt).
+// tool_result, interrupted, turn_complete, error, and confirmation_cancelled
+// (an acknowledgement for a cancelled action, never a prompt).
 //
 // "confirmation" (with a non-empty Prompt) is RESERVED FOR FUTURE USE: no Go
-// code emits it today. The /live bridge has no tool-call path of its own; tool
-// calls go through POST /api/tools, whose result carries a `confirmation`
-// object. The frame stays in the wire contract so a future live tool-call path
+// code emits it today. The /live bridge only advertises live-safe tools and
+// never a destructive call that needs an approval surface; destructive calls
+// go through POST /api/tools, whose result carries a `confirmation` object.
+// The frame stays in the wire contract so a future live confirmation design
 // can prompt without a protocol change, and isControlFrame already treats it
 // as undroppable. Do not remove it from the PWA's switch.
 type ServerFrame struct {
-	Type      string `json:"type"`
-	SessionID string `json:"sessionId,omitempty"`
-	Mode      string `json:"mode,omitempty"`
-	Data      string `json:"data,omitempty"`
-	Text      string `json:"text,omitempty"`
-	SpeakerID string `json:"speakerId,omitempty"`
-	RequestID string `json:"requestId,omitempty"`
-	Prompt    string `json:"prompt,omitempty"`
-	Tool      string `json:"tool,omitempty"`
-	Code      string `json:"code,omitempty"`
-	Message   string `json:"message,omitempty"`
+	Type      string          `json:"type"`
+	SessionID string          `json:"sessionId,omitempty"`
+	Mode      string          `json:"mode,omitempty"`
+	Data      string          `json:"data,omitempty"`
+	Text      string          `json:"text,omitempty"`
+	SpeakerID string          `json:"speakerId,omitempty"`
+	RequestID string          `json:"requestId,omitempty"`
+	Prompt    string          `json:"prompt,omitempty"`
+	Tool      string          `json:"tool,omitempty"`
+	Detail    json.RawMessage `json:"detail,omitempty"`
+	Code      string          `json:"code,omitempty"`
+	Message   string          `json:"message,omitempty"`
 }
 
 // ChatMessage is a single turn in POST /api/chat.

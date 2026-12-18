@@ -35,7 +35,7 @@ func registerLibraryReads(r *tools.Registry, caller Caller) {
 	find := &findTool{caller: caller}
 	tools.Register(r, find, tools.Spec{
 		Name:        FindTool,
-		Description: "Look up specific tracks in the household library by artist and title (or MusicBrainz id). Returns the matching song ids the playlist tools take.",
+		Description: "Look up specific tracks in the household library by artist and title (or MusicBrainz id). For playlist work or explicit lookups; to play a song from a free-text request, call music.play directly instead.",
 		OwnerOnly:   true,
 		Schema: map[string]any{
 			"type":     "object",

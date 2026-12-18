@@ -4,6 +4,7 @@ import {
   MusicListItem,
   readMusicList,
   readMusicNowPlaying,
+  readSoulbeetSummary,
 } from "../music/detail";
 import { SessionExpiredError } from "../auth/session";
 import { JsonView } from "../ui/jsonView";
@@ -268,11 +269,17 @@ export function ToolDetail({
         : null,
     [result.tool, result.detail]
   );
+  const soulbeetRows = useMemo(
+    () => readSoulbeetSummary(result.tool, result.detail),
+    [result.tool, result.detail]
+  );
   const hasStructured =
     findItems !== null ||
     favouriteItems !== null ||
     alternativeItems !== null ||
-    nowPlaying !== null;
+    nowPlaying !== null ||
+    soulbeetRows !== null ||
+    result.tool.startsWith("music.");
 
   const handlePlay = (item: MusicListItem) => {
     if (!onPlay || playInFlightRef.current) {
@@ -474,6 +481,28 @@ export function ToolDetail({
         >
           {notice}
         </p>
+      )}
+
+      {soulbeetRows && soulbeetRows.length > 0 && (
+        <div className="mt-2 border border-neutral-900 bg-white">
+          <ul
+            aria-label={pt.music.listAria}
+            className="divide-y divide-neutral-200"
+          >
+            {soulbeetRows.map((row, index) => (
+              <li key={`${row.label}-${index}`} className="px-3 py-2">
+                <span className="block font-mono text-[11px] leading-snug text-neutral-900 break-words">
+                  {row.label}
+                </span>
+                {row.meta && (
+                  <span className="mt-0.5 block font-mono text-[10px] leading-snug text-neutral-500 break-words">
+                    {row.meta}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {!hasStructured && structuredDetail !== null && (

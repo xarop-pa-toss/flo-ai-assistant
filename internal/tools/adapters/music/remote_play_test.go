@@ -30,6 +30,11 @@ const remoteSearchBody = `{"subsonic-response":{"status":"ok","version":"1.16.1"
 // can be proven never to reach the server.
 func remotePlayFixture(t *testing.T, body string, hits *int32) *tools.Registry {
 	t.Helper()
+	return remotePlayFixtureWithSoulbeet(t, body, hits, nil)
+}
+
+func remotePlayFixtureWithSoulbeet(t *testing.T, body string, hits *int32, caller music.SoulbeetCaller) *tools.Registry {
+	t.Helper()
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "remote.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -67,6 +72,7 @@ func remotePlayFixture(t *testing.T, body string, hits *int32) *tools.Registry {
 		Store:       repo,
 		DataKey:     playDataKey,
 		Remote:      client,
+		Soulbeet:    caller,
 	})
 	return r
 }

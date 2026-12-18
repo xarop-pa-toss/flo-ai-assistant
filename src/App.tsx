@@ -972,7 +972,21 @@ export default function App() {
         }
       }
     },
-    onOutputTranscript: ({ text, finished, tool, requestId }) => {
+    onToolResult: ({ requestId, tool, spoken, detail, code, message }) => {
+      if (liveEpochRef.current !== sessionEpochRef.current) {
+        return;
+      }
+      handleMusicToolResult({
+        requestId: requestId ?? "",
+        tool,
+        spoken,
+        detail,
+        ...(code || message
+          ? { error: { code: code ?? "tool_error", message: message ?? spoken } }
+          : {}),
+      });
+    },
+    onOutputTranscript: ({ text, finished, tool }) => {
       if (liveEpochRef.current !== sessionEpochRef.current) {
         return;
       }
@@ -1000,16 +1014,6 @@ export default function App() {
         // An approved tool may speak nothing; keep a visible result line so
         // the outcome cannot vanish from the transcript.
         appendNotice(fmt(pt.errors.toolFinished, { tool }));
-      }
-      if (tool) {
-        // Live control frames carry only the tool id; `/live` has no tool
-        // detail payload, so the reader gets none.
-        handleMusicToolResult({
-          requestId: requestId ?? "",
-          tool,
-          spoken: "",
-          detail: null,
-        });
       }
     },
     onInterrupted: () => {

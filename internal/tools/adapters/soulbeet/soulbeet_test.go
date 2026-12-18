@@ -256,7 +256,7 @@ func TestSchemaRejectsUnknownKindBeforeTheServer(t *testing.T) {
 	}
 }
 
-func TestOversizedDetailIsCappedButStillCounted(t *testing.T) {
+func TestOversizedDetailIsCompactedButStillCounted(t *testing.T) {
 	songs := make([]map[string]any, 60)
 	for i := range songs {
 		songs[i] = map[string]any{"id": i, "title": strings.Repeat("x", 200)}
@@ -277,20 +277,26 @@ func TestOversizedDetailIsCappedButStillCounted(t *testing.T) {
 		t.Fatalf("search error = %+v; want success", result.Error)
 	}
 	if result.Spoken != "Encontrei 60 resultados para «zeca»." {
-		t.Fatalf("spoken = %q; want the full count despite the cap", result.Spoken)
+		t.Fatalf("spoken = %q; want the full count despite the compaction", result.Spoken)
 	}
-	var marker struct {
-		Truncated bool `json:"truncated"`
-		Bytes     int  `json:"bytes"`
+	var compact struct {
+		OK    bool `json:"ok"`
+		Songs []struct {
+			ID    any    `json:"id"`
+			Title string `json:"title"`
+		} `json:"songs"`
 	}
-	if err := json.Unmarshal(result.Detail, &marker); err != nil {
+	if err := json.Unmarshal(result.Detail, &compact); err != nil {
 		t.Fatalf("detail is not valid JSON: %v (%s)", err, result.Detail)
 	}
-	if !marker.Truncated || marker.Bytes != len(doc) {
-		t.Fatalf("detail marker = %+v; want truncated with %d bytes", marker, len(doc))
+	if !compact.OK || len(compact.Songs) == 0 {
+		t.Fatalf("detail = %s; want compact songs preserving ids", result.Detail)
 	}
-	if len(result.Detail) > 8<<10 {
-		t.Fatalf("detail = %d bytes; want at most 8192", len(result.Detail))
+	if compact.Songs[0].ID != float64(0) || compact.Songs[0].Title == "" {
+		t.Fatalf("first compact song = %+v; want id and title", compact.Songs[0])
+	}
+	if len(result.Detail) > 2<<10 {
+		t.Fatalf("detail = %d bytes; want at most 2048", len(result.Detail))
 	}
 }
 

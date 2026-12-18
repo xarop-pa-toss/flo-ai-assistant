@@ -46,7 +46,7 @@ func Register(r *tools.Registry, caller Caller) {
 	search := &searchTool{caller: caller}
 	tools.Register(r, search, tools.Spec{
 		Name:        SearchTool,
-		Description: "Search the household music library for songs, albums or artists. Returns matches with their ids for later playlist work.",
+		Description: "Search the household music library for songs, albums or artists. Read-only catalogue lookup for browsing or playlist work; to play a song from a free-text request, call music.play directly instead.",
 		OwnerOnly:   true,
 		Schema: map[string]any{
 			"type":     "object",
@@ -153,11 +153,11 @@ func run(ctx context.Context, caller Caller, tool, serverTool string, args map[s
 		return tools.ToolResult{
 			Tool:   tool,
 			Spoken: lingo.T(lang, "O Soulbeet não conseguiu fazer isso.", "Soulbeet could not do that."),
-			Detail: capDetail(raw),
+			Detail: detailFor(tool, args, raw, doc),
 			Error:  &tools.ToolError{Code: serverFailureCode(doc), Message: message},
 		}, nil
 	}
-	return tools.ToolResult{Tool: tool, Spoken: spoken(lang, doc), Detail: capDetail(raw)}, nil
+	return tools.ToolResult{Tool: tool, Spoken: spoken(lang, doc), Detail: detailFor(tool, args, raw, doc)}, nil
 }
 
 // serverFailureCode keeps Soulbeet's own error code when it sent one, so the
@@ -170,25 +170,6 @@ func serverFailureCode(doc map[string]any) string {
 		return "soulbeet_tool_error"
 	}
 	return code
-}
-
-// maxDetailBytes bounds what one call may carry into the conversation. A search
-// with a high limit can return a large document; the spoken summary still
-// counts the whole result, but the UI payload stops here.
-const maxDetailBytes = 8 << 10
-
-// capDetail keeps Detail parseable. Truncating raw JSON would hand the frontend
-// an invalid document, so an oversized result is replaced by a marker that
-// still says how many bytes the server sent.
-func capDetail(raw json.RawMessage) json.RawMessage {
-	if len(raw) <= maxDetailBytes {
-		return raw
-	}
-	marker, err := json.Marshal(map[string]any{"truncated": true, "bytes": len(raw)})
-	if err != nil {
-		return json.RawMessage(`{"truncated":true}`)
-	}
-	return marker
 }
 
 // failure maps transport and authorization failures to typed tool errors. The

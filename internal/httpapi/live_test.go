@@ -807,6 +807,14 @@ func TestLiveToolCallIsExecutedAndAnswered(t *testing.T) {
 		ToolCalls: []gemini.LiveFunctionCall{{ID: "call-1", Name: "test.live_echo", Args: `{"text":"olá"}`}},
 	})
 
+	frame := readLiveFrame(t, conn)
+	if frame.Type != "tool_result" || frame.Tool != "test.live_echo" || frame.RequestID == "" {
+		t.Fatalf("frame = %+v, want a tool_result for test.live_echo", frame)
+	}
+	if !strings.Contains(string(frame.Detail), `"text":"olá"`) {
+		t.Fatalf("detail = %s, want the live tool detail for the browser", frame.Detail)
+	}
+
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if got := session.ToolResponses(); len(got) > 0 {

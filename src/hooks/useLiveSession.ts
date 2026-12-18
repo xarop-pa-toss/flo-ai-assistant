@@ -34,6 +34,15 @@ export interface LiveTranscript {
   requestId?: string;
 }
 
+export interface LiveToolResult {
+  requestId?: string;
+  tool: string;
+  spoken: string;
+  detail?: unknown;
+  code?: string;
+  message?: string;
+}
+
 export interface LiveConfirmation {
   requestId: string;
   prompt: string;
@@ -44,6 +53,7 @@ export interface UseLiveSessionOptions {
   onAudio?: (base64Pcm16: string) => void;
   onInputTranscript?: (transcript: LiveTranscript) => void;
   onOutputTranscript?: (transcript: LiveTranscript) => void;
+  onToolResult?: (result: LiveToolResult) => void;
   onInterrupted?: () => void;
   onTurnComplete?: () => void;
   onConfirmation?: (confirmation: LiveConfirmation) => void;
@@ -268,6 +278,24 @@ export function useLiveSession(
                 finished: tool !== undefined || !text,
                 ...(tool ? { tool } : {}),
                 ...(requestId ? { requestId } : {}),
+              });
+            }
+            break;
+          }
+          case "tool_result": {
+            const tool = asString(frame.tool);
+            if (tool) {
+              callbacks.onToolResult?.({
+                ...(asString(frame.requestId)
+                  ? { requestId: asString(frame.requestId) }
+                  : {}),
+                tool,
+                spoken: asString(frame.text) ?? "",
+                detail: frame.detail,
+                ...(asString(frame.code) ? { code: asString(frame.code) } : {}),
+                ...(asString(frame.message)
+                  ? { message: asString(frame.message) }
+                  : {}),
               });
             }
             break;

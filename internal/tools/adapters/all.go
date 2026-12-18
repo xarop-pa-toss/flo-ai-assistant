@@ -71,6 +71,7 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 		Store:       st,
 		DataKey:     cfg.DataKey,
 		Remote:      cfg.Navidrome,
+		Soulbeet:    cfg.Soulbeet,
 	})
 
 	searchModel := strings.TrimSpace(cfg.SearchModel)
