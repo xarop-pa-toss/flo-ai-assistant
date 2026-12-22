@@ -63,8 +63,10 @@ answer "toca ..." the same way when spoken as when typed.
 
 `remote` is `null` when Navidrome credentials are not configured.
 
-`music.play` arguments: `query?`, `source?`, `favourites?`, `song_id?`. Remote
-titles that match several songs return `needs_choice` with the options:
+`music.play` arguments: `query?`, `source?`, `favourites?`, `song_id?`, `album_id?`;
+`music.queue` takes `song_id?` or `query?` and appends one track to the browser
+queue without interrupting playback. Remote titles that match several songs in
+`music.play` return `needs_choice` with the options:
 
 ```json
 {"status": "needs_choice", "kind": "track", "options": ["Once in a Lifetime — Talking Heads"]}

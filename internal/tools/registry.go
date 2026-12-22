@@ -445,6 +445,7 @@ var toolLabels = map[string]toolLabel{
 	"calendar.list":   {"o teu calendário", "your calendar"},
 	"calendar.delete": {"um evento do calendário", "a calendar event"},
 	"music.play":      {"a música", "the music"},
+	"music.queue":     {"a fila de música", "the music queue"},
 	"music.stop":      {"a música", "the music"},
 	"search.web":      {"a pesquisa web", "a web search"},
 	"maps.search":     {"a pesquisa de mapas", "a maps search"},

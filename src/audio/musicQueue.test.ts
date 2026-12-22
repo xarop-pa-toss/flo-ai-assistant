@@ -104,3 +104,37 @@ describe("upcomingFromTracks", () => {
     expect(upcomingFromTracks(tracks, 2)).toEqual([]);
   });
 });
+
+import { readMusicQueueItems } from "./useMusicPlayer";
+
+describe("readMusicQueueItems", () => {
+  it("reads the queue tool detail items", () => {
+    expect(
+      readMusicQueueItems({
+        kind: "queue",
+        count: 1,
+        items: [
+          {
+            url: "/api/music/remote/navidrome:t1?t=abc",
+            label: "Intro — C-Mon & Kypski",
+            title: "Intro",
+            artist: "C-Mon & Kypski",
+          },
+        ],
+      })
+    ).toEqual([
+      {
+        url: "/api/music/remote/navidrome:t1?t=abc",
+        label: "Intro — C-Mon & Kypski",
+        title: "Intro",
+        artist: "C-Mon & Kypski",
+      },
+    ]);
+  });
+
+  it("returns null without a usable item", () => {
+    expect(readMusicQueueItems({ items: [{ url: "  " }] })).toBeNull();
+    expect(readMusicQueueItems({})).toBeNull();
+    expect(readMusicQueueItems(null)).toBeNull();
+  });
+});

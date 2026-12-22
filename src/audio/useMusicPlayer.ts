@@ -118,6 +118,8 @@ export interface UseMusicPlayerResult {
   /** Seconds left before the prompt resolves itself. */
   countdown: number;
   play: (detail: MusicPlayDetail) => void;
+  /** Append tracks to the end of the queue; starts them when idle. */
+  enqueue: (items: MusicPlayQueueItem[]) => void;
   stop: () => void;
   /** Play the previous album track, or restart the first one. */
   previous: () => void;
@@ -234,6 +236,43 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
     }
   }
   return detail;
+}
+
+/**
+ * The `detail` of a `music.queue` tool result: one or more tracks to append to
+ * the playing list. Returns null when nothing usable is present.
+ */
+export function readMusicQueueItems(value: unknown): MusicPlayQueueItem[] | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.items)) {
+    return null;
+  }
+  const items: MusicPlayQueueItem[] = [];
+  for (const entry of record.items.slice(0, 500)) {
+    if (typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const item = entry as Record<string, unknown>;
+    const url = typeof item.url === "string" ? item.url.trim() : "";
+    if (!url) {
+      continue;
+    }
+    const queued: MusicPlayQueueItem = { url };
+    if (typeof item.label === "string") {
+      queued.label = item.label;
+    }
+    if (typeof item.title === "string") {
+      queued.title = item.title;
+    }
+    if (typeof item.artist === "string") {
+      queued.artist = item.artist;
+    }
+    items.push(queued);
+  }
+  return items.length > 0 ? items : null;
 }
 
 /** One entry of the playing queue, with the shape the audio element needs. */
@@ -706,6 +745,45 @@ export function useMusicPlayer(
     ]
   );
 
+  /**
+   * The `music.queue` tool result: append the returned tracks to the playing
+   * list. When nothing is playing, the first queued track starts instead.
+   */
+  const enqueue = useCallback(
+    (items: MusicPlayQueueItem[]) => {
+      const entries: MusicTrackEntry[] = [];
+      for (const item of items) {
+        const url = item.url.trim();
+        if (!url) {
+          continue;
+        }
+        const entry: MusicTrackEntry = { url, kind: "track", sourceId: null };
+        if (item.label !== undefined) {
+          entry.label = item.label;
+        }
+        if (item.title !== undefined) {
+          entry.title = item.title;
+        }
+        if (item.artist !== undefined) {
+          entry.artist = item.artist;
+        }
+        entries.push(entry);
+      }
+      if (entries.length === 0) {
+        return;
+      }
+      const wasIdle = tracksRef.current.length === 0;
+      tracksRef.current = [...tracksRef.current, ...entries];
+      setTrackCount(tracksRef.current.length);
+      if (wasIdle) {
+        startTrack(0, currentGainRef.current);
+        return;
+      }
+      setQueue(upcomingFromTracks(tracksRef.current, trackIndexRef.current));
+    },
+    [startTrack]
+  );
+
   const stop = useCallback(() => {
     clearCountdown();
     playEpochRef.current += 1;
@@ -865,6 +943,7 @@ export function useMusicPlayer(
     gainPrompt,
     countdown,
     play,
+    enqueue,
     stop,
     previous,
     next,

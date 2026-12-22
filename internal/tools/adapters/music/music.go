@@ -29,6 +29,7 @@ import (
 const (
 	ToolSetGain = "music.set_gain"
 	ToolPlay    = "music.play"
+	ToolQueue   = "music.queue"
 	ToolStop    = "music.stop"
 	// minQueryRunes is the shortest remote library query worth searching.
 	minQueryRunes = 2
@@ -797,6 +798,129 @@ func joinLabels(sources []config.MusicSource) string {
 	return strings.Join(labels, ", ")
 }
 
+// QueueInput is the input for music.queue. Either song_id (exact, preferred)
+// or query (free text resolved against the household library).
+type QueueInput struct {
+	SongID string `json:"song_id"`
+	Query  string `json:"query"`
+}
+
+// queueDetail is the wire shape the frontend consumes to append a track to the
+// playing list without interrupting current playback.
+type queueDetail struct {
+	Kind  string          `json:"kind"`
+	Items []playQueueItem `json:"items"`
+	Count int             `json:"count"`
+}
+
+// Queue adds one remote track to the end of the browser's play queue. It is
+// a read (nothing is written) and only the owner's household library is
+// consulted, so a guest never reaches the music server.
+type Queue struct {
+	TokenKey []byte
+	Remote   *navidrome.Client
+	Soulbeet SoulbeetCaller
+}
+
+func (*Queue) Name() string { return ToolQueue }
+
+func (t *Queue) Run(ctx context.Context, in QueueInput, actor auth.AuthSession) (tools.ToolResult, error) {
+	lang := lingo.FromContext(ctx)
+	if t.Remote == nil {
+		return adaptutil.Error(ToolQueue, "remote_unavailable", "no Subsonic account is configured",
+			lingo.T(lang, "A biblioteca de casa não está configurada.", "The household library isn't configured.")), nil
+	}
+	if actor.Role != auth.RoleOwner {
+		return adaptutil.Error(ToolQueue, "guest_tool_denied", "the household library belongs to the owner",
+			lingo.T(lang, "A biblioteca de casa é privada. Entra com o teu PIN para a usar.", "The household library is private. Sign in with your PIN to use it.")), nil
+	}
+	songID := strings.TrimSpace(in.SongID)
+	query := strings.TrimSpace(in.Query)
+	var song navidrome.Song
+	switch {
+	case songID != "":
+		if utf8.RuneCountInString(songID) > maxQueryRunes {
+			return adaptutil.BadInput(lang, ToolQueue, "song_id is too long"), nil
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		found, err := t.Remote.GetSong(lookupCtx, songID)
+		if err != nil {
+			if errors.Is(err, navidrome.ErrNotFound) {
+				return adaptutil.Error(ToolQueue, "not_found", fmt.Sprintf("the household library has no song %q", songID),
+					lingo.T(lang, "A biblioteca de casa não tem essa música.", "The household library doesn't have that track.")), nil
+			}
+			return adaptutil.Error(ToolQueue, "remote_error", "the household music server did not answer",
+				lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now.")), nil
+		}
+		song = found
+	case query != "":
+		if runes := utf8.RuneCountInString(query); runes < minQueryRunes || runes > maxQueryRunes {
+			return adaptutil.Error(ToolQueue, "bad_input", fmt.Sprintf("query must be 2 to %d characters", maxQueryRunes),
+				lingo.T(lang, "Diz-me o nome da música em duas letras a uma frase curta.", "Give me the track name in two letters to a short phrase.")), nil
+		}
+		songs, failure := t.searchSongs(ctx, lang, query, actor)
+		if failure != nil {
+			return *failure, nil
+		}
+		if len(songs) == 0 {
+			return adaptutil.Error(ToolQueue, "not_found", fmt.Sprintf("no track matching %q", query),
+				lingo.T(lang, "A biblioteca de casa não tem essa música.", "The household library doesn't have that track.")), nil
+		}
+		song = songs[0]
+	default:
+		return adaptutil.BadInput(lang, ToolQueue, "say which song to queue"), nil
+	}
+
+	// Queued tracks can start long after the request, so the URL uses the
+	// album TTL rather than the five-minute single-track one.
+	trackID := musiclib.RemoteTrackID(song.ID)
+	token, err := musiclib.SignTrackToken(t.TokenKey, trackID, actor.UserID, actor.DeviceID, time.Now().Add(musiclib.AlbumTrackTokenTTL))
+	if err != nil {
+		return adaptutil.Internal(lang, ToolQueue, "could not sign the track URL"), nil
+	}
+	item := playQueueItem{
+		URL:    "/api/music/remote/" + trackID + "?t=" + token,
+		Label:  songLabel(song),
+		Title:  song.Title,
+		Artist: song.Artist,
+	}
+	spoken := lingo.T(lang, "Na fila: "+item.Label+".", "Queued "+item.Label+".")
+	return adaptutil.Result(ToolQueue, spoken, queueDetail{
+		Kind:  "queue",
+		Items: []playQueueItem{item},
+		Count: 1,
+	}), nil
+}
+
+// searchSongs resolves a free-text queue request the same way music.play does:
+// the linked Soulbeet catalogue first when its grant is usable, then the
+// household server's search3.
+func (t *Queue) searchSongs(ctx context.Context, lang lingo.Lang, query string, actor auth.AuthSession) ([]navidrome.Song, *tools.ToolResult) {
+	p := &Play{Remote: t.Remote, Soulbeet: t.Soulbeet}
+	if p.Soulbeet != nil {
+		found, err := p.searchSoulbeet(ctx, query, actor)
+		switch {
+		case err == nil:
+			return found, nil
+		case errors.Is(err, errSoulbeetUnusable):
+		default:
+			result := adaptutil.Error(ToolQueue, "remote_error", "the household music server did not answer",
+				lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now."))
+			return nil, &result
+		}
+	}
+	searchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	songs, err := t.Remote.Search(searchCtx, query, remoteSearchLimit)
+	if err != nil {
+		result := adaptutil.Error(ToolQueue, "remote_error", "the household music server did not answer",
+			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now."))
+		return nil, &result
+	}
+	return songs, nil
+}
+
 // StopInput is the input for music.stop.
 type StopInput struct{}
 
@@ -857,6 +981,19 @@ func Register(r *tools.Registry, cfg Config) {
 				"favourites": map[string]any{"type": "boolean", "description": "Play a random station the signed-in member saved; members only."},
 				"song_id":    map[string]any{"type": "string", "description": "Exact song id from a household library lookup; plays that song without searching."},
 				"album_id":   map[string]any{"type": "string", "description": "Exact album id from a household library lookup (soulbeet.album); plays every track of the album in order."},
+			},
+		},
+	})
+	queue := &Queue{TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Remote: cfg.Remote, Soulbeet: cfg.Soulbeet}
+	tools.Register(r, queue, tools.Spec{
+		Name:         ToolQueue,
+		Description:  "Add a track to the end of the music queue without interrupting what is playing; if nothing is playing, the track starts. Use song_id when a household library lookup already returned one (exact, preferred), otherwise query with the artist and title. Never call soulbeet.search first just to queue a free-text request.",
+		GuestAllowed: false,
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"song_id": map[string]any{"type": "string", "description": "Exact song id from a household library lookup; queues that song without searching."},
+				"query":   map[string]any{"type": "string", "description": "Song title and/or artist to resolve against the household library; the best match is queued."},
 			},
 		},
 	})

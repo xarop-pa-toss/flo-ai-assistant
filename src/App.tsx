@@ -11,7 +11,7 @@ import {
   ToolResult,
 } from "./types";
 import { float32ToBase64Pcm16, base64Pcm16ToFloat32 } from "./audio/pcm";
-import { readMusicPlayDetail, useMusicPlayer } from "./audio/useMusicPlayer";
+import { readMusicPlayDetail, readMusicQueueItems, useMusicPlayer } from "./audio/useMusicPlayer";
 import {
   applyOutputDevice,
   readStoredOutputDevice,
@@ -288,6 +288,7 @@ export default function App() {
     gainPrompt: musicGainPrompt,
     countdown: musicCountdown,
     play: playMusic,
+    enqueue: enqueueMusic,
     stop: stopMusic,
     previous: previousMusicTrack,
     next: nextMusicTrack,
@@ -679,6 +680,13 @@ export default function App() {
         stopMusic();
         return;
       }
+      if (result.tool === "music.queue") {
+        const items = readMusicQueueItems(result.detail);
+        if (items) {
+          enqueueMusic(items);
+        }
+        return;
+      }
       if (result.tool !== "music.play") {
         return;
       }
@@ -687,7 +695,7 @@ export default function App() {
         playMusic(detail);
       }
     },
-    [playMusic, setMusicGain, stopMusic]
+    [enqueueMusic, playMusic, setMusicGain, stopMusic]
   );
 
   /**

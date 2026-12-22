@@ -302,6 +302,7 @@ decodes or proxies a stream. Stream URLs stay server-side except for the one URL
 |------|--------------|-------|-----------------|
 | `music.set_gain` | None (stateless intent; the browser applies it) | `{"gain": 0.0–1.0}` (clamped) | `{"gain": 0.25}` |
 | `music.play` | None (harmless read) | `{"source"?: string, "query"?: string, "favourites"?: bool}` | `{"kind":"stream"|"track","url":"…","label":"…","title":"…","artist":"…","defaultGain":0.25,"alternatives":[{"id","label","why"}]}` |
+| `music.queue` | None (harmless read, owner only) | `{"song_id"?: string, "query"?: string}` | `{"kind":"queue","count":1,"items":[{"url","label","title","artist"}]}` |
 | `music.find` | None (harmless read) | `{"query": string}` | `{"results":[{"id","label","genre","description","mood"}]}` (max 6, no playback) |
 | `music.favourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":true}` |
 | `music.unfavourite` | None (harmless write, member only) | `{"source": string}` | `{"source":{"id","label"},"label","favourite":false,"removed":bool}` |
@@ -331,7 +332,10 @@ Remote track URLs are played by the browser through `audio.src`, which cannot se
 HMAC-SHA256 signature, valid for 5 minutes. The key is derived from `FLO_DATA_KEY`
 with the domain-separation label `flo/music-track-token/v1` (no extra secret), the
 cookie session is still required, and a wrong track, user, device, expired, or
-tampered token gets the same 401 as a missing session.
+tampered token gets the same 401 as a missing session. Album tracks and
+`music.queue` items sign with the two-hour album TTL because they can start long
+after the turn; `music.queue` appends its track to the browser's playing list
+without interrupting current playback (or starts it when the player is idle).
 
 Matching caps work per query: 32 tokens after folding, and 200 runes at the tool
 boundary, because scoring rebuilds a token set per channel.
