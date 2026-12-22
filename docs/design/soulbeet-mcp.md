@@ -82,6 +82,8 @@ configured radio stations (Rádio PT, Soma FM), gain and favourites.
 | `soulbeet.playlist` | `get_playlist` | yes | no |
 | `soulbeet.starred` | `list_starred` | yes | no |
 | `soulbeet.history` | `get_listening_history` | yes | no |
+| `soulbeet.search_music` | `search_music` | yes | no |
+| `soulbeet.release` | `get_release` | yes | no |
 | `soulbeet.acquire` | `ensure_in_library` | no | yes (starts downloads) |
 | `soulbeet.playlist.create` | `create_playlist` | no | no (additive) |
 | `soulbeet.playlist.add` | `add_playlist_tracks` | no | no (additive) |
@@ -89,13 +91,14 @@ configured radio stations (Rádio PT, Soma FM), gain and favourites.
 `update_playlist`, `set_playlist_tracks`, `delete_playlist`,
 `remove_playlist_tracks`, `set_rating`, `set_star`, `find_sources`,
 `get_sources`, `get_jobs`, `retry_job`, `cancel_job`, `dismiss_job`,
-`search_music`, `get_release`, `get_recording_releases`, `list_folders`,
+`get_recording_releases`, `list_folders`,
 `inspect_tracks`, `audit_library`, `fetch_artwork_and_lyrics`, `scan_library`,
 `scan_unimported_files`, `get_library_import`, `get_import_choices`,
 `get_discovery`, `get_recommendations`, `find_duplicates`,
 `get_deletion_history`, `list_share_recipients`, `get_share_history` are not
-registered in v1. `search_music`/`get_release` are the first candidates for v2
-("does this album exist before downloading it").
+registered. `search_music`/`get_release` are the registered metadata path for
+checking whether an album or track exists and finding the MBIDs required by
+`soulbeet.acquire` (album items require `artist`, `title` and `release_mbid`).
 
 ## Contracts
 

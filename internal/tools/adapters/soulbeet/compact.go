@@ -34,12 +34,14 @@ func detailFor(tool string, args map[string]any, raw json.RawMessage, doc map[st
 }
 
 var (
-	songKeys     = []string{"song_id", "id", "track_id", "navidrome_id", "subsonic_id", "title", "name", "artist", "artist_name", "album", "duration", "duration_s"}
-	albumKeys    = []string{"album_id", "id", "name", "title", "artist", "artist_name", "year", "song_count", "duration_s", "starred"}
-	artistKeys   = []string{"artist_id", "id", "name", "album_count", "song_count", "starred"}
-	playlistKeys = []string{"playlist_id", "id", "name", "description", "track_count", "song_count", "public", "owner", "owner_id", "created_at", "updated_at"}
-	entryKeys    = []string{"entry_id", "id", "position", "song_id", "title", "name", "artist", "artist_name", "album", "duration", "duration_s"}
-	playKeys     = []string{"song_id", "id", "track_id", "title", "name", "song", "artist", "artist_name", "album", "played_at", "playedAt"}
+	songKeys      = []string{"song_id", "id", "track_id", "navidrome_id", "subsonic_id", "recording_mbid", "position", "title", "name", "artist", "artist_name", "album", "duration", "duration_s"}
+	albumKeys     = []string{"album_id", "id", "name", "title", "artist", "artist_name", "year", "song_count", "duration_s", "starred", "mbid", "release_mbid"}
+	releaseKeys   = []string{"id", "release_mbid", "mbid", "title", "artist", "date", "first_release_date", "release_types"}
+	recordingKeys = []string{"id", "recording_mbid", "title", "artist", "duration_s", "release"}
+	artistKeys    = []string{"artist_id", "id", "mbid", "name", "sort_name", "disambiguation", "country", "album_count", "song_count", "starred"}
+	playlistKeys  = []string{"playlist_id", "id", "name", "description", "track_count", "song_count", "public", "owner", "owner_id", "created_at", "updated_at"}
+	entryKeys     = []string{"entry_id", "id", "position", "song_id", "title", "name", "artist", "artist_name", "album", "duration", "duration_s"}
+	playKeys      = []string{"song_id", "id", "track_id", "title", "name", "song", "artist", "artist_name", "album", "played_at", "playedAt"}
 )
 
 func compactDocument(tool string, args map[string]any, doc map[string]any, limit int) map[string]any {
@@ -139,13 +141,31 @@ func compactDocument(tool string, args map[string]any, doc map[string]any, limit
 				out[key] = compactGeneric(value, 2, 80, limit)
 			}
 		}
+	case MusicSearchTool:
+		kind := strings.TrimSpace(stringArg(args, "kind"))
+		if kind == "" {
+			kind = strings.TrimSpace(stringArg(doc, "kind"))
+		}
+		switch kind {
+		case "release":
+			out["releases"] = compactItems(array(doc, "releases"), "releases", limit)
+		case "recording":
+			out["recordings"] = compactItems(array(doc, "recordings"), "recordings", limit)
+		case "artist":
+			out["artists"] = compactItems(array(doc, "artists"), "artists", limit)
+		}
+	case ReleaseTool:
+		if release, ok := doc["release"].(map[string]any); ok {
+			out["release"] = compactRecord(release, releaseKeys, 96)
+		}
+		out["tracks"] = compactItems(array(doc, "tracks"), "songs", limit)
 	}
 	return out
 }
 
 func isSummaryKey(key string) bool {
 	switch key {
-	case "summary", "backend", "navidrome", "importer", "status", "current_song":
+	case "summary", "backend", "navidrome", "importer", "status", "current_song", "artist":
 		return true
 	}
 	return false
@@ -230,6 +250,10 @@ func compactItem(object map[string]any, kind string) map[string]any {
 		return compactRecord(object, songKeys, 110)
 	case "albums":
 		return compactRecord(object, albumKeys, 110)
+	case "releases":
+		return compactRecord(object, releaseKeys, 110)
+	case "recordings":
+		return compactRecord(object, recordingKeys, 110)
 	case "artists":
 		return compactRecord(object, artistKeys, 110)
 	case "playlists":
@@ -257,6 +281,10 @@ func compactRecord(object map[string]any, keys []string, stringLimit int) map[st
 			}
 		case bool, float64:
 			out[key] = typed
+		case []any:
+			if values, ok := stringList(typed, 6, 48); ok {
+				out[key] = values
+			}
 		case map[string]any:
 			if name := strings.TrimSpace(stringArg(typed, "name")); name != "" {
 				out[key] = clamp(name, stringLimit)
@@ -264,6 +292,21 @@ func compactRecord(object map[string]any, keys []string, stringLimit int) map[st
 		}
 	}
 	return out
+}
+
+func stringList(values []any, maxItems, maxRunes int) ([]string, bool) {
+	out := make([]string, 0, min(len(values), maxItems))
+	for _, value := range values {
+		if len(out) >= maxItems {
+			break
+		}
+		text, ok := value.(string)
+		if !ok || strings.TrimSpace(text) == "" {
+			return nil, false
+		}
+		out = append(out, clamp(text, maxRunes))
+	}
+	return out, len(out) > 0
 }
 
 func mergeNested(outer, inner map[string]any) map[string]any {

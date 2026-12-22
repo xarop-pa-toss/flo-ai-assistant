@@ -58,6 +58,7 @@ func Register(r *tools.Registry, caller Caller) {
 			},
 		},
 	})
+	registerMetadataReads(r, caller)
 	registerLibraryReads(r, caller)
 	playlists := &playlistsTool{caller: caller}
 	tools.Register(r, playlists, tools.Spec{

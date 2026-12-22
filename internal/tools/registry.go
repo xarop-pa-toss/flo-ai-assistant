@@ -39,6 +39,10 @@ type Spec struct {
 	Schema            map[string]any
 	ConfirmPrompt     func(context.Context, json.RawMessage) string
 	NeedsConfirmation func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) (bool, string)
+	// ValidateInput runs after JSON-schema validation and before a
+	// confirmation sheet is shown. A non-nil error rejects the call as
+	// bad_input, so an invalid draft never asks the operator to approve it.
+	ValidateInput func(ctx context.Context, raw json.RawMessage, actor auth.AuthSession) *ToolError
 }
 
 type registeredTool struct {
@@ -249,6 +253,20 @@ func (r *Registry) Invoke(ctx context.Context, name string, raw json.RawMessage,
 	if err := validateJSONObject(raw); err != nil {
 		return errorResult(requestID, name, "bad_input", err.Error(),
 			lingo.T(lang, "Não consegui perceber os detalhes disso.", "I couldn't understand the details for that.")), nil
+	}
+	if tool.spec.ValidateInput != nil {
+		if problem := tool.spec.ValidateInput(ctx, raw, actor); problem != nil {
+			code := problem.Code
+			if code == "" {
+				code = "bad_input"
+			}
+			message := problem.Message
+			if message == "" {
+				message = "invalid input for " + name
+			}
+			return errorResult(requestID, name, code, message,
+				lingo.T(lang, "Não consegui perceber os detalhes disso.", "I couldn't understand the details for that.")), nil
+		}
 	}
 
 	needsConfirmation := tool.spec.Destructive

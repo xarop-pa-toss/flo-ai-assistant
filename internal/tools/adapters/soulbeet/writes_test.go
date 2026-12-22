@@ -99,31 +99,29 @@ func TestAcquireBuildsTrackAndAlbumItems(t *testing.T) {
 	}
 }
 
-func TestAcquireRejectsIncompleteItems(t *testing.T) {
+func TestAcquireRejectsIncompleteItemsBeforeTheSheet(t *testing.T) {
 	cases := []string{
 		`{"items":[]}`,
 		`{"items":[{"kind":"album","artist":"A","title":"B"}]}`,
+		`{"items":[{"kind":"album","artist":"A","release_mbid":"rel1"}]}`,
+		`{"items":[{"kind":"album","artist":"A","album":"B"}]}`,
 		`{"items":[{"kind":"mixtape","artist":"A","title":"B"}]}`,
 	}
 	for _, raw := range cases {
-		r := newRegistry(&fakeCaller{})
+		caller := &fakeCaller{}
+		r := newRegistry(caller)
 		pending, err := r.Invoke(context.Background(), soulbeet.AcquireTool, json.RawMessage(raw), owner)
 		if err != nil {
 			t.Fatalf("invoke acquire %s: %v", raw, err)
 		}
-		if pending.Confirmation == nil {
-			// Schema-level refusals never reach the confirmation sheet.
-			if pending.Error == nil || pending.Error.Code != "bad_input" {
-				t.Fatalf("acquire %s error = %+v; want bad_input", raw, pending.Error)
-			}
-			continue
+		if pending.Confirmation != nil {
+			t.Fatalf("acquire %s reached the confirmation sheet; want pre-confirmation bad_input", raw)
 		}
-		result, err := r.Manager().Approve(pending.Confirmation.RequestID, owner)
-		if err != nil {
-			t.Fatalf("approve acquire %s: %v", raw, err)
+		if pending.Error == nil || pending.Error.Code != "bad_input" {
+			t.Fatalf("acquire %s error = %+v; want bad_input", raw, pending.Error)
 		}
-		if result.Error == nil || result.Error.Code != "bad_input" {
-			t.Fatalf("acquire %s error = %+v; want bad_input", raw, result.Error)
+		if caller.lastTool != "" {
+			t.Fatalf("acquire %s called server tool %q despite invalid input", raw, caller.lastTool)
 		}
 	}
 }

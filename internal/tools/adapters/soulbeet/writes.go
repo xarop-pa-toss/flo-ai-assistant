@@ -26,10 +26,11 @@ func registerWrites(r *tools.Registry, caller Caller) {
 	acquire := &acquireTool{caller: caller}
 	tools.Register(r, acquire, tools.Spec{
 		Name:          AcquireTool,
-		Description:   "Get tracks or albums into the household library: keeps what is already there and starts a download batch for the rest.",
+		Description:   "Get tracks or albums into the household library: keeps what is already there and starts a download batch for the rest. For an album that is not in the library, first call soulbeet.search_music with kind=release to find its release_mbid, then send the album artist, album title in title, and release_mbid here. For a missing track, call soulbeet.search_music with kind=recording to find its recording_mbid when available. Album items require release_mbid; do not put an album title in album without also filling title.",
 		OwnerOnly:     true,
 		Destructive:   true,
 		ConfirmPrompt: acquirePrompt,
+		ValidateInput: validateAcquireInput,
 		Schema: map[string]any{
 			"type":     "object",
 			"required": []any{"items"},
@@ -80,15 +81,35 @@ func registerWrites(r *tools.Registry, caller Caller) {
 
 func acquireItemSchema() map[string]any {
 	return map[string]any{
-		"type": "object",
+		"type":     "object",
+		"required": []any{"artist", "title"},
 		"properties": map[string]any{
-			"kind":           map[string]any{"type": "string", "enum": []any{"track", "album"}},
-			"artist":         map[string]any{"type": "string"},
-			"title":          map[string]any{"type": "string"},
-			"album":          map[string]any{"type": "string"},
-			"recording_mbid": map[string]any{"type": "string"},
-			"release_mbid":   map[string]any{"type": "string"},
-			"duration_s":     map[string]any{"type": "integer", "minimum": 1, "maximum": 36000},
+			"kind": map[string]any{
+				"type":        "string",
+				"enum":        []any{"track", "album"},
+				"description": "Item kind: track (default) or album.",
+			},
+			"artist": map[string]any{
+				"type":        "string",
+				"description": "Artist name exactly as credited. Required for both tracks and albums.",
+			},
+			"title": map[string]any{
+				"type":        "string",
+				"description": "Track title for a track, or the album title for an album. Required for both.",
+			},
+			"album": map[string]any{
+				"type":        "string",
+				"description": "Album title for a track reference only; omit for an album reference.",
+			},
+			"recording_mbid": map[string]any{
+				"type":        "string",
+				"description": "MusicBrainz recording MBID for a track when known; omit for an album.",
+			},
+			"release_mbid": map[string]any{
+				"type":        "string",
+				"description": "MusicBrainz release MBID from soulbeet.search_music. Required for an album reference; omit for a track.",
+			},
+			"duration_s": map[string]any{"type": "integer", "minimum": 1, "maximum": 36000},
 		},
 	}
 }
@@ -112,6 +133,24 @@ type AcquireInput struct {
 type acquireTool struct{ caller Caller }
 
 func (*acquireTool) Name() string { return AcquireTool }
+
+// validateAcquireInput runs before the confirmation sheet. A missing title or
+// album release_mbid used to surface only after the operator had approved the
+// download, which left them staring at a failed tool result.
+func validateAcquireInput(ctx context.Context, raw json.RawMessage, _ auth.AuthSession) *tools.ToolError {
+	var in AcquireInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return &tools.ToolError{Code: "bad_input", Message: "invalid input for " + AcquireTool + ": " + err.Error()}
+	}
+	lang := lingo.FromContext(ctx)
+	if _, problem := buildAcquireItems(in.Items, lang); problem != "" {
+		return &tools.ToolError{Code: "bad_input", Message: problem}
+	}
+	if label := strings.TrimSpace(in.Label); utf8.RuneCountInString(label) > adaptutil.MaxInputRunes {
+		return &tools.ToolError{Code: "bad_input", Message: "label is too long"}
+	}
+	return nil
+}
 
 func (t *acquireTool) Run(ctx context.Context, in AcquireInput, actor auth.AuthSession) (tools.ToolResult, error) {
 	lang := lingo.FromContext(ctx)
@@ -162,7 +201,7 @@ func buildAcquireItems(items []acquireItem, lang lingo.Lang) ([]map[string]any, 
 		case "album":
 			mbid := strings.TrimSpace(item.ReleaseMBID)
 			if mbid == "" {
-				return nil, fmt.Sprintf("items[%d].release_mbid is required for an album", i)
+				return nil, fmt.Sprintf("items[%d].release_mbid is required for an album; call soulbeet.search_music with kind=release to get the album's release_mbid", i)
 			}
 			entry["kind"] = "album"
 			entry["release_mbid"] = mbid
@@ -178,21 +217,55 @@ func buildAcquireItems(items []acquireItem, lang lingo.Lang) ([]map[string]any, 
 // acquirePrompt names the download count before the confirmation sheet runs.
 func acquirePrompt(ctx context.Context, raw json.RawMessage) string {
 	lang := lingo.FromContext(ctx)
-	count := 0
 	var in AcquireInput
-	if err := json.Unmarshal(raw, &in); err == nil {
-		count = len(in.Items)
-	}
-	switch count {
-	case 0:
+	if err := json.Unmarshal(raw, &in); err != nil {
 		return lingo.T(lang, "Queres pedir música ao Soulbeet?", "Should I ask Soulbeet for music?")
-	case 1:
-		return lingo.T(lang, "Queres que o Soulbeet descarregue 1 faixa?", "Should Soulbeet download 1 track?")
-	default:
-		return fmt.Sprintf(lingo.T(lang,
-			"Queres que o Soulbeet descarregue %d faixas?",
-			"Should Soulbeet download %d tracks?"), count)
 	}
+	albums, tracks := 0, 0
+	albumTitle := ""
+	for _, item := range in.Items {
+		if strings.EqualFold(strings.TrimSpace(item.Kind), "album") {
+			albums++
+			if albumTitle == "" {
+				albumTitle = strings.TrimSpace(item.Title)
+			}
+		} else {
+			tracks++
+		}
+	}
+	if albums == 0 && tracks == 0 {
+		return lingo.T(lang, "Queres pedir música ao Soulbeet?", "Should I ask Soulbeet for music?")
+	}
+	if albums == 1 && tracks == 0 && albumTitle != "" {
+		return fmt.Sprintf(lingo.T(lang,
+			"Queres que o Soulbeet descarregue o álbum «%s»?",
+			"Should Soulbeet download the album \"%s\"?"), albumTitle)
+	}
+	parts := make([]string, 0, 2)
+	if albums > 0 {
+		parts = append(parts, downloadCount(lang, albums, "álbum", "álbuns", "album", "albums"))
+	}
+	if tracks > 0 {
+		parts = append(parts, downloadCount(lang, tracks, "faixa", "faixas", "track", "tracks"))
+	}
+	summary := parts[0]
+	if len(parts) == 2 {
+		if lang == lingo.EN {
+			summary = parts[0] + " and " + parts[1]
+		} else {
+			summary = parts[0] + " e " + parts[1]
+		}
+	}
+	return fmt.Sprintf(lingo.T(lang,
+		"Queres que o Soulbeet descarregue %s?",
+		"Should Soulbeet download %s?"), summary)
+}
+
+func downloadCount(lang lingo.Lang, count int, ptOne, ptMany, enOne, enMany string) string {
+	if count == 1 {
+		return "1 " + lingo.T(lang, ptOne, enOne)
+	}
+	return fmt.Sprintf("%d %s", count, lingo.T(lang, ptMany, enMany))
 }
 
 // PlaylistCreateInput is the typed input for soulbeet.playlist.create.

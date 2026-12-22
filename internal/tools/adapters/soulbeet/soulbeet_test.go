@@ -58,7 +58,7 @@ func TestToolsAreRegisteredForTheOwnerOnly(t *testing.T) {
 	for _, spec := range specs {
 		names[spec.Name] = true
 	}
-	for _, want := range []string{soulbeet.StatusTool, soulbeet.SearchTool, soulbeet.PlaylistsTool} {
+	for _, want := range []string{soulbeet.StatusTool, soulbeet.SearchTool, soulbeet.PlaylistsTool, soulbeet.MusicSearchTool, soulbeet.ReleaseTool} {
 		if !names[want] {
 			t.Fatalf("owner specs = %v; want %s", names, want)
 		}
@@ -297,6 +297,76 @@ func TestOversizedDetailIsCompactedButStillCounted(t *testing.T) {
 	}
 	if len(result.Detail) > 2<<10 {
 		t.Fatalf("detail = %d bytes; want at most 2048", len(result.Detail))
+	}
+}
+
+func TestMusicSearchForwardsMetadataArgsAndKeepsMBIDs(t *testing.T) {
+	doc := `{"ok":true,"kind":"release","query":"Blue","releases":[{"id":"rel-id","release_mbid":"11111111-2222-3333-4444-555555555555","title":"Blue","artist":"Joni Mitchell","date":"1971-06-22","release_types":["Album","Digital Media"],"notes":"` + strings.Repeat("x", 2200) + `","drops":"not allowed"}],"left_out":[{"title":"x"}]}`
+	caller := &fakeCaller{doc: doc}
+	r := newRegistry(caller)
+	raw := json.RawMessage(`{"kind":"release","query":"Blue","artist":"Joni Mitchell","limit":5,"cursor":"next"}`)
+	result, err := r.Invoke(context.Background(), soulbeet.MusicSearchTool, raw, owner)
+	if err != nil {
+		t.Fatalf("invoke search_music: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("search_music error = %+v; want success", result.Error)
+	}
+	if caller.lastTool != "search_music" {
+		t.Fatalf("server tool = %q; want search_music", caller.lastTool)
+	}
+	if caller.lastArgs["kind"] != "release" || caller.lastArgs["query"] != "Blue" || caller.lastArgs["artist"] != "Joni Mitchell" || caller.lastArgs["limit"] != 5 || caller.lastArgs["cursor"] != "next" {
+		t.Fatalf("server args = %v; want the metadata search fields", caller.lastArgs)
+	}
+	if result.Spoken != "Encontrei 1 resultado na MusicBrainz para «Blue»." {
+		t.Fatalf("spoken = %q; want the result count", result.Spoken)
+	}
+	var compact struct {
+		Releases []map[string]any `json:"releases"`
+	}
+	if err := json.Unmarshal(result.Detail, &compact); err != nil {
+		t.Fatalf("detail is not valid JSON: %v (%s)", err, result.Detail)
+	}
+	if len(compact.Releases) != 1 {
+		t.Fatalf("releases = %v; want one compact release", compact.Releases)
+	}
+	release := compact.Releases[0]
+	if release["release_mbid"] != "11111111-2222-3333-4444-555555555555" || release["title"] != "Blue" {
+		t.Fatalf("release = %v; want title and release_mbid", release)
+	}
+	if _, ok := release["drops"]; ok {
+		t.Fatalf("release = %v; want unknown fields dropped", release)
+	}
+}
+
+func TestReleaseForwardsTheIDAndKeepsTrackRecordingMBIDs(t *testing.T) {
+	doc := `{"ok":true,"release":{"id":"rel-id","mbid":"11111111-2222-3333-4444-555555555555","title":"Blue","artist":"Joni Mitchell","notes":"` + strings.Repeat("x", 2200) + `"},"tracks":[{"position":1,"recording_mbid":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","title":"All I Want","artist":"Joni Mitchell","duration_s":213,"drops":"not allowed"}]}`
+	caller := &fakeCaller{doc: doc}
+	r := newRegistry(caller)
+	result, err := r.Invoke(context.Background(), soulbeet.ReleaseTool, json.RawMessage(`{"release_id":"11111111-2222-3333-4444-555555555555","limit":10}`), owner)
+	if err != nil {
+		t.Fatalf("invoke get_release: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("get_release error = %+v; want success", result.Error)
+	}
+	if caller.lastTool != "get_release" || caller.lastArgs["release_id"] != "11111111-2222-3333-4444-555555555555" || caller.lastArgs["limit"] != 10 {
+		t.Fatalf("server call = %q %v; want get_release with release_id and limit", caller.lastTool, caller.lastArgs)
+	}
+	if result.Spoken != "O álbum «Blue» tem 1 faixa." {
+		t.Fatalf("spoken = %q; want the singular track summary", result.Spoken)
+	}
+	var compact struct {
+		Tracks []map[string]any `json:"tracks"`
+	}
+	if err := json.Unmarshal(result.Detail, &compact); err != nil {
+		t.Fatalf("detail is not valid JSON: %v (%s)", err, result.Detail)
+	}
+	if len(compact.Tracks) != 1 || compact.Tracks[0]["recording_mbid"] != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" {
+		t.Fatalf("tracks = %v; want the recording MBID", compact.Tracks)
+	}
+	if _, ok := compact.Tracks[0]["drops"]; ok {
+		t.Fatalf("track = %v; want unknown fields dropped", compact.Tracks[0])
 	}
 }
 
