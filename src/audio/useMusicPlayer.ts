@@ -56,6 +56,14 @@ export interface MusicGainPrompt {
   target: number;
 }
 
+/** One track queued after the current one (album playback). */
+export interface MusicPlayQueueItem {
+  url: string;
+  label?: string;
+  title?: string;
+  artist?: string;
+}
+
 /** The `detail` object of a `music.play` tool result. */
 export interface MusicPlayDetail {
   kind?: string;
@@ -71,6 +79,11 @@ export interface MusicPlayDetail {
    * which is also what tells the strip whether a favourite star applies.
    */
   source?: { id?: string; label?: string };
+  /**
+   * Tracks to play after this one, in order. Present when a whole album was
+   * requested; each carries its own signed URL and advances on `ended`.
+   */
+  queue?: MusicPlayQueueItem[];
 }
 
 export interface UseMusicPlayerResult {
@@ -169,6 +182,33 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
       detail.source = sourceLabel ? { id, label: sourceLabel } : { id };
     }
   }
+  if (Array.isArray(record.queue)) {
+    const queue: MusicPlayQueueItem[] = [];
+    for (const entry of record.queue.slice(0, 500)) {
+      if (typeof entry !== "object" || entry === null) {
+        continue;
+      }
+      const item = entry as Record<string, unknown>;
+      const queuedUrl = typeof item.url === "string" ? item.url.trim() : "";
+      if (!queuedUrl) {
+        continue;
+      }
+      const queued: MusicPlayQueueItem = { url: queuedUrl };
+      if (typeof item.label === "string") {
+        queued.label = item.label;
+      }
+      if (typeof item.title === "string") {
+        queued.title = item.title;
+      }
+      if (typeof item.artist === "string") {
+        queued.artist = item.artist;
+      }
+      queue.push(queued);
+    }
+    if (queue.length > 0) {
+      detail.queue = queue;
+    }
+  }
   return detail;
 }
 
@@ -222,6 +262,10 @@ export function useMusicPlayer(
   const hasGainRef = useRef(false);
   /** Invalidates a late play() settlement after stop/new play/unmount. */
   const playEpochRef = useRef(0);
+  /** Remaining album tracks, shifted when the current track ends. */
+  const queueRef = useRef<MusicPlayQueueItem[]>([]);
+  /** Set after advanceQueue is defined; the audio `ended` listener reads it. */
+  const advanceQueueRef = useRef<() => void>(() => {});
 
   const currentGainRef = useRef(currentGain);
   currentGainRef.current = currentGain;
@@ -249,7 +293,7 @@ export function useMusicPlayer(
       return audioRef.current;
     }
     const audio = createAudioElement();
-    audio.addEventListener("ended", () => setStatus("idle"));
+    audio.addEventListener("ended", () => advanceQueueRef.current());
     audio.addEventListener("error", () => {
       // A cleared source (stop) is not an error the household should see.
       if (audio.getAttribute("src")) {
@@ -306,6 +350,24 @@ export function useMusicPlayer(
     },
     [getAudio]
   );
+
+  /**
+   * Advance to the next queued album track, or go idle when the queue is
+   * empty. The audio element's `ended` listener calls this through a ref.
+   */
+  const advanceQueue = useCallback(() => {
+    const next = queueRef.current.shift();
+    if (!next) {
+      setStatus("idle");
+      return;
+    }
+    setLabel(next.label?.trim() ?? "");
+    setArtist(next.artist?.trim() ?? "");
+    setKind("track");
+    setSourceId(null);
+    beginPlayback(next.url, currentGainRef.current);
+  }, [beginPlayback]);
+  advanceQueueRef.current = advanceQueue;
 
   const chooseGain = useCallback(
     (gain: number) => {
@@ -369,6 +431,7 @@ export function useMusicPlayer(
       setArtist(detail.artist?.trim() ?? "");
       setKind(detail.kind === "track" ? "track" : "stream");
       setSourceId(detail.source?.id?.trim() || null);
+      queueRef.current = detail.queue ? [...detail.queue] : [];
       setDefaultGain(nextDefault);
 
       // A server-supplied level is the member's own stored choice: adopt it
@@ -424,6 +487,7 @@ export function useMusicPlayer(
     playEpochRef.current += 1;
     pendingActionRef.current = null;
     pendingPlayRef.current = null;
+    queueRef.current = [];
     setGainPrompt(null);
     setStatus("idle");
     setLabel("");

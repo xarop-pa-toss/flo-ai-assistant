@@ -313,6 +313,14 @@ func (r chatResponse) completion() Completion {
 				Arguments: call.Function.Arguments,
 			})
 		}
+		// DeepSeek may leave its tool-call markup in the content instead of the
+		// structured field. Strip it from the text, and recover the calls when
+		// the provider did not parse them itself.
+		text, dsmlCalls := ExtractDSML(out.Text)
+		out.Text = text
+		if len(out.Calls) == 0 && len(dsmlCalls) > 0 {
+			out.Calls = dsmlCalls
+		}
 	}
 
 	out.Usage = Usage{

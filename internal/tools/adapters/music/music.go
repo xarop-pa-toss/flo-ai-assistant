@@ -146,6 +146,9 @@ type PlayInput struct {
 	// SongID plays one song of the household music server by the id a Soulbeet
 	// lookup returned. MCP song ids are Navidrome ids, so no search is needed.
 	SongID string `json:"song_id"`
+	// AlbumID plays every track of one household album in order, using the
+	// album id a Soulbeet lookup (soulbeet.album or search results) returned.
+	AlbumID string `json:"album_id"`
 	// Favourites plays a random station the member saved with
 	// music.favourite. It is a member-only behaviour even though play itself
 	// is guest-allowed.
@@ -195,6 +198,18 @@ type playDetail struct {
 	CurrentGain float64 `json:"currentGain"`
 	// Alternatives lists up to three other stations the query also matched.
 	Alternatives []alternative `json:"alternatives,omitempty"`
+	// Queue lists the tracks that follow this one when a whole album was asked
+	// for; the browser plays them in order without another model turn.
+	Queue []playQueueItem `json:"queue,omitempty"`
+}
+
+// playQueueItem is one track after the current one: the same signed proxy URL
+// shape a single remote track uses.
+type playQueueItem struct {
+	URL    string `json:"url"`
+	Label  string `json:"label"`
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
 }
 
 func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (tools.ToolResult, error) {
@@ -234,6 +249,10 @@ func (t *Play) Run(ctx context.Context, in PlayInput, actor auth.AuthSession) (t
 
 	if songID := strings.TrimSpace(in.SongID); songID != "" {
 		return t.playRemoteSong(ctx, lang, songID, actor, def, current), nil
+	}
+
+	if albumID := strings.TrimSpace(in.AlbumID); albumID != "" {
+		return t.playRemoteAlbum(ctx, lang, albumID, actor, def, current), nil
 	}
 
 	if sourceID := strings.TrimSpace(in.Source); sourceID != "" {
@@ -369,6 +388,90 @@ func (t *Play) playRemoteSong(ctx context.Context, lang lingo.Lang, songID strin
 			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now."))
 	}
 	return t.remoteTrackResult(lang, song, actor, def, current)
+}
+
+// playRemoteAlbum plays a whole album in order: the first track is the detail
+// and the rest travel in queue, each with its own signed URL so the browser
+// can advance without another model turn. It uses the owner's account only.
+func (t *Play) playRemoteAlbum(ctx context.Context, lang lingo.Lang, albumID string, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	if t.Remote == nil {
+		return adaptutil.Error(ToolPlay, "remote_unavailable", "no Subsonic account is configured",
+			lingo.T(lang, "A biblioteca de casa não está configurada.", "The household library isn't configured."))
+	}
+	if actor.Role != auth.RoleOwner {
+		return adaptutil.Error(ToolPlay, "guest_tool_denied", "the household library belongs to the owner",
+			lingo.T(lang, "A biblioteca de casa é privada. Entra com o teu PIN para a usar.", "The household library is private. Sign in with your PIN to use it."))
+	}
+	if utf8.RuneCountInString(albumID) > maxQueryRunes {
+		return adaptutil.BadInput(lang, ToolPlay, "album_id is too long")
+	}
+	albumCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	album, err := t.Remote.GetAlbum(albumCtx, albumID)
+	if err != nil {
+		if errors.Is(err, navidrome.ErrNotFound) {
+			return adaptutil.Error(ToolPlay, "not_found", fmt.Sprintf("the household library has no album %q", albumID),
+				lingo.T(lang, "A biblioteca de casa não tem esse álbum.", "The household library doesn't have that album."))
+		}
+		return adaptutil.Error(ToolPlay, "remote_error", "the household music server did not answer",
+			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now."))
+	}
+	return t.remoteAlbumResult(lang, album, actor, def, current)
+}
+
+func (t *Play) remoteAlbumResult(lang lingo.Lang, album navidrome.Album, actor auth.AuthSession, def, current float64) tools.ToolResult {
+	expiry := time.Now().Add(musiclib.AlbumTrackTokenTTL)
+	items := make([]playQueueItem, 0, len(album.Songs))
+	for _, song := range album.Songs {
+		if strings.TrimSpace(song.ID) == "" {
+			continue
+		}
+		trackID := musiclib.RemoteTrackID(song.ID)
+		token, err := musiclib.SignTrackToken(t.TokenKey, trackID, actor.UserID, actor.DeviceID, expiry)
+		if err != nil {
+			return adaptutil.Internal(lang, ToolPlay, "could not sign the track URL")
+		}
+		items = append(items, playQueueItem{
+			URL:    "/api/music/remote/" + trackID + "?t=" + token,
+			Label:  songLabel(song),
+			Title:  song.Title,
+			Artist: song.Artist,
+		})
+	}
+	if len(items) == 0 {
+		return adaptutil.Error(ToolPlay, "not_found", "the album has no tracks to play",
+			lingo.T(lang, "Esse álbum não tem faixas para tocar.", "That album has no tracks to play."))
+	}
+	name := strings.TrimSpace(album.Name)
+	if name == "" {
+		name = strings.TrimSpace(album.Songs[0].Album)
+	}
+	if name == "" {
+		name = items[0].Title
+	}
+	spoken := lingo.T(lang,
+		"A tocar o álbum «"+name+"» — "+countPT(len(items))+" faixas.",
+		"Playing the album \""+name+"\" — "+countEN(len(items))+" tracks.")
+	first := items[0]
+	return adaptutil.Result(ToolPlay, spoken, playDetail{
+		Kind:        "track",
+		URL:         first.URL,
+		Label:       first.Label,
+		Title:       first.Title,
+		Artist:      first.Artist,
+		DefaultGain: def,
+		CurrentGain: current,
+		Queue:       items[1:],
+	})
+}
+
+// songLabel is the display form of a remote track: title, then artist when known.
+func songLabel(song navidrome.Song) string {
+	label := song.Title
+	if song.Artist != "" {
+		label = song.Title + " — " + song.Artist
+	}
+	return label
 }
 
 // playRemoteSource handles the explicit {"source":"navidrome"} request. The
@@ -583,10 +686,7 @@ func remoteChoiceLabels(songs []navidrome.Song) []string {
 // browser still plays audio.src without headers; the token proves the song,
 // user, and device.
 func (t *Play) remoteTrackResult(lang lingo.Lang, song navidrome.Song, actor auth.AuthSession, def, current float64) tools.ToolResult {
-	label := song.Title
-	if song.Artist != "" {
-		label = song.Title + " — " + song.Artist
-	}
+	label := songLabel(song)
 	spoken := lingo.T(lang, "A tocar "+label+".", "Playing "+label+".")
 	trackID := musiclib.RemoteTrackID(song.ID)
 	token, err := musiclib.SignTrackToken(t.TokenKey, trackID, actor.UserID, actor.DeviceID, time.Now().Add(musiclib.TrackTokenTTL))
@@ -747,7 +847,7 @@ func Register(r *tools.Registry, cfg Config) {
 	play := &Play{Sources: cfg.Sources, Catalogue: cfg.Catalogue, DefaultGain: cfg.DefaultGain, Store: cfg.Store, TokenKey: musiclib.TrackTokenKey(cfg.DataKey), Remote: cfg.Remote, Soulbeet: cfg.Soulbeet}
 	tools.Register(r, play, tools.Spec{
 		Name:         ToolPlay,
-		Description:  "Play music now. For a song, artist, genre or mood request, call this directly with query: it searches the household library first when available, then configured stations. Use song_id only when a song id was already returned, or an exact station source id when asked for that station. Set favourites for a random saved station. Never call soulbeet.search first just to play a free-text request.",
+		Description:  "Play music now. For a song, artist, genre or mood request, call this directly with query: it searches the household library first when available, then configured stations. Use song_id only when a song id was already returned, album_id for a whole album from soulbeet.album (every track plays in order), or an exact station source id when asked for that station. Set favourites for a random saved station. Never call soulbeet.search first just to play a free-text request.",
 		GuestAllowed: true,
 		Schema: map[string]any{
 			"type": "object",
@@ -756,6 +856,7 @@ func Register(r *tools.Registry, cfg Config) {
 				"query":      map[string]any{"type": "string", "description": "Song title, artist, station name, genre, or mood. Searches the household library and stations directly."},
 				"favourites": map[string]any{"type": "boolean", "description": "Play a random station the signed-in member saved; members only."},
 				"song_id":    map[string]any{"type": "string", "description": "Exact song id from a household library lookup; plays that song without searching."},
+				"album_id":   map[string]any{"type": "string", "description": "Exact album id from a household library lookup (soulbeet.album); plays every track of the album in order."},
 			},
 		},
 	})

@@ -15,6 +15,11 @@ const (
 	// starts the stream within seconds of music.play, so five minutes is
 	// generous without leaving a replayable private URL in history.
 	TrackTokenTTL = 5 * time.Minute
+	// AlbumTrackTokenTTL bounds the signed URLs of an album queue. Later
+	// tracks start many minutes after music.play, so the album URLs need a
+	// longer life; they are still bound to one track, member and device, and
+	// tool details are never restored from history.
+	AlbumTrackTokenTTL = 2 * time.Hour
 	// trackTokenLabel separates the playlist signing key from the other
 	// FLO_DATA_KEY uses (credential encryption) so one key never serves two
 	// cryptographic purposes.

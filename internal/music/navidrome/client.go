@@ -44,6 +44,15 @@ type Song struct {
 	Duration int    `json:"duration"`
 }
 
+// Album is the subset of a Subsonic album Flo plays: its songs in the server's
+// track order, so a whole album can be queued in one lookup.
+type Album struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Artist string `json:"artist"`
+	Songs  []Song `json:"song"`
+}
+
 // Client calls the Subsonic API with per-request salt and token. It is safe
 // for concurrent use.
 type Client struct {
@@ -156,6 +165,41 @@ func (c *Client) GetSong(ctx context.Context, id string) (Song, error) {
 		return Song{}, fmt.Errorf("%w: song %q", ErrNotFound, id)
 	}
 	return *envelope.Response.Song, nil
+}
+
+// GetAlbum returns one album with its songs in track order, so music.play can
+// queue a whole album from the id a Soulbeet lookup returned.
+func (c *Client) GetAlbum(ctx context.Context, id string) (Album, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Album{}, errors.New("navidrome: the album id is empty")
+	}
+	values := c.authValues()
+	values.Set("id", id)
+	body, err := c.get(ctx, "/getAlbum", values, "")
+	if err != nil {
+		return Album{}, err
+	}
+	var envelope struct {
+		Response struct {
+			Status string `json:"status"`
+			Error  *code  `json:"error"`
+			Album  *Album `json:"album"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return Album{}, fmt.Errorf("navidrome: undecodable album response: %w", err)
+	}
+	if failure := envelope.Response.Error; failure != nil && failure.Code == 70 {
+		return Album{}, fmt.Errorf("%w: album %q", ErrNotFound, id)
+	}
+	if err := envelopeError(envelope.Response.Status, envelope.Response.Error); err != nil {
+		return Album{}, err
+	}
+	if envelope.Response.Album == nil {
+		return Album{}, fmt.Errorf("%w: album %q", ErrNotFound, id)
+	}
+	return *envelope.Response.Album, nil
 }
 
 // Stream opens the upstream byte stream for one song, forwarding the Range

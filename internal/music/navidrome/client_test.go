@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -105,5 +106,38 @@ func TestStreamRefusesAnEmptyID(t *testing.T) {
 	client := newClient(t, "https://music.home/rest")
 	if _, err := client.Stream(context.Background(), "  ", ""); err == nil {
 		t.Fatal("Stream with an empty id = nil error; want a refusal")
+	}
+}
+
+func TestGetAlbumDecodesSongsInOrder(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/getAlbum" || r.URL.Query().Get("id") != "4ReYICbLpetFsgHPymqOlL" {
+			t.Fatalf("request = %s?id=%s; want the album lookup", r.URL.Path, r.URL.Query().Get("id"))
+		}
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","album":{"id":"4ReYICbLpetFsgHPymqOlL","name":"Static Traveller","artist":"C-Mon & Kypski","song":[{"id":"t1","title":"Intro","artist":"C-Mon & Kypski","album":"Static Traveller","duration":90},{"id":"t2","title":"Shalom","artist":"C-Mon & Kypski","album":"Static Traveller","duration":200}]}}}`))
+	}))
+	defer server.Close()
+
+	album, err := newClient(t, server.URL+"/rest").GetAlbum(context.Background(), "4ReYICbLpetFsgHPymqOlL")
+	if err != nil {
+		t.Fatalf("get album: %v", err)
+	}
+	if album.Name != "Static Traveller" || album.Artist != "C-Mon & Kypski" {
+		t.Fatalf("album = %+v; want the decoded metadata", album)
+	}
+	if len(album.Songs) != 2 || album.Songs[0].ID != "t1" || album.Songs[1].ID != "t2" {
+		t.Fatalf("songs = %+v; want both tracks in order", album.Songs)
+	}
+}
+
+func TestGetAlbumMapsANotFoundCodeToErrNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Album not found"}}}`))
+	}))
+	defer server.Close()
+
+	_, err := newClient(t, server.URL+"/rest").GetAlbum(context.Background(), "missing")
+	if !errors.Is(err, navidrome.ErrNotFound) {
+		t.Fatalf("get album error = %v; want ErrNotFound", err)
 	}
 }
