@@ -513,7 +513,15 @@ func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, query string, ac
 		switch {
 		case err == nil:
 			// A usable grant owns the search: no fallback when it finds
-			// nothing, so a linked catalogue is not silently bypassed.
+			// nothing, so a linked catalogue is not silently bypassed. A
+			// mistyped artist is retried once against the household index.
+			if len(found) == 0 {
+				if corrected, ok := t.correctedArtistQuery(ctx, query); ok {
+					if retried, retryErr := t.searchSoulbeet(ctx, corrected, actor); retryErr == nil {
+						found = retried
+					}
+				}
+			}
 			return t.finishRemoteSearch(lang, found, actor, def, current)
 		case errors.Is(err, errSoulbeetUnusable):
 			// No usable grant: the owner's Navidrome account still answers.
@@ -530,7 +538,34 @@ func (t *Play) playRemote(ctx context.Context, lang lingo.Lang, query string, ac
 		return adaptutil.Error(ToolPlay, "remote_error", "the household music server did not answer",
 			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now.")), true
 	}
+	if len(songs) == 0 {
+		if corrected, ok := t.correctedArtistQuery(ctx, query); ok {
+			retryCtx, retryCancel := context.WithTimeout(ctx, 10*time.Second)
+			retried, retryErr := t.Remote.Search(retryCtx, corrected, remoteSearchLimit)
+			retryCancel()
+			if retryErr == nil {
+				songs = retried
+			}
+		}
+	}
 	return t.finishRemoteSearch(lang, songs, actor, def, current)
+}
+
+// correctedArtistQuery asks the household library which artist a mistyped
+// search probably meant. It is only a hint for a retry: the caller keeps the
+// original query when no household artist is close enough.
+func (t *Play) correctedArtistQuery(ctx context.Context, query string) (string, bool) {
+	if t.Remote == nil {
+		return query, false
+	}
+	corrected, ok := t.Remote.CorrectArtist(ctx, query)
+	if !ok || strings.TrimSpace(corrected) == "" {
+		return query, false
+	}
+	if strings.EqualFold(strings.TrimSpace(corrected), strings.TrimSpace(query)) {
+		return query, false
+	}
+	return corrected, true
 }
 
 func (t *Play) finishRemoteSearch(lang lingo.Lang, songs []navidrome.Song, actor auth.AuthSession, def, current float64) (tools.ToolResult, bool) {
@@ -902,6 +937,13 @@ func (t *Queue) searchSongs(ctx context.Context, lang lingo.Lang, query string, 
 		found, err := p.searchSoulbeet(ctx, query, actor)
 		switch {
 		case err == nil:
+			if len(found) == 0 {
+				if corrected, ok := p.correctedArtistQuery(ctx, query); ok {
+					if retried, retryErr := p.searchSoulbeet(ctx, corrected, actor); retryErr == nil {
+						found = retried
+					}
+				}
+			}
 			return found, nil
 		case errors.Is(err, errSoulbeetUnusable):
 		default:
@@ -917,6 +959,16 @@ func (t *Queue) searchSongs(ctx context.Context, lang lingo.Lang, query string, 
 		result := adaptutil.Error(ToolQueue, "remote_error", "the household music server did not answer",
 			lingo.T(lang, "A biblioteca de casa não respondeu agora.", "The household library didn't answer just now."))
 		return nil, &result
+	}
+	if len(songs) == 0 {
+		if corrected, ok := p.correctedArtistQuery(ctx, query); ok {
+			retryCtx, retryCancel := context.WithTimeout(ctx, 10*time.Second)
+			retried, retryErr := t.Remote.Search(retryCtx, corrected, remoteSearchLimit)
+			retryCancel()
+			if retryErr == nil {
+				songs = retried
+			}
+		}
 	}
 	return songs, nil
 }

@@ -40,8 +40,24 @@ func (f *fakeCaller) Call(_ context.Context, userID, tool string, args map[strin
 
 func newRegistry(caller soulbeet.Caller) *tools.Registry {
 	r := tools.NewRegistry()
-	soulbeet.Register(r, caller)
+	soulbeet.Register(r, caller, nil)
 	return r
+}
+
+func newRegistryWithCorrector(caller soulbeet.Caller, corrector soulbeet.ArtistCorrector) *tools.Registry {
+	r := tools.NewRegistry()
+	soulbeet.Register(r, caller, corrector)
+	return r
+}
+
+// fixedCorrector answers every query with one canned artist spelling.
+type fixedCorrector struct {
+	corrected string
+	ok        bool
+}
+
+func (f fixedCorrector) CorrectArtist(context.Context, string) (string, bool) {
+	return f.corrected, f.ok
 }
 
 func TestRegisterSkipsWithoutACaller(t *testing.T) {
@@ -378,5 +394,72 @@ func TestFailedDocumentWithoutACodeFallsBackToTheAdapterCode(t *testing.T) {
 	}
 	if result.Error == nil || result.Error.Code != "soulbeet_tool_error" {
 		t.Fatalf("error = %+v; want the adapter fallback code", result.Error)
+	}
+}
+
+// sequencedCaller records every query and answers only the canonical one.
+type sequencedCaller struct {
+	queries []string
+}
+
+func (s *sequencedCaller) Call(_ context.Context, _ string, tool string, args map[string]any) (json.RawMessage, error) {
+	query, _ := args["query"].(string)
+	if artist, ok := args["artist"].(string); ok {
+		query = artist
+	}
+	s.queries = append(s.queries, tool+":"+query)
+	if query == "C-Mon & Kypski" {
+		if tool == "search_music" {
+			return json.RawMessage(`{"ok":true,"artists":[{"name":"C-Mon & Kypski"}]}`), nil
+		}
+		return json.RawMessage(`{"ok":true,"songs":[{"id":"s1","title":"Shalom","artist":"C-Mon & Kypski"}]}`), nil
+	}
+	if tool == "search_music" {
+		return json.RawMessage(`{"ok":true,"artists":[]}`), nil
+	}
+	return json.RawMessage(`{"ok":true,"songs":[]}`), nil
+}
+
+func TestSearchRetriesWithTheCorrectedArtist(t *testing.T) {
+	caller := &sequencedCaller{}
+	r := newRegistryWithCorrector(caller, fixedCorrector{corrected: "C-Mon & Kypski", ok: true})
+	result, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"C'Mon & Kipsky"}`), owner)
+	if err != nil {
+		t.Fatalf("invoke search: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("search error = %+v; want success", result.Error)
+	}
+	if result.Spoken != "Encontrei 1 resultado para «C'Mon & Kipsky»." {
+		t.Fatalf("spoken = %q; want the corrected result summary", result.Spoken)
+	}
+	if len(caller.queries) != 2 || caller.queries[0] != "search_library:C'Mon & Kipsky" || caller.queries[1] != "search_library:C-Mon & Kypski" {
+		t.Fatalf("calls = %v; want the spoken query then the corrected one", caller.queries)
+	}
+}
+
+func TestSearchMusicRetriesWithTheCorrectedArtist(t *testing.T) {
+	caller := &sequencedCaller{}
+	r := newRegistryWithCorrector(caller, fixedCorrector{corrected: "C-Mon & Kypski", ok: true})
+	result, err := r.Invoke(context.Background(), soulbeet.MusicSearchTool, json.RawMessage(`{"kind":"artist","artist":"C'Mon & Kipsky"}`), owner)
+	if err != nil {
+		t.Fatalf("invoke search_music: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("search_music error = %+v; want success", result.Error)
+	}
+	if len(caller.queries) != 2 || caller.queries[0] != "search_music:C'Mon & Kipsky" || caller.queries[1] != "search_music:C-Mon & Kypski" {
+		t.Fatalf("calls = %v; want a corrected retry on search_music", caller.queries)
+	}
+}
+
+func TestSearchWithoutCorrectionDoesNotRetry(t *testing.T) {
+	caller := &sequencedCaller{}
+	r := newRegistry(caller)
+	if _, err := r.Invoke(context.Background(), soulbeet.SearchTool, json.RawMessage(`{"query":"C'Mon & Kipsky"}`), owner); err != nil {
+		t.Fatalf("invoke search: %v", err)
+	}
+	if len(caller.queries) != 1 {
+		t.Fatalf("calls = %v; want no retry without a corrector", caller.queries)
 	}
 }

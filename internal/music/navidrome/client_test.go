@@ -141,3 +141,55 @@ func TestGetAlbumMapsANotFoundCodeToErrNotFound(t *testing.T) {
 		t.Fatalf("get album error = %v; want ErrNotFound", err)
 	}
 }
+
+func TestArtistsParsesTheIndexAndCachesIt(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/getArtists" {
+			t.Errorf("path = %q; want /getArtists", r.URL.Path)
+		}
+		calls++
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","artists":{"index":[
+			{"name":"C","artist":[{"name":"C-Mon & Kypski"},{"name":" "}]},
+			{"name":"Z","artist":[{"name":"Zé Roberto"}]}
+		]}}}`))
+	}))
+	defer server.Close()
+	client := newClient(t, server.URL)
+
+	first, err := client.Artists(context.Background())
+	if err != nil {
+		t.Fatalf("artists: %v", err)
+	}
+	if len(first) != 2 || first[0] != "C-Mon & Kypski" || first[1] != "Zé Roberto" {
+		t.Fatalf("artists = %v; want the two named artists", first)
+	}
+	if _, err := client.Artists(context.Background()); err != nil {
+		t.Fatalf("second artists: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("getArtists calls = %d; want the index cached", calls)
+	}
+}
+
+func TestCorrectArtistRewritesTypoAndRefreshFailureKeepsCache(t *testing.T) {
+	fail := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","artists":{"index":[{"name":"C","artist":[{"name":"C-Mon & Kypski"}]}]}}}`))
+	}))
+	defer server.Close()
+	client := newClient(t, server.URL)
+
+	corrected, ok := client.CorrectArtist(context.Background(), "C'Mon & Kipsky")
+	if !ok || corrected != "C-Mon & Kypski" {
+		t.Fatalf("CorrectArtist = %q, %v; want the household spelling", corrected, ok)
+	}
+	fail = true
+	if _, err := client.Artists(context.Background()); err != nil {
+		t.Fatalf("stale cache should survive a failed refresh: %v", err)
+	}
+}

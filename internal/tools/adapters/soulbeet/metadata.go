@@ -20,8 +20,8 @@ const (
 
 // registerMetadataReads adds the MusicBrainz reads needed to turn a missing
 // album or track into the exact MBID references ensure_in_library expects.
-func registerMetadataReads(r *tools.Registry, caller Caller) {
-	search := &musicSearchTool{caller: caller}
+func registerMetadataReads(r *tools.Registry, caller Caller, corrector ArtistCorrector) {
+	search := &musicSearchTool{caller: caller, corrector: corrector}
 	tools.Register(r, search, tools.Spec{
 		Name:        MusicSearchTool,
 		Description: "Search MusicBrainz for releases (albums), recordings (tracks) or artists before downloading. Use kind=release with query and artist (or kind=recording) to find the release_mbid or recording_mbid needed by soulbeet.acquire. Reads metadata only; it does not search the household library.",
@@ -70,7 +70,10 @@ type MusicSearchInput struct {
 	Cursor     string `json:"cursor"`
 }
 
-type musicSearchTool struct{ caller Caller }
+type musicSearchTool struct {
+	caller    Caller
+	corrector ArtistCorrector
+}
 
 func (*musicSearchTool) Name() string { return MusicSearchTool }
 
@@ -102,9 +105,20 @@ func (t *musicSearchTool) Run(ctx context.Context, in MusicSearchInput, actor au
 	if mbid := strings.TrimSpace(in.ArtistMBID); mbid != "" {
 		args["artist_mbid"] = mbid
 	}
-	return run(ctx, t.caller, MusicSearchTool, "search_music", args, actor, func(lang lingo.Lang, doc map[string]any) string {
+	queryKey := "query"
+	if _, ok := args["artist"]; ok {
+		queryKey = "artist"
+	}
+	return runCorrected(ctx, t.caller, t.corrector, MusicSearchTool, "search_music", args, actor, func(lang lingo.Lang, doc map[string]any) string {
 		query, _ := args["query"].(string)
 		return speakMusicSearch(lang, kind, query, doc)
+	}, queryKey, func(doc map[string]any) bool {
+		for _, key := range []string{"releases", "recordings", "artists"} {
+			if items, ok := doc[key].([]any); ok && len(items) > 0 {
+				return false
+			}
+		}
+		return true
 	})
 }
 

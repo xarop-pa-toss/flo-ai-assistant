@@ -31,8 +31,16 @@ type Caller interface {
 	Call(ctx context.Context, userID, tool string, args map[string]any) (json.RawMessage, error)
 }
 
-// Register adds the read-only Soulbeet tools for the owner.
-func Register(r *tools.Registry, caller Caller) {
+// ArtistCorrector supplies the household artist spelling for a mistyped
+// search. A nil corrector leaves queries untouched.
+type ArtistCorrector interface {
+	CorrectArtist(ctx context.Context, query string) (string, bool)
+}
+
+// Register adds the read-only Soulbeet tools for the owner. corrector may be
+// nil; when set, an empty library or metadata search is retried once with the
+// household artist spelling before reporting nothing found.
+func Register(r *tools.Registry, caller Caller, corrector ArtistCorrector) {
 	if r == nil || caller == nil {
 		return
 	}
@@ -43,7 +51,7 @@ func Register(r *tools.Registry, caller Caller) {
 		OwnerOnly:   true,
 		Schema:      map[string]any{"type": "object", "properties": map[string]any{}},
 	})
-	search := &searchTool{caller: caller}
+	search := &searchTool{caller: caller, corrector: corrector}
 	tools.Register(r, search, tools.Spec{
 		Name:        SearchTool,
 		Description: "Search the household music library for songs, albums or artists. Read-only catalogue lookup for browsing or playlist work; to play a song from a free-text request, call music.play directly instead.",
@@ -58,7 +66,7 @@ func Register(r *tools.Registry, caller Caller) {
 			},
 		},
 	})
-	registerMetadataReads(r, caller)
+	registerMetadataReads(r, caller, corrector)
 	registerLibraryReads(r, caller)
 	playlists := &playlistsTool{caller: caller}
 	tools.Register(r, playlists, tools.Spec{
@@ -83,7 +91,10 @@ func (t *statusTool) Run(ctx context.Context, _ struct{}, actor auth.AuthSession
 	return run(ctx, t.caller, StatusTool, "get_status", map[string]any{}, actor, speakStatus)
 }
 
-type searchTool struct{ caller Caller }
+type searchTool struct {
+	caller    Caller
+	corrector ArtistCorrector
+}
 
 func (*searchTool) Name() string { return SearchTool }
 
@@ -112,8 +123,11 @@ func (t *searchTool) Run(ctx context.Context, in SearchInput, actor auth.AuthSes
 	if in.Limit > 0 {
 		args["limit"] = in.Limit
 	}
-	return run(ctx, t.caller, SearchTool, "search_library", args, actor, func(lang lingo.Lang, doc map[string]any) string {
+	return runCorrected(ctx, t.caller, t.corrector, SearchTool, "search_library", args, actor, func(lang lingo.Lang, doc map[string]any) string {
 		return speakSearch(lang, query, kind, doc)
+	}, "query", func(doc map[string]any) bool {
+		items, _ := doc[kind].([]any)
+		return len(items) == 0
 	})
 }
 
@@ -139,15 +153,47 @@ func (t *playlistsTool) Run(ctx context.Context, in PlaylistsInput, actor auth.A
 // server's fields for the UI, while ok:true is a normal result.
 func run(ctx context.Context, caller Caller, tool, serverTool string, args map[string]any, actor auth.AuthSession,
 	spoken func(lingo.Lang, map[string]any) string) (tools.ToolResult, error) {
+	result, _, err := runDocument(ctx, caller, tool, serverTool, args, actor, spoken)
+	return result, err
+}
+
+// runCorrected retries a lookup once with the household artist spelling when
+// the first answer was a successful empty document. A failed call, or a
+// correction that changes nothing, is returned untouched.
+func runCorrected(ctx context.Context, caller Caller, corrector ArtistCorrector, tool, serverTool string, args map[string]any, actor auth.AuthSession,
+	spoken func(lingo.Lang, map[string]any) string, queryKey string, isEmpty func(map[string]any) bool) (tools.ToolResult, error) {
+	result, doc, err := runDocument(ctx, caller, tool, serverTool, args, actor, spoken)
+	if err != nil || doc == nil || corrector == nil || !isEmpty(doc) {
+		return result, err
+	}
+	query, _ := args[queryKey].(string)
+	corrected, ok := corrector.CorrectArtist(ctx, query)
+	if !ok || strings.EqualFold(strings.TrimSpace(corrected), strings.TrimSpace(query)) {
+		return result, nil
+	}
+	retryArgs := make(map[string]any, len(args))
+	for key, value := range args {
+		retryArgs[key] = value
+	}
+	retryArgs[queryKey] = corrected
+	retryResult, _, retryErr := runDocument(ctx, caller, tool, serverTool, retryArgs, actor, spoken)
+	if retryErr != nil || retryResult.Error != nil {
+		return result, nil
+	}
+	return retryResult, nil
+}
+
+func runDocument(ctx context.Context, caller Caller, tool, serverTool string, args map[string]any, actor auth.AuthSession,
+	spoken func(lingo.Lang, map[string]any) string) (tools.ToolResult, map[string]any, error) {
 	lang := lingo.FromContext(ctx)
 	raw, err := caller.Call(ctx, actor.UserID, serverTool, args)
 	if err != nil {
-		return failure(lang, tool, err), nil
+		return failure(lang, tool, err), nil, nil
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return adaptutil.Error(tool, "soulbeet_invalid_response", "the server returned an unreadable document",
-			lingo.T(lang, "O servidor de música respondeu de forma estranha.", "The music server answered oddly.")), nil
+			lingo.T(lang, "O servidor de música respondeu de forma estranha.", "The music server answered oddly.")), nil, nil
 	}
 	if ok, present := doc["ok"].(bool); present && !ok {
 		message := serverFailureMessage(doc)
@@ -156,9 +202,9 @@ func run(ctx context.Context, caller Caller, tool, serverTool string, args map[s
 			Spoken: lingo.T(lang, "O Soulbeet não conseguiu fazer isso.", "Soulbeet could not do that."),
 			Detail: detailFor(tool, args, raw, doc),
 			Error:  &tools.ToolError{Code: serverFailureCode(doc), Message: message},
-		}, nil
+		}, nil, nil
 	}
-	return tools.ToolResult{Tool: tool, Spoken: spoken(lang, doc), Detail: detailFor(tool, args, raw, doc)}, nil
+	return tools.ToolResult{Tool: tool, Spoken: spoken(lang, doc), Detail: detailFor(tool, args, raw, doc)}, doc, nil
 }
 
 // serverFailureCode keeps Soulbeet's own error code when it sent one, so the

@@ -93,5 +93,9 @@ func registerAll(r *tools.Registry, cfg Config, st *store.Store) {
 	search.Register(r, searchTool)
 	maps.Register(r, mapsTool)
 	images.Register(r, imageTool)
-	soulbeet.Register(r, cfg.Soulbeet)
+	var artistCorrector soulbeet.ArtistCorrector
+	if cfg.Navidrome != nil {
+		artistCorrector = cfg.Navidrome
+	}
+	soulbeet.Register(r, cfg.Soulbeet, artistCorrector)
 }

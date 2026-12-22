@@ -16,6 +16,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/xarop-pa-toss/flo-ai-assistant/internal/music/artistmatch"
 )
 
 const (
@@ -25,6 +29,9 @@ const (
 	clientName = "Flo"
 	// maxSearchLimit bounds songCount so one call cannot flood the model.
 	maxSearchLimit = 100
+	// artistsTTL keeps the artist index warm: it is scanned on every missed
+	// search and a music household changes it rarely.
+	artistsTTL = 10 * time.Minute
 )
 
 // Config carries the Subsonic endpoint and the owner's account. All three
@@ -61,6 +68,10 @@ type Client struct {
 	password string
 	http     *http.Client
 	salt     func() string
+
+	artistsMu sync.Mutex
+	artists   []string
+	artistsAt time.Time
 }
 
 // New validates the configuration and returns a client. Missing credentials
@@ -126,6 +137,84 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]Song, e
 		return nil, err
 	}
 	return envelope.Response.SearchResult3.Songs, nil
+}
+
+// Artists returns the names of every artist in the household library. The
+// list is cached for a few minutes; a failed refresh falls back to the last
+// good list so a search correction still works while the server hiccups.
+func (c *Client) Artists(ctx context.Context) ([]string, error) {
+	c.artistsMu.Lock()
+	defer c.artistsMu.Unlock()
+	if len(c.artists) > 0 && time.Since(c.artistsAt) < artistsTTL {
+		return c.artists, nil
+	}
+	return c.refreshArtistsLocked(ctx)
+}
+
+// CorrectArtist rewrites a mistyped artist search to the household artist it
+// most likely meant, refreshing the stale index once before giving up.
+func (c *Client) CorrectArtist(ctx context.Context, query string) (string, bool) {
+	artists, err := c.Artists(ctx)
+	if err == nil {
+		if corrected, ok := artistmatch.Correct(query, artists); ok {
+			return corrected, true
+		}
+	}
+	c.artistsMu.Lock()
+	defer c.artistsMu.Unlock()
+	fresh, refreshErr := c.refreshArtistsLocked(ctx)
+	if refreshErr != nil || len(fresh) == 0 {
+		return query, false
+	}
+	return artistmatch.Correct(query, fresh)
+}
+
+func (c *Client) refreshArtistsLocked(ctx context.Context) ([]string, error) {
+	values := c.authValues()
+	body, err := c.get(ctx, "/getArtists", values, "")
+	if err != nil {
+		if len(c.artists) > 0 {
+			return c.artists, nil
+		}
+		return nil, err
+	}
+	var envelope struct {
+		Response struct {
+			Status  string `json:"status"`
+			Error   *code  `json:"error"`
+			Artists struct {
+				Index []struct {
+					Artists []struct {
+						Name string `json:"name"`
+					} `json:"artist"`
+				} `json:"index"`
+			} `json:"artists"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		if len(c.artists) > 0 {
+			return c.artists, nil
+		}
+		return nil, fmt.Errorf("navidrome: undecodable artists response: %w", err)
+	}
+	if err := envelopeError(envelope.Response.Status, envelope.Response.Error); err != nil {
+		if len(c.artists) > 0 {
+			return c.artists, nil
+		}
+		return nil, err
+	}
+	artists := make([]string, 0, 64)
+	for _, index := range envelope.Response.Artists.Index {
+		for _, artist := range index.Artists {
+			name := strings.TrimSpace(artist.Name)
+			if name != "" {
+				artists = append(artists, name)
+			}
+		}
+	}
+	c.artists = artists
+	c.artistsAt = time.Now()
+	return artists, nil
 }
 
 // ErrNotFound says the server answered the request but has no such song. It

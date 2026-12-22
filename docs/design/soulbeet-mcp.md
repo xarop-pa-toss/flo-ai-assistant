@@ -230,3 +230,16 @@ a readable error, not a hung turn.
 3. Decide the Navidrome account Flo streams as (owner account) and whether Flo
    talks to Navidrome directly or through Soulbeet's proxy. The proxy is the
    default because it needs no second ingress.
+
+## Fuzzy artist correction
+
+When a library search returns nothing (`soulbeet.search`,
+`soulbeet.search_music`) or a playback lookup finds no song (`music.play`,
+`music.queue`), Flo asks the household library's artist index (`getArtists`)
+whether the query contains a mistyped artist name. The comparison is a pure
+token-level fuzzy match (`internal/music/artistmatch`, accent-folded,
+Levenshtein-scored, connector words ignored) so it is testable and needs no
+model call. If a household artist scores high enough, the search is retried
+once with the canonical spelling while words outside the artist name (album
+or track titles) stay untouched. Only the artist spelling is rewritten; the
+correction is never spoken as a separate step.
