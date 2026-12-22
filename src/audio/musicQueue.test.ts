@@ -51,3 +51,56 @@ describe("readMusicPlayDetail queue", () => {
     expect(detail?.url).toBe("/api/music/remote/t1?t=a");
   });
 });
+
+import { tracksFromDetail, upcomingFromTracks } from "./useMusicPlayer";
+
+describe("tracksFromDetail", () => {
+  it("makes the current track the head and album tracks plain tracks after it", () => {
+    const tracks = tracksFromDetail({
+      kind: "track",
+      url: "/api/music/remote/t1?t=a",
+      label: "Intro — C-Mon & Kypski",
+      title: "Intro",
+      artist: "C-Mon & Kypski",
+      source: { id: "radio-pt-x" },
+      queue: [
+        { url: "/api/music/remote/t2?t=b", label: "Shalom — C-Mon & Kypski", title: "Shalom", artist: "C-Mon & Kypski" },
+      ],
+    });
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0].kind).toBe("track");
+    expect(tracks[0].sourceId).toBe("radio-pt-x");
+    expect(tracks[1].kind).toBe("track");
+    expect(tracks[1].sourceId).toBeNull();
+    expect(tracks[1].label).toBe("Shalom — C-Mon & Kypski");
+  });
+
+  it("treats a station or non-track detail as a stream with no queue", () => {
+    const tracks = tracksFromDetail({ url: "/api/music/stream/x", kind: "stream", source: { id: "somafm-groovesalad" } });
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0].kind).toBe("stream");
+    expect(tracks[0].sourceId).toBe("somafm-groovesalad");
+  });
+
+  it("drops queued entries with an empty url", () => {
+    const tracks = tracksFromDetail({
+      url: "/api/music/remote/t1?t=a",
+      queue: [{ url: "   " }, { url: "/api/music/remote/t2?t=b" }],
+    });
+    expect(tracks).toHaveLength(2);
+    expect(tracks[1].url).toBe("/api/music/remote/t2?t=b");
+  });
+});
+
+describe("upcomingFromTracks", () => {
+  const tracks = tracksFromDetail({
+    url: "/t1",
+    queue: [{ url: "/t2", label: "B" }, { url: "/t3", label: "C" }],
+  });
+
+  it("lists only the tracks after the current index", () => {
+    expect(upcomingFromTracks(tracks, 0).map((item) => item.url)).toEqual(["/t2", "/t3"]);
+    expect(upcomingFromTracks(tracks, 1).map((item) => item.url)).toEqual(["/t3"]);
+    expect(upcomingFromTracks(tracks, 2)).toEqual([]);
+  });
+});

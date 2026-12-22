@@ -95,6 +95,20 @@ export interface UseMusicPlayerResult {
   kind: "track" | "stream" | null;
   /** Configured stream id of what plays, or null for a remote library track. */
   sourceId: string | null;
+  /** True while the current track is paused by the household. */
+  paused: boolean;
+  /** Seconds into the current track; 0 for streams. */
+  position: number;
+  /** Length of the current track in seconds; 0 when unknown (streams). */
+  duration: number;
+  /** Track index in the current queue (0 for a single station or track). */
+  trackIndex: number;
+  /** Tracks after the current one, in order. */
+  queue: MusicPlayQueueItem[];
+  /** True when the queue has a track before the current one. */
+  canPrevious: boolean;
+  /** True when the queue has a track after the current one. */
+  canNext: boolean;
   /** Fraction 0..1, formatted as a percentage by the caller. */
   currentGain: number;
   /** Fraction 0..1, formatted as a percentage by the caller. */
@@ -105,6 +119,16 @@ export interface UseMusicPlayerResult {
   countdown: number;
   play: (detail: MusicPlayDetail) => void;
   stop: () => void;
+  /** Play the previous album track, or restart the first one. */
+  previous: () => void;
+  /** Play the next album track, or go idle at the end of the queue. */
+  next: () => void;
+  /** Jump to an absolute track index in the current queue. */
+  playTrackAt: (index: number) => void;
+  /** Pause the current track, or resume it when paused. */
+  togglePause: () => void;
+  /** Seek within the current track; ignored for streams. */
+  seekTo: (seconds: number) => void;
   /** Apply a gain the server returns from `music.set_gain`. */
   setGain: (gain: number) => void;
   /** Apply the level the server confirmed for a slider save, without asking. */
@@ -212,6 +236,77 @@ export function readMusicPlayDetail(value: unknown): MusicPlayDetail | null {
   return detail;
 }
 
+/** One entry of the playing queue, with the shape the audio element needs. */
+export interface MusicTrackEntry {
+  url: string;
+  label?: string;
+  title?: string;
+  artist?: string;
+  kind: "track" | "stream";
+  sourceId: string | null;
+}
+
+/**
+ * Build the queue for a `music.play` detail: the current track first, then any
+ * album tracks that follow, each a plain track with no station source.
+ */
+export function tracksFromDetail(detail: MusicPlayDetail): MusicTrackEntry[] {
+  const first: MusicTrackEntry = {
+    url: detail.url,
+    kind: detail.kind === "track" ? "track" : "stream",
+    sourceId: detail.source?.id?.trim() || null,
+  };
+  if (detail.label !== undefined) {
+    first.label = detail.label;
+  }
+  if (detail.title !== undefined) {
+    first.title = detail.title;
+  }
+  if (detail.artist !== undefined) {
+    first.artist = detail.artist;
+  }
+  const rest = (detail.queue ?? [])
+    .filter((entry) => entry.url.trim() !== "")
+    .map((entry): MusicTrackEntry => {
+      const next: MusicTrackEntry = {
+        url: entry.url,
+        kind: "track",
+        sourceId: null,
+      };
+      if (entry.label !== undefined) {
+        next.label = entry.label;
+      }
+      if (entry.title !== undefined) {
+        next.title = entry.title;
+      }
+      if (entry.artist !== undefined) {
+        next.artist = entry.artist;
+      }
+      return next;
+    });
+  return [first, ...rest];
+}
+
+/** The tracks after `index`, as plain queue items for the drawer. */
+export function upcomingFromTracks(
+  tracks: MusicTrackEntry[],
+  index: number
+): MusicPlayQueueItem[] {
+  return tracks.slice(index + 1).map((track) => {
+    const item: MusicPlayQueueItem = { url: track.url };
+    if (track.label !== undefined) {
+      item.label = track.label;
+    }
+    if (track.title !== undefined) {
+      item.title = track.title;
+    }
+    if (track.artist !== undefined) {
+      item.artist = track.artist;
+    }
+    return item;
+  });
+}
+
 /** Where this browser should route the music element. */
 export interface UseMusicPlayerOptions {
   /** Chosen output device id; the empty id keeps the system default. */
@@ -244,6 +339,12 @@ export function useMusicPlayer(
     null
   );
   const [countdown, setCountdown] = useState(GAIN_NOTICE_SECONDS);
+  const [paused, setPaused] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [trackIndex, setTrackIndex] = useState(0);
+  const [trackCount, setTrackCount] = useState(0);
+  const [queue, setQueue] = useState<MusicPlayQueueItem[]>([]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
@@ -262,9 +363,11 @@ export function useMusicPlayer(
   const hasGainRef = useRef(false);
   /** Invalidates a late play() settlement after stop/new play/unmount. */
   const playEpochRef = useRef(0);
-  /** Remaining album tracks, shifted when the current track ends. */
-  const queueRef = useRef<MusicPlayQueueItem[]>([]);
-  /** Set after advanceQueue is defined; the audio `ended` listener reads it. */
+  /** The current queue: current track first, upcoming album tracks after. */
+  const tracksRef = useRef<MusicTrackEntry[]>([]);
+  /** Absolute index of the track playing inside tracksRef. */
+  const trackIndexRef = useRef(0);
+  /** Set after next is defined; the audio `ended` listener reads it. */
   const advanceQueueRef = useRef<() => void>(() => {});
 
   const currentGainRef = useRef(currentGain);
@@ -294,6 +397,13 @@ export function useMusicPlayer(
     }
     const audio = createAudioElement();
     audio.addEventListener("ended", () => advanceQueueRef.current());
+    audio.addEventListener("timeupdate", () => setPosition(audio.currentTime || 0));
+    audio.addEventListener("loadedmetadata", () =>
+      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+    );
+    audio.addEventListener("durationchange", () =>
+      setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+    );
     audio.addEventListener("error", () => {
       // A cleared source (stop) is not an error the household should see.
       if (audio.getAttribute("src")) {
@@ -352,22 +462,124 @@ export function useMusicPlayer(
   );
 
   /**
-   * Advance to the next queued album track, or go idle when the queue is
-   * empty. The audio element's `ended` listener calls this through a ref.
+   * Publish the queue state and start the track at `index` with `gain`. Every
+   * play/pause/next/previous/queue click funnels through here, so the audio
+   * element, the strip and the drawer never disagree.
    */
-  const advanceQueue = useCallback(() => {
-    const next = queueRef.current.shift();
-    if (!next) {
+  const startTrack = useCallback(
+    (index: number, gain: number) => {
+      const track = tracksRef.current[index];
+      if (!track) {
+        setStatus("idle");
+        return;
+      }
+      trackIndexRef.current = index;
+      setTrackIndex(index);
+      setTrackCount(tracksRef.current.length);
+      setQueue(upcomingFromTracks(tracksRef.current, index));
+      setLabel(track.label?.trim() ?? "");
+      setArtist(track.artist?.trim() ?? "");
+      setKind(track.kind);
+      setSourceId(track.sourceId);
+      setPaused(false);
+      setPosition(0);
+      setDuration(0);
+      beginPlayback(track.url, gain);
+    },
+    [beginPlayback]
+  );
+
+  /**
+   * Advance to the next queued track, or go idle when the queue is empty.
+   * The audio element's `ended` listener calls this through a ref.
+   */
+  const next = useCallback(() => {
+    const nextIndex = trackIndexRef.current + 1;
+    if (nextIndex >= tracksRef.current.length) {
       setStatus("idle");
       return;
     }
-    setLabel(next.label?.trim() ?? "");
-    setArtist(next.artist?.trim() ?? "");
-    setKind("track");
-    setSourceId(null);
-    beginPlayback(next.url, currentGainRef.current);
-  }, [beginPlayback]);
-  advanceQueueRef.current = advanceQueue;
+    clearCountdown();
+    setGainPrompt(null);
+    pendingPlayRef.current = null;
+    startTrack(nextIndex, currentGainRef.current);
+  }, [clearCountdown, setGainPrompt, startTrack]);
+  advanceQueueRef.current = next;
+
+  const previous = useCallback(() => {
+    if (tracksRef.current.length <= 1) {
+      return;
+    }
+    clearCountdown();
+    setGainPrompt(null);
+    pendingPlayRef.current = null;
+    const prevIndex = Math.max(0, trackIndexRef.current - 1);
+    startTrack(prevIndex, currentGainRef.current);
+  }, [clearCountdown, setGainPrompt, startTrack]);
+
+  const playTrackAt = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= tracksRef.current.length) {
+        return;
+      }
+      clearCountdown();
+      setGainPrompt(null);
+      pendingPlayRef.current = null;
+      startTrack(index, currentGainRef.current);
+    },
+    [clearCountdown, setGainPrompt, startTrack]
+  );
+
+  const togglePause = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !audio.getAttribute("src")) {
+      return;
+    }
+    if (audio.paused) {
+      const epoch = playEpochRef.current;
+      pendingActionRef.current = null;
+      setStatus("loading");
+      void audio.play().then(
+        () => {
+          if (playEpochRef.current !== epoch) {
+            return;
+          }
+          setPaused(false);
+          setStatus("playing");
+        },
+        (err: unknown) => {
+          if (playEpochRef.current !== epoch) {
+            return;
+          }
+          if (isNotAllowed(err)) {
+            const track = tracksRef.current[trackIndexRef.current];
+            if (track) {
+              pendingActionRef.current = {
+                url: track.url,
+                gain: currentGainRef.current,
+              };
+            }
+            setStatus("blocked");
+            return;
+          }
+          setStatus("error");
+        }
+      );
+      return;
+    }
+    audio.pause();
+    setPaused(true);
+  }, []);
+
+  const seekTo = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
+      return;
+    }
+    const clamped = Math.min(audio.duration, Math.max(0, seconds));
+    audio.currentTime = clamped;
+    setPosition(clamped);
+  }, []);
 
   const chooseGain = useCallback(
     (gain: number) => {
@@ -431,7 +643,19 @@ export function useMusicPlayer(
       setArtist(detail.artist?.trim() ?? "");
       setKind(detail.kind === "track" ? "track" : "stream");
       setSourceId(detail.source?.id?.trim() || null);
-      queueRef.current = detail.queue ? [...detail.queue] : [];
+      tracksRef.current = tracksFromDetail({
+        ...detail,
+        url,
+        label: detail.label?.trim() ?? "",
+        artist: detail.artist?.trim() ?? "",
+      });
+      trackIndexRef.current = 0;
+      setTrackIndex(0);
+      setTrackCount(tracksRef.current.length);
+      setQueue(upcomingFromTracks(tracksRef.current, 0));
+      setPaused(false);
+      setPosition(0);
+      setDuration(0);
       setDefaultGain(nextDefault);
 
       // A server-supplied level is the member's own stored choice: adopt it
@@ -487,7 +711,14 @@ export function useMusicPlayer(
     playEpochRef.current += 1;
     pendingActionRef.current = null;
     pendingPlayRef.current = null;
-    queueRef.current = [];
+    tracksRef.current = [];
+    trackIndexRef.current = 0;
+    setTrackIndex(0);
+    setTrackCount(0);
+    setQueue([]);
+    setPaused(false);
+    setPosition(0);
+    setDuration(0);
     setGainPrompt(null);
     setStatus("idle");
     setLabel("");
@@ -622,12 +853,24 @@ export function useMusicPlayer(
     artist,
     kind,
     sourceId,
+    paused,
+    position,
+    duration,
+    trackIndex,
+    queue,
+    canPrevious: trackCount > 1,
+    canNext: trackIndex < trackCount - 1,
     currentGain,
     defaultGain,
     gainPrompt,
     countdown,
     play,
     stop,
+    previous,
+    next,
+    playTrackAt,
+    togglePause,
+    seekTo,
     setGain,
     applyGainFromServer,
     resetGainMemory,

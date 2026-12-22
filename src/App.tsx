@@ -278,10 +278,22 @@ export default function App() {
     kind: musicKind,
     currentGain: musicCurrentGain,
     sourceId: musicSourceId,
+    paused: musicPaused,
+    position: musicPosition,
+    duration: musicDuration,
+    trackIndex: musicTrackIndex,
+    queue: musicQueue,
+    canPrevious: musicCanPrevious,
+    canNext: musicCanNext,
     gainPrompt: musicGainPrompt,
     countdown: musicCountdown,
     play: playMusic,
     stop: stopMusic,
+    previous: previousMusicTrack,
+    next: nextMusicTrack,
+    playTrackAt: playMusicTrackAt,
+    togglePause: toggleMusicPause,
+    seekTo: seekMusic,
     setGain: setMusicGain,
     applyGainFromServer: applyMusicGainFromServer,
     resetGainMemory: resetMusicGainMemory,
@@ -1841,11 +1853,17 @@ export default function App() {
         status={musicStatus}
         label={musicLabel}
         artist={musicArtist}
+        paused={musicPaused}
+        canPrevious={musicCanPrevious}
+        canNext={musicCanNext}
         currentGain={musicCurrentGain}
         onGainChange={
           isAuthorized ? handleMusicGainChange : handleLockedMusicGainChange
         }
         onStop={stopMusic}
+        onPrevious={previousMusicTrack}
+        onNext={nextMusicTrack}
+        onTogglePause={toggleMusicPause}
         favourites={musicFavourites}
         onToggleFavourite={
           authStatus === "authorized" ? handleMusicToggleFavourite : undefined
@@ -2124,9 +2142,20 @@ export default function App() {
           artist={musicArtist}
           kind={musicKind}
           sourceId={musicSourceId}
+          paused={musicPaused}
+          position={musicPosition}
+          duration={musicDuration}
+          queue={musicQueue}
+          canPrevious={musicCanPrevious}
+          canNext={musicCanNext}
           currentGain={musicCurrentGain}
           onGainChange={handleMusicGainChange}
           onStop={stopMusic}
+          onPrevious={previousMusicTrack}
+          onNext={nextMusicTrack}
+          onTogglePause={toggleMusicPause}
+          onSeek={seekMusic}
+          onPlayQueue={(offset) => playMusicTrackAt(musicTrackIndex + 1 + offset)}
           groups={musicGroups}
           favourites={musicFavourites}
           stationsLoading={musicStationsLoading}
