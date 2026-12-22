@@ -301,7 +301,8 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 				log.Printf("chat stream write failed requestId=%s: %s", requestID, redactSecrets(err.Error(), cfg))
 				return
 			}
-			if withAudio && cfg.TTSEnabled {
+			silent := strings.TrimSpace(reply) == ""
+			if withAudio && cfg.TTSEnabled && !silent {
 				if audioWavBase64 := synthesizeReplyWAV(baseCtx, client, cfg, requestID, reply, resolveFunctionModel(baseCtx, deps, provider.FunctionTTS, cfg.TTSModel)); audioWavBase64 != "" {
 					if err := writeChatStreamFrame(c.Writer, ChatStreamFrame{
 						Type:           "audio",
@@ -322,7 +323,7 @@ func NewChatHandler(cfg config.Config, deps RouterDeps) gin.HandlerFunc {
 		}
 
 		audioWavBase64 := ""
-		if withAudio && cfg.TTSEnabled {
+		if withAudio && cfg.TTSEnabled && strings.TrimSpace(reply) != "" {
 			ttsCtx, cancelTTS := context.WithTimeout(baseCtx, TTSTimeout)
 			model := resolveFunctionModel(ttsCtx, deps, provider.FunctionTTS, cfg.TTSModel)
 			wav, ttsErr := client.SynthesizeWAV(ttsCtx, model, cfg.TTSVoice, reply)

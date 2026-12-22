@@ -129,7 +129,9 @@ func runToolChat(
 	addReplyUsage(&usage, reply.Usage)
 	text := strings.TrimSpace(reply.Text)
 	if text == "" {
-		text = "I finished the tool calls, but I don't have anything to add."
+		// Nothing left to add: the tool summaries already spoke for the turn,
+		// and an invented filler line would force an unwanted language on her.
+		return "", results, usage, nil
 	}
 	if gemini.ReplyLanguageMismatch(lang, text) {
 		if repaired, ok := repairToolReply(ctx, provider, request, text, lang); ok {

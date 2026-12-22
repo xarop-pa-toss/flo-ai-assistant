@@ -38,7 +38,8 @@ func LanguageDirective(lang lingo.Lang) string {
 			"Write your entire reply in English, including tool summaries, even if tool results, names, or items are in Portuguese."
 	}
 	return "Idioma desta resposta: português europeu. A última mensagem do utilizador está em português europeu. " +
-		"Escreve a resposta inteira em português europeu, incluindo os resumos das ferramentas, mesmo que os resultados, nomes ou itens estejam noutra língua."
+		"Escreve a resposta inteira em português europeu, incluindo os resumos das ferramentas, mesmo que os resultados, nomes ou itens estejam noutra língua. " +
+		"Usa «tu» e nunca «você» nem «vocês»; diz «estou a tocar» e nunca «estou tocando»; usa vocabulário de Portugal (telemóvel, comboio, gelado)."
 }
 
 // CorrectionDirective is the one-shot repair instruction prepended to the
@@ -49,7 +50,8 @@ func CorrectionDirective(lang lingo.Lang) string {
 			"Write your entire reply again in English, including tool summaries, even if tool results, names, or items are in Portuguese."
 	}
 	return "A tua resposta anterior estava no idioma errado. " +
-		"Escreve novamente a resposta inteira em português europeu, incluindo os resumos das ferramentas, mesmo que os resultados, nomes ou itens estejam noutra língua."
+		"Escreve novamente a resposta inteira em português europeu, incluindo os resumos das ferramentas, mesmo que os resultados, nomes ou itens estejam noutra língua. " +
+		"Usa «tu» e nunca «você» nem «vocês»; diz «estou a tocar» e nunca «estou tocando»; usa vocabulário de Portugal (telemóvel, comboio, gelado)."
 }
 
 // SystemInstructionFor composes the effective system instruction for one turn:
@@ -63,6 +65,11 @@ func SystemInstructionFor(ctx context.Context) string {
 // back to pt-PT there, and repairing it would be a coin flip.
 func ReplyLanguageMismatch(lang lingo.Lang, reply string) bool {
 	if lingo.Detect(reply) == lang {
+		// A Portuguese reply can still be Brazilian Portuguese: R-26 forbids it,
+		// so it counts as drift and gets the same one-shot repair.
+		if lang != lingo.EN && lingo.LooksBrazilianPortuguese(reply) {
+			return true
+		}
 		return false
 	}
 	if lang == lingo.EN {

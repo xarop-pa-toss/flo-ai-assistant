@@ -727,3 +727,12 @@ func TestGenerateReplyRepairsEnglishDriftOnPortugueseTurn(t *testing.T) {
 		t.Fatalf("calls = %d, want 2", calls())
 	}
 }
+
+func TestReplyLanguageMismatchRejectsBrazilianPortuguese(t *testing.T) {
+	if gemini.ReplyLanguageMismatch(lingo.PT, "Vou tocar três músicas, você vai gostar.") != true {
+		t.Error("Brazilian Portuguese reply on a PT turn must count as drift")
+	}
+	if gemini.ReplyLanguageMismatch(lingo.PT, "Vou tocar três músicas do álbum.") != false {
+		t.Error("European Portuguese reply on a PT turn must match")
+	}
+}

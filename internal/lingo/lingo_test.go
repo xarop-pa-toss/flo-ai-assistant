@@ -222,3 +222,23 @@ func TestDetectConfident(t *testing.T) {
 		}
 	}
 }
+
+func TestLooksBrazilianPortuguese(t *testing.T) {
+	cases := []struct {
+		text string
+		want bool
+	}{
+		{"Vou tocar três músicas, você vai gostar.", true},
+		{"Estou tocando Intro dos C-Mon & Kypski.", true},
+		{"A gente pode ouvir isso.", true},
+		{"Queres um gelado? O telemóvel está na mesa.", false},
+		{"Vou tocar três músicas desse álbum.", false},
+		{"Estou a tocar Intro.", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := LooksBrazilianPortuguese(tc.text); got != tc.want {
+			t.Errorf("LooksBrazilianPortuguese(%q) = %t, want %t", tc.text, got, tc.want)
+		}
+	}
+}

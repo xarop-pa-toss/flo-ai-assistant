@@ -5,6 +5,7 @@ package conversation
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/xarop-pa-toss/flo-ai-assistant/internal/store"
@@ -76,6 +77,11 @@ func (s *Store) RecordTurn(ctx context.Context, userID, userContent, assistantCo
 	}
 	if err := s.Append(ctx, conv.ID, "user", userContent); err != nil {
 		return err
+	}
+	if strings.TrimSpace(assistantContent) == "" {
+		// A silent turn (for example after tool calls) persists only the
+		// user's line, so history restore never shows an empty bubble.
+		return nil
 	}
 	return s.Append(ctx, conv.ID, "assistant", assistantContent)
 }

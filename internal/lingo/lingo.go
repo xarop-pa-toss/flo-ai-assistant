@@ -240,6 +240,72 @@ func T(lang Lang, pt, en string) string {
 	return pt
 }
 
+// brazilianWords are the unmistakable Brazilian Portuguese markers Flo must
+// never say: European Portuguese uses tu, telemóvel, comboio, gelado, casa de
+// banho and the "estar a + infinitive" construction instead.
+var brazilianWords = map[string]struct{}{
+	"voce": {}, "voces": {}, "celular": {}, "onibus": {}, "garoto": {}, "garota": {},
+	"sorvete": {}, "banheiro": {}, "trem": {}, "carona": {}, "sanduiche": {},
+	"planejamento": {}, "torcida": {},
+}
+
+// progressiveAuxiliaries open the Brazilian gerund construction ("estou
+// tocando"); European Portuguese says "estou a tocar".
+var progressiveAuxiliaries = map[string]struct{}{
+	"estou": {}, "estas": {}, "esta": {}, "estamos": {}, "estao": {},
+	"estava": {}, "estavam": {}, "andas": {}, "anda": {}, "andam": {},
+}
+
+// LooksBrazilianPortuguese reports whether text carries Brazilian Portuguese
+// vocabulary or the Brazilian gerund progressive. It is only consulted for a
+// reply already detected as Portuguese, so a stray English word cannot trip
+// it.
+func LooksBrazilianPortuguese(text string) bool {
+	words := tokenizeLower(text)
+	for i, w := range words {
+		if _, ok := brazilianWords[w]; ok {
+			return true
+		}
+		if i+1 >= len(words) {
+			continue
+		}
+		next := words[i+1]
+		if _, ok := progressiveAuxiliaries[w]; ok && len(next) > 4 && strings.HasSuffix(next, "ndo") {
+			return true
+		}
+		if w == "a" && next == "gente" {
+			return true
+		}
+		if w == "cafe" && next == "da" && i+2 < len(words) && words[i+2] == "manha" {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenizeLower splits text into lowercased, accent-stripped ASCII words.
+func tokenizeLower(text string) []string {
+	words := make([]string, 0, 16)
+	word := make([]byte, 0, 24)
+	flush := func() {
+		if len(word) == 0 {
+			return
+		}
+		words = append(words, string(word))
+		word = word[:0]
+	}
+	for _, r := range text {
+		base, _ := stripAccent(unicode.ToLower(r))
+		if base >= 'a' && base <= 'z' {
+			word = append(word, byte(base))
+			continue
+		}
+		flush()
+	}
+	flush()
+	return words
+}
+
 type langKey struct{}
 
 // WithLang returns a context carrying the resolved language of one turn. Tool

@@ -439,7 +439,13 @@ when `lingo.Detect` disagrees with the turn language — evidence-free replies
 such as `Ok.` count as a match — Flo asks once more with a corrective directive
 and keeps the retry only if it matches, otherwise returning the first reply. A
 turn therefore costs at most two reply calls, and the "never mixed" rule no
-longer depends on model obedience alone.
+longer depends on model obedience alone. Brazilian Portuguese counts as drift
+too: `ReplyLanguageMismatch` runs `lingo.LooksBrazilianPortuguese` on a
+Portuguese reply (você/vocês, "a gente", the estar + gerund construction,
+Brazilian vocabulary) and sends it through the same one-shot repair. A turn
+whose tool calls already answered and whose model reply is empty stays silent:
+the server returns an empty reply, skips TTS, and neither history nor the
+drawer stores an empty assistant line.
 
 **Known limitation: Live pins its speech language.** A Live session fixes the
 TTS language for its whole lifetime from `FLO_TTS_LANGUAGE` at handshake time,

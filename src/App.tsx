@@ -1611,16 +1611,17 @@ export default function App() {
           }
           streamedReply = true;
           setMessages((prev) => {
-            const next = [
-              ...prev,
-              {
+            const next = [...prev];
+            // A silent turn after tool calls has no assistant line to show.
+            if (partial.reply.trim() !== "") {
+              next.push({
                 id: `a-${Date.now()}`,
                 role: "assistant" as const,
                 content: partial.reply,
                 timestamp: nowTimestamp(),
                 ...(partial.requestId ? { requestId: partial.requestId } : {}),
-              },
-            ];
+              });
+            }
             for (const toolResult of partial.toolResults ?? []) {
               next.push(toToolMessage(toolResult));
             }
@@ -1638,19 +1639,21 @@ export default function App() {
       // Only the non-streamed fallback appends here; the streamed reply was
       // already rendered by onReply and must not appear twice.
       if (!streamedReply) {
-        const assistantMsg: Message = {
-          id: "a-" + Date.now(),
-          role: "assistant",
-          content: data.reply,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          ...(data.requestId ? { requestId: data.requestId } : {}),
-        };
-
         setMessages((prev) => {
-          const next = [...prev, assistantMsg];
+          const next = [...prev];
+          // A silent turn after tool calls has no assistant line to show.
+          if (data.reply.trim() !== "") {
+            next.push({
+              id: "a-" + Date.now(),
+              role: "assistant",
+              content: data.reply,
+              timestamp: new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+              ...(data.requestId ? { requestId: data.requestId } : {}),
+            });
+          }
           for (const toolResult of data.toolResults ?? []) {
             next.push(toToolMessage(toolResult));
           }
