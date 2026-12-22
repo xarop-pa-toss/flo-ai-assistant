@@ -704,6 +704,56 @@ func TestHistoryRejectsDeviceMismatch(t *testing.T) {
 	}
 }
 
+func TestResetHistoryDropsTodaysConversation(t *testing.T) {
+	env := newAuthTestEnv(t)
+	ownerCookie, _ := env.login("u_owner", "4821", "dev-owner", auth.ModeDialogue)
+	wifeCookie, _ := env.login("u_wife", "7392", "dev-wife", auth.ModeDialogue)
+	ctx := context.Background()
+	if err := env.conv.RecordTurn(ctx, "u_owner", "olá", "olá de volta"); err != nil {
+		t.Fatalf("record owner turn: %v", err)
+	}
+	if err := env.conv.RecordTurn(ctx, "u_wife", "hi", "hello"); err != nil {
+		t.Fatalf("record wife turn: %v", err)
+	}
+
+	guestRec := env.request(http.MethodPost, "/api/auth/guest", map[string]string{
+		"deviceId": "guest-device", "mode": auth.ModeDialogue,
+	}, nil, "")
+	guestCookie := findCookie(t, guestRec, httpapi.SessionCookieName)
+	if rec := env.request(http.MethodDelete, "/api/history", nil, guestCookie, "guest-device"); rec.Code != http.StatusForbidden {
+		t.Fatalf("guest reset status = %d, want 403 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	rec := env.request(http.MethodDelete, "/api/history", nil, ownerCookie, "dev-owner")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("reset status = %d, want 204 (body %s)", rec.Code, rec.Body.String())
+	}
+
+	rec = env.request(http.MethodGet, "/api/history", nil, ownerCookie, "dev-owner")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("history status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	var ownerHistory conversation.History
+	if err := json.Unmarshal(rec.Body.Bytes(), &ownerHistory); err != nil {
+		t.Fatalf("decode owner history: %v", err)
+	}
+	if len(ownerHistory.Messages) != 0 {
+		t.Fatalf("owner history after reset = %d messages, want 0", len(ownerHistory.Messages))
+	}
+
+	rec = env.request(http.MethodGet, "/api/history", nil, wifeCookie, "dev-wife")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("wife history status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	var wifeHistory conversation.History
+	if err := json.Unmarshal(rec.Body.Bytes(), &wifeHistory); err != nil {
+		t.Fatalf("decode wife history: %v", err)
+	}
+	if len(wifeHistory.Messages) != 2 {
+		t.Fatalf("wife history after owner reset = %d messages, want 2", len(wifeHistory.Messages))
+	}
+}
+
 func TestLockLeavesSecondDeviceSessionAlive(t *testing.T) {
 	env := newAuthTestEnv(t)
 	first, _ := env.login("u_owner", "4821", "dev-a", auth.ModeDialogue)

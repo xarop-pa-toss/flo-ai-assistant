@@ -87,6 +87,51 @@ func convID(t *testing.T, seen map[string]bool) string {
 	return ""
 }
 
+func TestResetConversationDeletesOnlyThatDay(t *testing.T) {
+	repo := openConversationStore(t)
+	ctx := context.Background()
+	yesterday := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	today := yesterday.Add(24 * time.Hour)
+
+	old, err := repo.UpsertConversation(ctx, "u_owner", yesterday)
+	if err != nil {
+		t.Fatalf("upsert yesterday: %v", err)
+	}
+	if _, err := repo.AppendMessage(ctx, old.ID, "user", "ontem", yesterday); err != nil {
+		t.Fatalf("append yesterday: %v", err)
+	}
+	current, err := repo.UpsertConversation(ctx, "u_owner", today)
+	if err != nil {
+		t.Fatalf("upsert today: %v", err)
+	}
+	if _, err := repo.AppendMessage(ctx, current.ID, "user", "hoje", today); err != nil {
+		t.Fatalf("append today: %v", err)
+	}
+
+	deleted, err := repo.ResetConversation(ctx, "u_owner", today)
+	if err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	if !deleted {
+		t.Fatal("reset reported nothing deleted; want today's conversation deleted")
+	}
+	again, err := repo.ResetConversation(ctx, "u_owner", today)
+	if err != nil {
+		t.Fatalf("second reset: %v", err)
+	}
+	if again {
+		t.Fatal("second reset reported a deletion; want an idempotent no-op")
+	}
+
+	recent, err := repo.RecentMessages(ctx, "u_owner", yesterday.Add(-time.Hour), 50)
+	if err != nil {
+		t.Fatalf("recent messages: %v", err)
+	}
+	if len(recent) != 1 || recent[0].Content != "ontem" {
+		t.Fatalf("recent messages after reset = %+v, want only yesterday's turn", recent)
+	}
+}
+
 func TestAppendMessageReportsGoneConversation(t *testing.T) {
 	repo := openConversationStore(t)
 	ctx := context.Background()

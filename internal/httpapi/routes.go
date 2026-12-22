@@ -125,6 +125,7 @@ func NewRouterWithDeps(cfg config.Config, deps RouterDeps) *gin.Engine {
 		r.GET("/api/auth/session", deps.Auth.RequireSession(), deps.Auth.Session)
 		r.POST("/api/auth/lock", deps.Auth.RequireSession(), deps.Auth.Lock)
 		r.GET("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.History)
+		r.DELETE("/api/history", deps.Auth.RequireSession(), RequireMember(), deps.Auth.ResetHistory)
 		r.GET("/api/hub/services", deps.Auth.RequireSession(), RequireMember(), NewHubServicesHandler(deps.Hub))
 		r.POST("/api/hub/refresh", deps.Auth.RequireSession(), RequireMember(), NewHubRefreshHandler(deps.Hub))
 		r.POST("/api/hub/health", deps.Auth.RequireSession(), RequireMember(), NewHubHealthHandler())

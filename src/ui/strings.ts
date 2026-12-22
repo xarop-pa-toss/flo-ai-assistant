@@ -123,6 +123,11 @@ export const pt = Object.freeze({
     dismissError: "Fechar erro",
     placeholder: "Escreve à Flo…",
     sendAria: "Enviar mensagem",
+    reset: "[ recomeçar ]",
+    resetConfirm: "[ confirmar ]",
+    resetAria: "Apagar a conversa de hoje e começar de novo",
+    resetHint: "apaga a conversa de hoje · o histórico de outros dias fica",
+    resetFailed: "Não foi possível recomeçar a conversa.",
   },
 
   sound: {

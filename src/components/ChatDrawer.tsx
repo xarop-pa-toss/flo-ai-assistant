@@ -43,6 +43,8 @@ export interface ChatDrawerProps {
   notice?: React.ReactNode;
   /** A tool action found the session gone; surface the lock screen. */
   onSessionExpired?: () => void;
+  /** Drops today's conversation on the server and clears the drawer. */
+  onResetConversation?: () => Promise<void>;
 }
 
 export function ChatDrawer({
@@ -69,21 +71,55 @@ export function ChatDrawer({
   onToggleMusicFavourite,
   notice = null,
   onSessionExpired,
+  onResetConversation,
 }: ChatDrawerProps) {
+  const [confirmingReset, setConfirmingReset] = React.useState(false);
+  const [resetting, setResetting] = React.useState(false);
+
+  const handleResetClick = () => {
+    if (!onResetConversation || resetting) {
+      return;
+    }
+    if (!confirmingReset) {
+      setConfirmingReset(true);
+      return;
+    }
+    setConfirmingReset(false);
+    setResetting(true);
+    void onResetConversation().finally(() => setResetting(false));
+  };
+
   return (
     <aside className="fixed inset-y-0 right-0 z-30 w-full sm:w-96 bg-white border-l-2 border-neutral-950 flex flex-col justify-between">
       {/* Drawer Header */}
-      <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
+      <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-2">
         <span className="font-sans text-sm font-semibold text-neutral-950">
           {pt.chat.title}
         </span>
-        <button
-          onClick={onClose}
-          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
-          aria-label={pt.chat.closeAria}
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {!guest && onResetConversation && (
+            <button
+              onClick={handleResetClick}
+              disabled={resetting}
+              className="min-h-[40px] px-2 flex items-center justify-center rounded-full font-mono text-xs text-neutral-700 hover:bg-neutral-100 cursor-pointer disabled:opacity-50"
+              aria-label={pt.chat.resetAria}
+              title={pt.chat.resetHint}
+            >
+              {resetting
+                ? "…"
+                : confirmingReset
+                  ? pt.chat.resetConfirm
+                  : pt.chat.reset}
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-neutral-100 text-neutral-700 cursor-pointer"
+            aria-label={pt.chat.closeAria}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Guest sessions never load saved history. */}

@@ -64,6 +64,7 @@ import {
   SessionExpiredError,
   fetchHistory,
   getDeviceId,
+  resetHistory,
   useAuthSession,
 } from "./auth/session";
 import { fmt, pt } from "./ui/strings";
@@ -1203,6 +1204,45 @@ export default function App() {
     void lockAuth();
   }, [closeOutputAudioSystem, lockAuth, stopLiveSession, cancelMusicGainSave]);
 
+  // Stuck threads (a model that keeps proposing the same confirmation) must be
+  // abandonable: drop today's conversation on the server and clear the drawer.
+  const handleResetConversation = useCallback(async () => {
+    try {
+      await resetHistory();
+    } catch (err: unknown) {
+      if (err instanceof SessionExpiredError) {
+        void refreshAuth();
+        return;
+      }
+      if (err instanceof AuthApiError) {
+        setErrorDetail({
+          code: err.code,
+          message: err.message,
+          requestId: err.requestId,
+        });
+        return;
+      }
+      setErrorDetail({ message: pt.chat.resetFailed });
+      return;
+    }
+    stopLiveSession();
+    setMessages([]);
+    setPendingConfirmation(null);
+    setConfirmationPending(false);
+    setConfirmationError(null);
+    setErrorDetail(null);
+    confirmingRef.current = false;
+    resolvedRequestsRef.current.clear();
+    historyPendingRef.current = null;
+    // Today's conversation is gone; mark the session as loaded so the drawer
+    // does not immediately fetch the thread that was just dropped.
+    historyLoadedRef.current = authSession
+      ? authSession.userId === ""
+        ? `guest:${authSession.deviceId}:${authSession.expiresAt}`
+        : `${authSession.userId}:${authSession.deviceId}:${authSession.expiresAt}`
+      : null;
+  }, [authSession, refreshAuth, stopLiveSession]);
+
   // Session expiry (or an explicit lock from elsewhere) returns to the lock screen
   // and tears down every live resource without touching the normal mic path.
   useEffect(() => {
@@ -2063,6 +2103,7 @@ export default function App() {
           onToggleMusicFavourite={toggleMusicFavourite}
           notice={musicPromptInDrawer ? musicGainNotice : null}
           onSessionExpired={() => void refreshAuth()}
+          onResetConversation={handleResetConversation}
         />
       )}
       {hubOpen && <HubPanel open onClose={() => setDrawer("none")} />}

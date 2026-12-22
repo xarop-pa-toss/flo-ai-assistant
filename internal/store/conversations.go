@@ -122,6 +122,43 @@ func (s *Store) AppendMessage(ctx context.Context, conversationID, role, content
 	return msg, nil
 }
 
+// ResetConversation deletes the member's conversation for at's UTC day along
+// with its messages, so the next turn opens a fresh one. It reports whether
+// there was a conversation to delete, and deleting nothing is not an error.
+func (s *Store) ResetConversation(ctx context.Context, userID string, at time.Time) (bool, error) {
+	if userID == "" {
+		return false, errors.New("store: conversation requires a user id")
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	day := at.UTC().Format("2006-01-02")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin reset tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = ? AND day = ?)`,
+		userID, day,
+	); err != nil {
+		return false, fmt.Errorf("delete conversation messages: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE user_id = ? AND day = ?`, userID, day)
+	if err != nil {
+		return false, fmt.Errorf("delete conversation: %w", err)
+	}
+	deleted, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count deleted conversation: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit reset tx: %w", err)
+	}
+	return deleted > 0, nil
+}
+
 // RecentMessages returns up to limit messages for userID at or after since, in
 // chronological order.
 func (s *Store) RecentMessages(ctx context.Context, userID string, since time.Time, limit int) ([]Message, error) {

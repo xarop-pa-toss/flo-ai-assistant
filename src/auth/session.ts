@@ -436,6 +436,16 @@ export async function fetchHistory(
   return parseHistory(payload);
 }
 
+/** Drops today's conversation on the server so a stuck thread is abandoned. */
+export async function resetHistory(): Promise<void> {
+  const { response, payload } = await requestJson("/api/history", {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    throw authErrorFrom(payload, response.status);
+  }
+}
+
 export interface UseAuthSessionResult {
   status: AuthStatus;
   session: AuthSession | null;

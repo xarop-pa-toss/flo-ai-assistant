@@ -362,6 +362,34 @@ func (h *AuthHandlers) History(c *gin.Context) {
 	c.JSON(http.StatusOK, history)
 }
 
+// ResetHistory handles DELETE /api/history: it drops the member's conversation
+// for today, messages included, so a stuck thread can be abandoned. Other
+// days' history is left alone, and the next turn opens a fresh conversation.
+func (h *AuthHandlers) ResetHistory(c *gin.Context) {
+	sess, ok := SessionFrom(c)
+	if !ok {
+		writeAPIError(c, http.StatusUnauthorized, "unauthenticated", "a valid session is required")
+		return
+	}
+	if !sess.Allows(true) {
+		if sess.Role == auth.RoleGuest || sess.UserID == "" {
+			writeAPIError(c, http.StatusForbidden, "guest_history_denied", "guests cannot read private history")
+			return
+		}
+		writeAPIError(c, http.StatusForbidden, "unauthorized", "this session is not authorized for private history")
+		return
+	}
+	if h.Conversations == nil {
+		writeAPIError(c, http.StatusInternalServerError, "internal_error", "could not reset the conversation")
+		return
+	}
+	if _, err := h.Conversations.Reset(c.Request.Context(), sess.UserID); err != nil {
+		writeAPIError(c, http.StatusInternalServerError, "internal_error", "could not reset the conversation")
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 // LiveAuth validates a /live auth frame against real session storage. A
 // sessionId in the frame wins when it resolves; otherwise the upgrade request's
 // flo_session cookie is used. Both paths enforce device binding and TTL.

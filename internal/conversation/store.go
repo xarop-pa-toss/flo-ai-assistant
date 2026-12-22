@@ -52,6 +52,12 @@ func (s *Store) Open(ctx context.Context, userID string) (store.Conversation, er
 	return s.repo.UpsertConversation(ctx, userID, s.now().UTC())
 }
 
+// Reset deletes the member's conversation for today, messages included, so the
+// next turn starts clean. It reports whether a conversation existed.
+func (s *Store) Reset(ctx context.Context, userID string) (bool, error) {
+	return s.repo.ResetConversation(ctx, userID, s.now().UTC())
+}
+
 // Append persists one turn in conversationID.
 func (s *Store) Append(ctx context.Context, conversationID, role, content string) error {
 	_, err := s.repo.AppendMessage(ctx, conversationID, role, content, s.now().UTC())
